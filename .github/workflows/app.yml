@@ -2,7 +2,9 @@ name: App
 on:
   push:
     branches: [main]
+    paths: [App/**, Core/**, UITests/**, project.yml]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
