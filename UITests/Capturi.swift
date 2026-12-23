@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 @MainActor
 final class Capturi: XCTestCase {
@@ -14,10 +15,20 @@ final class Capturi: XCTestCase {
         let c = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); c.name = n; c.lifetime = .keepAlways; add(c)
     }
 
+    /// Culoarea de accent poate exista în arborele de elemente și totuși să fie transparentă pe ecran.
+    private func areAlbastru(_ e: XCUIElement) -> Bool {
+        guard let i = e.screenshot().image.cgImage else { return false }
+        let w = i.width, h = i.height; var p = [UInt8](repeating: 0, count: w * h * 4)
+        guard let c = CGContext(data: &p, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return stride(from: 0, to: p.count, by: 4).filter { Int(p[$0 + 2]) - Int(p[$0]) > 120 }.count > 20
+    }
+
     func testEcrane() {
         let a = porneste("-demo")
         XCTAssertTrue(a.staticTexts["Urmează"].waitForExistence(timeout: 20)); captura("1-acasa")
         a.tabBars.buttons["Registru"].tap(); XCTAssertTrue(a.staticTexts["14.200,00"].waitForExistence(timeout: 5) || a.staticTexts["Încasări, 14.200,00"].exists); captura("2-registru")
+        XCTAssertTrue(areAlbastru(a.staticTexts["+6.500,00"].firstMatch), "suma încasată nu se vede"); XCTAssertTrue(areAlbastru(a.buttons["Luna precedentă"]), "săgeata nu se vede")
         a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["44.670"].waitForExistence(timeout: 5)); captura("3-taxe")
         a.buttons["Declarația unică"].firstMatch.tap(); XCTAssertTrue(a.navigationBars["Declarația unică"].waitForExistence(timeout: 5)); captura("4-declaratie")
         a.tabBars.buttons["Termene"].tap(); XCTAssertTrue(a.navigationBars["Termene"].waitForExistence(timeout: 5)); captura("5-termene")

@@ -19,7 +19,6 @@ struct Acasa: View {
                     }.padding(.bottom, 20)
                 }
                 .ignoresSafeArea(edges: .top)
-                .scrollEdgeEffectHidden(true, for: .top)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) { Button("Setări", systemImage: "gearshape") { setari = true } }
                 }
