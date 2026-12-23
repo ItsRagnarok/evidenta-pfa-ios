@@ -6,6 +6,7 @@ struct RegistruView: View {
     @State private var luna = 0          // an * 12 + luna - 1; 0 = luna curentă
     @State private var deStornat: Operatiune?
     @State private var confirmaInchidere = false
+    @State private var oblio = false
     @State private var eroare: String?
 
     private var index: Int { luna == 0 ? depozit.azi.an * 12 + depozit.azi.luna - 1 : luna }
@@ -41,6 +42,7 @@ struct RegistruView: View {
                 .navigationTitle("Registru")
                 .toolbar {
                     Menu("Acțiuni", systemImage: "ellipsis") {
+                        Button("Importă din Oblio", systemImage: "square.and.arrow.down") { oblio = true }
                         if let u = fisierCSV(e) { ShareLink("Exportă luna (CSV)", item: u) }
                         if !inchisa { Button("Închide luna", systemImage: "lock") { confirmaInchidere = true } }
                     }
@@ -52,6 +54,7 @@ struct RegistruView: View {
                     Button("Stornează", role: .destructive) { incearca { try $0.storneaza(o.id, data: depozit.azi, motiv: "corecție") } }
                 } message: { o in Text("\(o.explicatie), \(o.suma.text) lei. Se adaugă o înregistrare cu minus, la data de azi.") }
                 .alertaEroare($eroare)
+                .sheet(isPresented: $oblio) { OblioView() }
             }
         }
     }

@@ -5,6 +5,13 @@ public struct Zi: Hashable, Comparable, Codable, Sendable {
         precondition((1...12).contains(luna) && zi >= 1 && zi <= Zi.zileInLuna(an, luna), "dată invalidă")
         self.an = an; self.luna = luna; self.zi = zi
     }
+    /// AAAA-LL-ZZ, cu orice ar urma după dată.
+    public init?(iso: String) {
+        let p = iso.prefix(10).split(separator: "-", omittingEmptySubsequences: false)
+        guard p.count == 3, p[0].count == 4, p[1].count == 2, p[2].count == 2, let a = Int(p[0]), let l = Int(p[1]), let z = Int(p[2]),
+              a >= 1900, (1...12).contains(l), z >= 1, z <= Zi.zileInLuna(a, l) else { return nil }
+        self.init(a, l, z)
+    }
     public static func zileInLuna(_ an: Int, _ luna: Int) -> Int {
         switch luna {
         case 2: return (an % 4 == 0 && an % 100 != 0) || an % 400 == 0 ? 29 : 28

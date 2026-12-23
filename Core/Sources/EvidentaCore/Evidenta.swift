@@ -19,6 +19,15 @@ public struct Evidenta: Codable, Sendable {
         try registru.adauga(data: data, document: document, explicatie: explicatie, suma: suma, mod: mod,
                             fel: esteVenit ? .venit : .incasareNeimpozabila)
     }
+    /// Importă încasările alese. Dacă una nu se poate scrie, evidența rămâne neschimbată.
+    public mutating func importa(_ propuneri: [PropunereImport]) throws(EroareRegistru) {
+        var r = registru
+        for p in propuneri where p.sePoateAlege {
+            guard !r.operatiuni.contains(where: { $0.sursa == p.id && !r.esteStornata($0.id) }) else { continue }
+            try r.adauga(data: p.data, document: p.document, explicatie: p.client, suma: p.suma, mod: p.mod, fel: .venit, sursa: p.id)
+        }
+        registru = r
+    }
     @discardableResult
     public mutating func plata(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie,
                                procent: Int = 100, autoExclusiv: Bool = false, origine: Origine = .romania,

@@ -36,7 +36,11 @@ final class Depozit {
         #endif
         let f = URL.applicationSupportDirectory.appending(path: "evidenta.json")
         let d = Depozit(evidenta: nil, azi: .azi, fisier: f)
-        guard FileManager.default.fileExists(atPath: f.path) else { return d }
+        guard FileManager.default.fileExists(atPath: f.path) else {
+            // Keychain supraviețuiește dezinstalării; la o instalare nouă nu păstrăm cheia veche.
+            try? SeifOblio.sterge()
+            return d
+        }
         do { d.evidenta = try JSONDecoder().decode(Evidenta.self, from: Data(contentsOf: f)) }
         catch { d.eroareCitire = error.localizedDescription }
         return d

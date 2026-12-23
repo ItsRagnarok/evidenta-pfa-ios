@@ -74,4 +74,18 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(a.staticTexts["Urmează"].waitForExistence(timeout: 5)); captura("15-acasa-norma")
         a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["22.550"].waitForExistence(timeout: 5)); captura("16-taxe-norma")
     }
+
+    func testOblio() {
+        let a = porneste("-demo")
+        XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap()
+        a.buttons["Acțiuni"].tap(); XCTAssertTrue(a.buttons["Importă din Oblio"].waitForExistence(timeout: 5)); a.buttons["Importă din Oblio"].tap()
+        let e = a.textFields["oblio-email"]; XCTAssertTrue(e.waitForExistence(timeout: 5)); captura("17-oblio-conectare")
+        e.tap(); e.typeText("test@exemplu.ro"); let c = a.secureTextFields["oblio-cheie"]; c.tap(); c.typeText("gresit")
+        a.buttons["Conectează"].tap(); XCTAssertTrue(a.alerts.buttons["OK"].waitForExistence(timeout: 5)); a.alerts.buttons["OK"].tap()
+        c.tap(); c.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "cheie"); a.buttons["Conectează"].tap()
+        let k = a.buttons["Caută încasările din 2026"]; XCTAssertTrue(k.waitForExistence(timeout: 5)); k.tap()
+        XCTAssertTrue(a.buttons["importa"].waitForExistence(timeout: 5)); XCTAssertEqual(a.buttons["importa"].label, "Importă 2"); captura("18-oblio-lista")
+        a.buttons["importa"].tap()
+        XCTAssertTrue(a.staticTexts["Pensiunea Mălin"].waitForExistence(timeout: 5)); captura("19-dupa-import")
+    }
 }

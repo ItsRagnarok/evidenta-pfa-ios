@@ -1,0 +1,137 @@
+/// Răspunsurile Oblio folosite la import. API-ul amestecă numere și texte pentru aceleași câmpuri.
+public struct RaspunsOblio<T: Decodable & Sendable>: Decodable, Sendable { public let data: T }
+
+public struct FirmaOblio: Codable, Equatable, Hashable, Sendable {
+    public let cif: String, company: String
+    public init(cif: String, company: String) { self.cif = cif; self.company = company }
+}
+
+public struct FacturaOblio: Decodable, Sendable {
+    public struct Incasare: Decodable, Sendable {
+        let data: Zi?, tip: String, numar: String, valoare: Bani?
+        enum CodingKeys: String, CodingKey { case issueDate, type, number, value }
+        public init(from d: any Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            data = Zi(iso: c.text(.issueDate)); tip = c.text(.type); numar = c.text(.number); valoare = c.bani(.value)
+        }
+    }
+    let id: String, serie: String, numar: String, client: String, moneda: String
+    let activa: Bool
+    /// `nil` când Oblio nu a trimis deloc lista de încasări.
+    let incasari: [Incasare]?
+
+    enum CodingKeys: String, CodingKey { case id, seriesName, number, currency, canceled, draft, client, collects }
+    enum ClientKeys: String, CodingKey { case name }
+    public init(from d: any Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = c.text(.id); serie = c.text(.seriesName); numar = c.text(.number)
+        guard !id.isEmpty else { throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "factură fără id") }
+        moneda = c.text(.currency).uppercased()
+        activa = !["1", "true"].contains(c.text(.canceled)) && !["1", "true"].contains(c.text(.draft))
+        client = (try? c.nestedContainer(keyedBy: ClientKeys.self, forKey: .client).text(.name)) ?? ""
+        // PHP trimite o listă cu goluri ca obiect cu chei numerice.
+        if let l = try? c.decode([Incasare].self, forKey: .collects) { incasari = l }
+        else if let m = try? c.decode([String: Incasare].self, forKey: .collects) { incasari = m.sorted { (Int($0.key) ?? 0, $0.key) < (Int($1.key) ?? 0, $1.key) }.map(\.value) }
+        else if c.contains(.collects), (try? c.decodeNil(forKey: .collects)) != true {
+            throw DecodingError.dataCorruptedError(forKey: .collects, in: c, debugDescription: "încasări necitibile")
+        } else { incasari = nil }
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func text(_ k: Key) -> String {
+        if let s = try? decode(String.self, forKey: k) { return s }
+        if let i = try? decode(Int.self, forKey: k) { return String(i) }
+        if let b = try? decode(Bool.self, forKey: k) { return b ? "1" : "0" }
+        return ""
+    }
+    func bani(_ k: Key) -> Bani? {
+        guard let v = (try? decode(Double.self, forKey: k)) ?? Double(text(k)), v.isFinite, abs(v) < 1e12 else { return nil }
+        return Bani(Int64((v * 100).rounded()))
+    }
+}
+
+/// O încasare din Oblio, pregătită pentru registru. Utilizatorul alege ce se importă.
+public struct PropunereImport: Identifiable, Equatable, Sendable {
+    public enum Stare: Equatable, Sendable {
+        case noua, posibilDublu, stornata          // se pot alege
+        case importata, lunaInchisa, valuta(String), negativa   // nu se pot alege
+    }
+    public let id: String          // cheia salvată în registru, ca să nu importăm de două ori
+    public let data: Zi, document: String, client: String, suma: Bani, mod: Mod, tip: String
+    public let stare: Stare
+    public var sePoateAlege: Bool { [.noua, .posibilDublu, .stornata].contains(stare) }
+}
+
+public struct ImportOblio: Equatable, Sendable {
+    public var propuneri: [PropunereImport] = []
+    /// Facturi fără nicio încasare: nu intră la venit până nu sunt plătite.
+    public var neincasate = 0
+    /// Încasări fără dată sau sumă corectă.
+    public var necitite = 0
+    /// Oblio nu a trimis lista de încasări pentru nicio factură.
+    public var faraDetalii = false
+
+    public init(_ facturi: [FacturaOblio], registru: Registru, an: Int, azi: Zi) {
+        let active = facturi.filter(\.activa)
+        faraDetalii = !active.isEmpty && active.allSatisfy { $0.incasari == nil }
+        var vazute = Set<String>()
+        for f in active where vazute.insert(f.id).inserted {
+            guard let incasari = f.incasari, !incasari.isEmpty else { neincasate += 1; continue }
+            var aparitii: [String: Int] = [:]
+            let chei = incasari.map { i in
+                let baza = "oblio:\(f.id):\(i.data?.iso ?? ""):\(i.tip):\(i.numar):\(i.valoare?.valoare ?? 0)"
+                aparitii[baza, default: 0] += 1
+                return aparitii[baza]! == 1 ? baza : "\(baza)#\(aparitii[baza]!)"
+            }
+            for (i, cheie) in zip(incasari, chei) {
+                guard let data = i.data, let suma = i.valoare, suma != .zero else { necitite += 1; continue }
+                guard data.an == an, data <= azi else { continue }
+                let document = [f.serie, f.numar].filter { !$0.isEmpty }.joined(separator: " ")
+                propuneri.append(PropunereImport(
+                    id: cheie, data: data, document: document.isEmpty ? "Oblio \(f.id)" : document,
+                    client: f.client.isEmpty ? "Client" : f.client, suma: suma, mod: Self.mod(i.tip), tip: i.tip,
+                    stare: Self.stare(cheie, chei: chei, factura: f, document: document, data: data, suma: suma, registru: registru)))
+            }
+        }
+        propuneri.sort { ($0.data, $0.id) < ($1.data, $1.id) }
+    }
+
+    static func mod(_ tip: String) -> Mod {
+        ["chitanta", "chitanță", "bon fiscal", "alta incasare numerar"].contains(tip.lowercased()) ? .numerar : .banca
+    }
+
+    private static func stare(_ cheie: String, chei: [String], factura f: FacturaOblio, document: String, data: Zi, suma: Bani,
+                              registru: Registru) -> PropunereImport.Stare {
+        let aceeasi = registru.operatiuni.filter { $0.sursa == cheie && $0.storneaza == nil }
+        if aceeasi.contains(where: { !registru.esteStornata($0.id) }) { return .importata }
+        if !["RON", "LEI", ""].contains(f.moneda) { return .valuta(f.moneda) }
+        if suma < .zero { return .negativa }
+        if registru.esteInchisa(an: data.an, luna: data.luna) { return .lunaInchisa }
+        if !aceeasi.isEmpty { return .stornata }
+        let seamana = registru.operatiuni.contains { o in
+            guard o.fel.esteIncasare, o.storneaza == nil, o.suma == suma, !registru.esteStornata(o.id) else { return false }
+            // Scrisă de mână: același document sau o dată apropiată.
+            guard let s = o.sursa else { return o.document == document || abs(o.data.numar - data.numar) <= 3 }
+            // Importată mai demult și modificată apoi în Oblio: cheia veche nu mai există în factură.
+            return s.hasPrefix("oblio:\(f.id):") && !chei.contains(s)
+        }
+        return seamana ? .posibilDublu : .noua
+    }
+}
+
+public enum FormularOblio {
+    /// application/x-www-form-urlencoded, fără să lase caractere speciale din cheie necodate.
+    public static func codifica(_ campuri: [(String, String)]) -> String {
+        campuri.map { "\(procente($0.0))=\(procente($0.1))" }.joined(separator: "&")
+    }
+    private static func procente(_ s: String) -> String {
+        let hex = Array("0123456789ABCDEF")
+        return s.utf8.reduce(into: "") { r, b in
+            switch b {
+            case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2D, 0x2E, 0x5F, 0x7E: r.append(Character(UnicodeScalar(b)))
+            default: r += "%\(hex[Int(b >> 4)])\(hex[Int(b & 15)])"
+            }
+        }
+    }
+}
