@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickLook
 import EvidentaCore
 
 struct RegistruView: View {
@@ -7,6 +8,7 @@ struct RegistruView: View {
     @State private var deStornat: Operatiune?
     @State private var confirmaInchidere = false
     @State private var oblio = false
+    @State private var document: URL?
     @State private var eroare: String?
 
     private var index: Int { luna == 0 ? depozit.azi.an * 12 + depozit.azi.luna - 1 : luna }
@@ -55,6 +57,7 @@ struct RegistruView: View {
                 } message: { o in Text("\(o.explicatie), \(o.suma.text) lei. Se adaugă o înregistrare cu minus, la data de azi.") }
                 .alertaEroare($eroare)
                 .sheet(isPresented: $oblio) { OblioView() }
+                .quickLookPreview($document)
             }
         }
     }
@@ -75,7 +78,7 @@ struct RegistruView: View {
                 if o.origine != .romania && o.storneaza == nil { Text("De declarat în D301").font(.caption.bold()).foregroundStyle(Color.cerneala).padding(.horizontal, 8).padding(.vertical, 3).background(Color.portocaliu.opacity(0.6), in: .rect(cornerRadius: 7)) }
             }
             Spacer(minLength: 10)
-            if depozit.pozaBon(o.id) != nil { Image(systemName: "paperclip").font(.footnote).foregroundStyle(.secondary).accessibilityLabel("Are bon atașat") }
+            if let u = depozit.pozaBon(o.id) { Button("Vezi documentul", systemImage: "paperclip") { document = u }.labelStyle(.iconOnly).buttonStyle(.borderless) }
             let plus = o.fel.esteIncasare == (o.suma > .zero)
             Text((plus ? "+" : "−") + Bani(abs(o.suma.valoare)).text).fontWeight(.semibold).monospacedDigit().foregroundStyle(plus ? Color.accentColor : .primary)
         }

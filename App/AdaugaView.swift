@@ -1,6 +1,9 @@
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
 import EvidentaCore
+
+private struct ValutaCitita: Equatable { let suma: Bani, moneda: String }
 
 struct AdaugaView: View {
     @Environment(Depozit.self) private var depozit
@@ -18,6 +21,17 @@ struct AdaugaView: View {
     @State private var luni = 36
     @State private var origine = Origine.romania
     @State private var poza: Data?
+    @State private var alegeFisier = false
+    @State private var pornit = false
+    @State private var valuta: ValutaCitita?
+    @State private var cursInfo: String?
+    /// Ce a completat aplicația singură, ca un document nou să nu șteargă ce ai scris tu.
+    @State private var sumaAuto = ""
+    @State private var documentAuto = ""
+    @State private var explicatieAuto = ""
+    private let primit: Data?
+
+    init(primit: Data? = nil) { self.primit = primit }
     @State private var aleasa: PhotosPickerItem?
     @State private var camera = false
     @State private var citeste = false
@@ -33,9 +47,10 @@ struct AdaugaView: View {
                 if plata {
                     Section {
                         if Scaner.disponibil { Button("Scanează bonul", systemImage: "camera.viewfinder") { camera = true } }
+                        Button("Alege un document (PDF)", systemImage: "doc") { alegeFisier = true }
                         PhotosPicker(selection: $aleasa, matching: .images) { Label("Alege o poză", systemImage: "photo") }
-                        if citeste { HStack { ProgressView(); Text("Citesc bonul…") } }
-                        else if poza != nil { Label(citit ? "Bon atașat. Verifică datele de mai jos." : "Bon atașat. Nu am putut citi datele, scrie-le tu.", systemImage: "paperclip") }
+                        if citeste { HStack { ProgressView(); Text("Citesc documentul…") } }
+                        else if poza != nil { Label(citit ? "Document atașat. Verifică datele de mai jos." : "Document atașat. Nu am putut citi suma, scrie-o tu.", systemImage: "paperclip") }
                     }
                 }
                 Section {
@@ -44,6 +59,11 @@ struct AdaugaView: View {
                     TextField("Factură sau bon, număr", text: $document).accessibilityIdentifier("document")
                     TextField(plata ? "Furnizor" : "Client", text: $explicatie).accessibilityIdentifier("explicatie")
                     Picker("Plătit prin", selection: $mod) { Text("Bancă").tag(Mod.banca); Text("Numerar").tag(Mod.numerar) }
+                } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let cursInfo { Text(cursInfo).accessibilityIdentifier("curs") }
+                        if dublura { Text("Ai deja în registru o operațiune cu numărul \(document).").foregroundStyle(.orange) }
+                    }
                 }
                 if plata { deducere } else {
                     Section { Toggle("Este venit din activitate", isOn: $esteVenit) } footer: { Text("Oprește pentru bani puși de tine sau împrumuturi. Intră în registru, dar nu se impozitează.") }
@@ -58,13 +78,25 @@ struct AdaugaView: View {
             .onChange(of: aleasa) { _, p in
                 guard let p else { return }
                 Task {
-                    if let d = try? await p.loadTransferable(type: Data.self), let j = UIImage(data: d)?.jpegData(compressionQuality: 0.8) { proceseaza(j) }
+                    if let d = try? await p.loadTransferable(type: Data.self), let j = Atasament.pregateste(d) { proceseaza(j) }
                     else { eroare = "Poza nu a putut fi deschisă." }
                 }
             }
+            .fileImporter(isPresented: $alegeFisier, allowedContentTypes: [.pdf, .image]) { r in
+                do { proceseaza(try Atasament.dinFisier(r.get())) } catch { eroare = error.localizedDescription }
+            }
+            .onChange(of: data) { if valuta != nil { Task { await converteste() } } }
             .alertaEroare($eroare)
         }
-        .onAppear { data = depozit.azi.date }
+        .onAppear {
+            guard !pornit else { return }
+            pornit = true; data = depozit.azi.date
+            var d = primit
+            #if DEBUG
+            d = d ?? FacturaDemo.ceruta
+            #endif
+            if let d { plata = true; proceseaza(d) }
+        }
         .interactiveDismissDisabled(!suma.isEmpty || poza != nil)
     }
 
@@ -97,10 +129,32 @@ struct AdaugaView: View {
         Task {
             let b = await CititorBon.citeste(d)
             citeste = false; citit = b.total != nil
-            if let t = b.total, suma.isEmpty { suma = t.text }
-            if let f = b.furnizor, explicatie.isEmpty { explicatie = f }
+            if let f = b.furnizor, explicatie.isEmpty || explicatie == explicatieAuto { explicatie = f; explicatieAuto = f }
+            if let n = b.numar, document.isEmpty || document == documentAuto { document = n; documentAuto = n }
             if let z = b.data, z <= depozit.azi { data = z.date }
+            if let o = b.origine { origine = o; if categorie == .servicii { categorie = .software } }
+            valuta = nil; cursInfo = nil
+            guard let t = b.total else { return }
+            if b.moneda == "RON" { if suma.isEmpty || suma == sumaAuto { suma = t.text; sumaAuto = t.text } }
+            else { valuta = ValutaCitita(suma: t, moneda: b.moneda); await converteste() }
         }
+    }
+
+    private var dublura: Bool {
+        guard !document.isEmpty, let r = depozit.evidenta?.registru else { return false }
+        return r.operatiuni.contains { $0.document == document && $0.storneaza == nil && !r.esteStornata($0.id) }
+    }
+
+    /// Transformă suma din valută la cursul BNR din ziua plății. Nu atinge o sumă scrisă de tine.
+    private func converteste() async {
+        guard let v = valuta else { return }
+        let z = Zi(data)
+        let c = await ClientBNR.curs(v.moneda, la: z)
+        guard valuta == v, Zi(data) == z else { return }
+        guard let c else { cursInfo = "Factura este de \(v.suma.text) \(v.moneda). Nu am putut lua cursul BNR. Scrie suma în lei luată de bancă."; return }
+        let lei = c.inLei(v.suma)
+        if suma.isEmpty || suma == sumaAuto { suma = lei.text; sumaAuto = lei.text }
+        cursInfo = "\(v.suma.text) \(v.moneda) × \(c.text), cursul BNR din \(c.data.zi) \(c.data.lunaScurta), înseamnă \(lei.text) lei. Dacă ai plătit cu un card în lei, scrie suma luată de bancă."
     }
 
     private func salveaza() {
@@ -112,7 +166,7 @@ struct AdaugaView: View {
             }
             if plata, let poza {
                 do { try depozit.salveazaPoza(poza, id: id) }
-                catch { self.poza = nil; suma = ""; eroare = "Plata a fost salvată în registru, dar poza bonului nu. Păstrează bonul pe hârtie."; return }
+                catch { self.poza = nil; suma = ""; eroare = "Plata a fost salvată în registru, dar documentul nu. Păstrează originalul."; return }
             }
             inchide()
         } catch { eroare = error.localizedDescription }

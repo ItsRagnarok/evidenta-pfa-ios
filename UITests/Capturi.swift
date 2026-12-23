@@ -5,9 +5,9 @@ import UIKit
 final class Capturi: XCTestCase {
     override func setUp() async throws { continueAfterFailure = false }
 
-    private func porneste(_ mod: String) -> XCUIApplication {
+    private func porneste(_ mod: String...) -> XCUIApplication {
         let a = XCUIApplication()
-        a.launchArguments = [mod, "-AppleLanguages", "(ro)", "-AppleLocale", "ro_RO"]
+        a.launchArguments = mod + [ "-AppleLanguages", "(ro)", "-AppleLocale", "ro_RO"]
         a.launch()
         return a
     }
@@ -102,4 +102,19 @@ final class Capturi: XCTestCase {
         a.buttons["importa"].tap()
         XCTAssertTrue(a.staticTexts["Pensiunea Mălin"].waitForExistence(timeout: 5)); captura("19-dupa-import")
     }
+
+    /// Factură în engleză și în euro: aplicația trebuie să completeze singură totul.
+    private func verificaFactura(_ mod: String, _ nume: String) {
+        let a = porneste("-demo", mod)
+        XCTAssertTrue(a.buttons["adauga"].waitForExistence(timeout: 20)); a.buttons["adauga"].tap()
+        XCTAssertTrue(a.staticTexts["curs"].waitForExistence(timeout: 40)); captura(nume)
+        XCTAssertEqual(a.textFields["Suma, lei"].value as? String, "32,36")
+        XCTAssertEqual(a.textFields["document"].value as? String, "AB12CD34-0007")
+        XCTAssertEqual(a.textFields["explicatie"].value as? String, "Exemplu Ireland, Limited")
+        a.buttons["Salvează"].tap(); a.tabBars.buttons["Registru"].tap()
+        XCTAssertTrue(a.staticTexts["Exemplu Ireland, Limited"].waitForExistence(timeout: 5))
+        XCTAssertTrue(a.staticTexts["21 dec, AB12CD34-0007, se scade integral"].exists )
+    }
+    func testFacturaPDF() { verificaFactura("-factura-pdf", "21-factura-pdf") }
+    func testFacturaPoza() { verificaFactura("-factura-poza", "22-factura-poza") }
 }

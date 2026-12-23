@@ -23,11 +23,11 @@ public enum Categorie: String, Codable, Sendable, CaseIterable {
         }
     }
     /// Categoriile folosite des și în scop personal cer partea din activitate.
-    public var cereProcent: Bool { [.telefon, .utilitati, .chirie].contains(self) }
+    public var cereProcent: Bool { [.telefon, .utilitati, .chirie, .software].contains(self) }
 
     public func fel(suma: Bani, procent: Int = 100, autoExclusiv: Bool = false) -> FelOperatiune {
         switch self {
-        case .telefon, .utilitati, .chirie: procent == 100 ? .cheltuiala(.integral) : .cheltuiala(.parteActivitate(procent: procent))
+        case .telefon, .utilitati, .chirie, .software: procent == 100 ? .cheltuiala(.integral) : .cheltuiala(.parteActivitate(procent: procent))
         case .auto: .cheltuiala(autoExclusiv ? .integral : .autoMixt)
         case .protocol_: .cheltuiala(.protocolLimitat)
         case .echipament: suma >= Praguri.mijlocFix ? .plataNedeductibila : .cheltuiala(.integral)
@@ -37,7 +37,7 @@ public enum Categorie: String, Codable, Sendable, CaseIterable {
     }
     public func explicatie(suma: Bani) -> String {
         switch self {
-        case .telefon, .utilitati, .chirie: "Se scade doar partea folosită în activitate. Codul fiscal, art. 68."
+        case .telefon, .utilitati, .chirie, .software: "Se scade doar partea folosită în activitate. Codul fiscal, art. 68."
         case .auto: "Dacă mașina e folosită și personal, se scade jumătate. Pentru 100% ai nevoie de foi de parcurs. Codul fiscal, art. 68."
         case .protocol_: "Se scade în limita a 2% pe an, calculată la final. Codul fiscal, art. 68."
         case .echipament: suma >= Praguri.mijlocFix

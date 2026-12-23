@@ -1,4 +1,5 @@
 import SwiftUI
+import PDFKit
 import Vision
 import VisionKit
 import EvidentaCore
@@ -23,16 +24,118 @@ struct Scaner: UIViewControllerRepresentable {
     }
 }
 
-/// Citește textul de pe bon direct pe telefon.
+extension Data {
+    var estePDF: Bool { starts(with: Data("%PDF".utf8)) }
+}
+
+/// Un document gata de atașat: PDF neschimbat sau imagine transformată în JPEG.
+enum Atasament {
+    static func pregateste(_ d: Data) -> Data? {
+        guard d.count <= 30_000_000 else { return nil }
+        if d.estePDF { return PDFDocument(data: d).map { !$0.isLocked && $0.pageCount > 0 } == true ? d : nil }
+        return UIImage(data: d)?.jpegData(compressionQuality: 0.8)
+    }
+    static func dinFisier(_ u: URL) throws -> Data {
+        let acces = u.startAccessingSecurityScopedResource(); defer { if acces { u.stopAccessingSecurityScopedResource() } }
+        guard let d = pregateste(try Data(contentsOf: u)) else { throw EroareDocument.necitibil }
+        return d
+    }
+}
+
+enum EroareDocument: LocalizedError {
+    case necitibil
+    var errorDescription: String? { "Documentul nu poate fi deschis. Alege un PDF fără parolă sau o poză, de cel mult 30 MB." }
+}
+
+/// Citește textul din document direct pe telefon.
 enum CititorBon {
     @concurrent static func citeste(_ d: Data) async -> BonCitit {
+        guard d.estePDF else { return BonCitit(fragmente: dinImagine(d)) }
+        guard let doc = PDFDocument(data: d) else { return BonCitit(linii: []) }
+        var f: [Fragment] = []
+        for i in 0..<min(doc.pageCount, 5) {
+            guard let p = doc.page(at: i) else { continue }
+            let c = p.bounds(for: .mediaBox)
+            guard c.width > 0, c.height > 0 else { continue }
+            for s in p.selection(for: c)?.selectionsByLine() ?? [] {
+                guard let t = s.string, !t.isEmpty else { continue }
+                let r = s.bounds(for: p)
+                f.append(Fragment(text: t, x: (r.minX - c.minX) / c.width, y: Double(i) + 1 - (r.midY - c.minY) / c.height, inaltime: r.height / c.height))
+            }
+        }
+        // PDF scanat, fără text: îl citim ca pe o poză.
+        if f.reduce(0, { $0 + $1.text.filter(\.isLetter).count }) < 20, let j = primaPagina(doc) { f = dinImagine(j) }
+        return BonCitit(fragmente: f)
+    }
+
+    static func primaPagina(_ doc: PDFDocument) -> Data? {
+        guard let p = doc.page(at: 0) else { return nil }
+        let c = p.bounds(for: .mediaBox)
+        guard c.width > 0, c.height > 0 else { return nil }
+        let k = min(3, 3_000 / max(c.width, c.height))
+        let m = CGSize(width: c.width * k, height: c.height * k), f = UIGraphicsImageRendererFormat()
+        f.scale = 1; f.opaque = true
+        return UIGraphicsImageRenderer(size: m, format: f).jpegData(withCompressionQuality: 0.9) { x in
+            UIColor.white.setFill(); x.fill(CGRect(origin: .zero, size: m))
+            x.cgContext.translateBy(x: 0, y: m.height); x.cgContext.scaleBy(x: k, y: -k)
+            p.draw(with: .mediaBox, to: x.cgContext)
+        }
+    }
+
+    private static func dinImagine(_ d: Data) -> [Fragment] {
         let r = VNRecognizeTextRequest()
         r.recognitionLevel = .accurate
         r.usesLanguageCorrection = false
-        if let ro = try? r.supportedRecognitionLanguages().first(where: { $0.hasPrefix("ro") }) { r.recognitionLanguages = [ro] }
+        let limbi = (try? r.supportedRecognitionLanguages()) ?? []
+        let alese = ["ro", "en"].compactMap { l in limbi.first { $0.hasPrefix(l) } }
+        if !alese.isEmpty { r.recognitionLanguages = alese }
         try? VNImageRequestHandler(data: d).perform([r])
-        return BonCitit(fragmente: (r.results ?? []).compactMap { o in
+        return (r.results ?? []).compactMap { o in
             o.topCandidates(1).first.map { Fragment(text: $0.string, x: o.boundingBox.minX, y: 1 - o.boundingBox.midY, inaltime: o.boundingBox.height) }
-        })
+        }
     }
 }
+
+/// Ia cursul de la BNR. Trimite doar anul, nimic despre factură.
+enum ClientBNR {
+    static func curs(_ moneda: String, la zi: Zi) async -> CursBNR? {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demo") {
+            return CursBNR(xml: "<Cube date=\"2026-12-21\"><Rate currency=\"EUR\">5.3493</Rate></Cube>", moneda: moneda, pana: zi)
+        }
+        #endif
+        // Fișierul zilei e mic; cel anual acoperă plățile mai vechi.
+        for f in ["nbrfxrates.xml", "files/xml/years/nbrfxrates\(zi.an).xml", "files/xml/years/nbrfxrates\(zi.an - 1).xml"] {
+            var r = URLRequest(url: URL(string: "https://curs.bnr.ro/\(f)")!); r.timeoutInterval = 15
+            guard let (d, h) = try? await URLSession.shared.data(for: r), (h as? HTTPURLResponse)?.statusCode == 200 else { continue }
+            if let c = CursBNR(xml: String(decoding: d, as: UTF8.self), moneda: moneda, pana: zi) { return c }
+        }
+        return nil
+    }
+}
+
+#if DEBUG
+/// Factură fictivă, cu așezarea în pagină a facturilor Stripe, pentru teste.
+enum FacturaDemo {
+    static var pdf: Data {
+        UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 770)).pdfData { c in
+            c.beginPage()
+            func t(_ s: String, _ x: CGFloat, _ y: CGFloat, _ m: CGFloat = 9, _ b: Bool = false) {
+                (s as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: m, weight: b ? .bold : .regular)])
+            }
+            t("Invoice", 30, 30, 18, true)
+            for (i, r) in [("Invoice number", "AB12CD34-0007"), ("Date of issue", "December 21, 2026"), ("Date due", "December 21, 2026")].enumerated() { t(r.0, 30, 70 + CGFloat(i) * 13, 9, true); t(r.1, 110, 70 + CGFloat(i) * 13) }
+            for (i, s) in ["Exemplu Ireland, Limited", "Strada Exemplu 6", "Dublin", "Ireland", "IE VAT IE1234567AB"].enumerated() { t(s, 30, 125 + CGFloat(i) * 13, 9, i == 0) }
+            for (i, s) in ["Bill to", "Ana Marin", "Oradea", "Romania", "RO TIN 12345674"].enumerated() { t(s, 245, 125 + CGFloat(i) * 13, 9, i == 0) }
+            t("€6.05 due December 21, 2026", 30, 210, 14, true)
+            for (i, r) in [("Subtotal", "€5.00"), ("Total excluding tax", "€5.00"), ("VAT - Romania (21% on €5.00)", "€1.05"), ("Total", "€6.05"), ("Amount due", "€6.05")].enumerated() { t(r.0, 300, 320 + CGFloat(i) * 15); t(r.1, 530, 320 + CGFloat(i) * 15) }
+        }
+    }
+    static var ceruta: Data? {
+        let a = ProcessInfo.processInfo.arguments
+        if a.contains("-factura-pdf") { return pdf }
+        if a.contains("-factura-poza") { return PDFDocument(data: pdf).flatMap(CititorBon.primaPagina) }
+        return nil
+    }
+}
+#endif

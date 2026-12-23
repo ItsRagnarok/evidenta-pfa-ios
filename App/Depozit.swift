@@ -22,6 +22,8 @@ final class Depozit {
     private(set) var eroareCitire: String?
     let azi: Zi
     var an: Int
+    /// Document trimis din altă aplicație, care așteaptă să fie adăugat ca plată.
+    var primit: Data?
     private let fisier: URL?   // nil = doar în memorie (demo și teste)
 
     init(evidenta: Evidenta?, azi: Zi, fisier: URL?) {
@@ -66,13 +68,12 @@ final class Depozit {
     // MARK: Poze de bonuri
     private var dosarBonuri: URL? { fisier?.deletingLastPathComponent().appending(path: "bonuri") }
     func pozaBon(_ id: Int) -> URL? {
-        guard let u = dosarBonuri?.appending(path: "\(id).jpg"), FileManager.default.fileExists(atPath: u.path) else { return nil }
-        return u
+        ["jpg", "pdf"].lazy.compactMap { dosarBonuri?.appending(path: "\(id).\($0)") }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
     func salveazaPoza(_ d: Data, id: Int) throws {
         guard let dosarBonuri else { return }
         try FileManager.default.createDirectory(at: dosarBonuri, withIntermediateDirectories: true)
-        try d.write(to: dosarBonuri.appending(path: "\(id).jpg"), options: [.atomic, .completeFileProtection])
+        try d.write(to: dosarBonuri.appending(path: "\(id).\(d.estePDF ? "pdf" : "jpg")"), options: [.atomic, .completeFileProtection])
     }
 }
 

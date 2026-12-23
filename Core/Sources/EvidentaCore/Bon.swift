@@ -4,9 +4,12 @@ public struct Fragment: Sendable {
     public init(text: String, x: Double, y: Double, inaltime: Double) { self.text = text; self.x = x; self.y = y; self.inaltime = inaltime }
 }
 
-/// Propuneri citite de pe un bon. Utilizatorul le confirmă pe fiecare.
+/// Propuneri citite de pe un bon sau o factură, în română ori engleză. Utilizatorul le confirmă pe fiecare.
 public struct BonCitit: Equatable, Sendable {
-    public var furnizor: String?, cif: String?, total: Bani?, data: Zi?
+    public var furnizor: String?, cif: String?, numar: String?, total: Bani?, data: Zi?
+    /// Moneda totalului; "RON" dacă pe document nu apare alta.
+    public var moneda = "RON"
+    public var origine: Origine?
 
     public init(fragmente: [Fragment]) {
         var randuri: [[Fragment]] = []
@@ -18,37 +21,152 @@ public struct BonCitit: Equatable, Sendable {
     }
 
     public init(linii: [String]) {
-        let mari = linii.map { $0.uppercased() }
-        furnizor = linii.first { l in l.filter(\.isLetter).count >= 4 && !l.uppercased().contains("BON FISCAL") }?.trimmed
+        let mari = linii.map(Self.simplu)
+        furnizor = Self.furnizor(linii, mari)
         for l in mari where !l.contains("CLIENT") && !l.contains("CUMP") {
             if let c = l.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
                 .first(where: { ($0.hasPrefix("RO") || l.contains("CIF") || l.contains("C.I.F") || l.contains("CUI") || l.contains("COD FISCAL")) && $0.count >= 6 && cifValid($0) }) {
                 cif = c; break
             }
         }
-        for (i, l) in mari.enumerated() where l.contains("TOTAL") && !l.contains("TVA") && !l.contains("SUBTOTAL") && !l.contains("TOTAL TAXE") {
-            if let s = Self.suma(l) ?? (i + 1 < mari.count ? Self.suma(mari[i + 1]) : nil) { total = s; break }
+        // Suma de plată e cea mai sigură; altfel primul total care nu e parțial.
+        let dePlata = ["AMOUNT DUE", "AMOUNT PAID", "TOTAL DE PLATA", "TOTAL PLATA", "TOTAL DUE", "GRAND TOTAL"]
+        let partial = ["TVA", "VAT", "SUBTOTAL", "SUB TOTAL", "SUB-TOTAL", "TOTAL TAXE", "TOTAL TAX", "EXCLUDING", "EXCL", "FARA", "WITHOUT"]
+        let siguri = mari.indices.filter { i in dePlata.contains { mari[i].contains($0) } }
+        let restul = mari.indices.filter { i in mari[i].contains("TOTAL") && !partial.contains { mari[i].contains($0) } }
+        for i in siguri + restul {
+            guard let (s, rand) = Self.suma(mari[i]).map({ ($0, i) }) ?? (i + 1 < mari.count ? Self.suma(mari[i + 1]).map { ($0, i + 1) } : nil) else { continue }
+            total = s; moneda = Self.moneda(mari[rand]) ?? Self.moneda(mari[i]) ?? "RON"; break
         }
-        data = mari.lazy.compactMap(Self.data).first
+        numar = mari.lazy.compactMap(Self.numar).first
+        // Data emiterii înaintea altor date (scadență, perioadă).
+        let emitere = mari.filter { l in ["DATE OF ISSUE", "ISSUE DATE", "INVOICE DATE", "DATE PAID", "DATA EMITERII", "DATA FACTURII"].contains { l.contains($0) } }
+        data = (emitere + mari).lazy.compactMap(Self.data).first
+        origine = Self.origine(mari)
+    }
+
+    /// Majuscule fără diacritice.
+    private static func simplu(_ s: String) -> String {
+        let d: [Character: Character] = ["Ă": "A", "Â": "A", "Î": "I", "Ș": "S", "Ş": "S", "Ț": "T", "Ţ": "T", "\u{A0}": " "]
+        return String(s.uppercased().map { d[$0] ?? $0 })
+    }
+    private static func cuvinte(_ l: String) -> [String] { l.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "." }).map(String.init) }
+
+    private static func furnizor(_ linii: [String], _ mari: [String]) -> String? {
+        let forme: Set<String> = ["SRL", "S.R.L", "S.R.L.", "SA", "S.A", "S.A.", "PFA", "LIMITED", "LTD", "LTD.", "INC", "INC.", "LLC", "GMBH", "B.V.", "BV", "SARL", "OU", "OÜ", "CORP", "CORP.", "PBC", "UAB"]
+        let antet = ["BON FISCAL", "INVOICE", "FACTURA", "RECEIPT", "TAX INVOICE"]
+        func curat(_ i: Int) -> String? {
+            var l = linii[i]
+            // Pe același rând poate începe coloana clientului.
+            for semn in ["BILL TO", "BILLED TO", "CLIENT", "CUMPARATOR", "BENEFICIAR"] {
+                if let r = mari[i].firstRange(of: semn) {
+                    l = String(l.prefix(mari[i].distance(from: mari[i].startIndex, to: r.lowerBound)))
+                }
+            }
+            l = l.taiat
+            return l.filter(\.isLetter).count >= 4 ? l : nil
+        }
+        let client = mari.firstIndex { l in ["CLIENT", "CUMPARATOR", "BENEFICIAR"].contains { l.hasPrefix($0) } } ?? mari.count
+        for i in mari.indices where i < client && !forme.isDisjoint(with: cuvinte(mari[i])) { if let f = curat(i) { return f } }
+        for i in mari.indices where !antet.contains(where: { mari[i].contains($0) }) && !mari[i].contains(".PDF") { if let f = curat(i) { return f } }
+        return nil
+    }
+
+    private static func numar(_ l: String) -> String? {
+        for eticheta in ["INVOICE NUMBER", "INVOICE NO", "INVOICE #", "RECEIPT NUMBER", "FACTURA NR", "FACTURA SERIA", "NR. FACTURA", "NR FACTURA", "NUMAR FACTURA", "SERIA", "BON FISCAL NR", "NR. BON", "NR BON"] {
+            guard let r = l.firstRange(of: eticheta) else { continue }
+            var parti: [String] = []
+            for c in l[r.upperBound...].split(whereSeparator: { $0 == " " || $0 == ":" || $0 == "#" }).map(String.init) where !["NR", "NR.", ".", "NO", "NO.", "NUMAR", "SERIA", "SI"].contains(c) {
+                if parti.count == 2 { break }
+                parti.append(c)
+                if c.contains(where: \.isNumber) { return parti.joined(separator: " ").count <= 30 && data(c) == nil ? parti.joined(separator: " ") : nil }
+            }
+        }
+        return nil
+    }
+
+    private static func moneda(_ l: String) -> String? {
+        for (semn, cod) in [("€", "EUR"), ("£", "GBP"), ("$", "USD")] where l.contains(semn) { return cod }
+        let c = Set(l.split(whereSeparator: { !$0.isLetter }).map(String.init))
+        if !c.isDisjoint(with: ["RON", "LEI"]) { return "RON" }
+        return ["EUR", "USD", "GBP", "CHF", "HUF", "PLN", "CZK", "SEK", "DKK", "NOK"].first { c.contains($0) } ?? (c.contains("EURO") ? "EUR" : nil)
     }
 
     private static func suma(_ l: String) -> Bani? {
-        l.split(separator: " ").reversed().lazy.map(String.init)
+        l.split(whereSeparator: { !$0.isNumber && $0 != "," && $0 != "." }).reversed().lazy.map(String.init)
             .filter { $0.contains(",") || $0.contains(".") }.compactMap { Bani(text: $0) }.first { $0 > .zero }
     }
+
+    private static let luni = [["JAN", "IAN"], ["FEB"], ["MAR"], ["APR"], ["MAY", "MAI"], ["JUN", "IUN"], ["JUL", "IUL"], ["AUG"], ["SEP"], ["OCT"], ["NOV", "NOI"], ["DEC"]]
+    private static let numeLuni: Set<String> = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER",
+                                                "IANUARIE", "FEBRUARIE", "MARTIE", "APRILIE", "MAI", "IUNIE", "IULIE", "SEPTEMBRIE", "OCTOMBRIE", "NOIEMBRIE", "DECEMBRIE", "SEPT", "NOI"]
     private static func data(_ l: String) -> Zi? {
+        func zi(_ a: Int, _ l: Int, _ z: Int) -> Zi? {
+            (2015...2099).contains(a) && (1...12).contains(l) && z >= 1 && z <= Zi.zileInLuna(a, l) ? Zi(a, l, z) : nil
+        }
         for cuvant in l.split(whereSeparator: { !$0.isNumber && !"./-".contains($0) }) {
             let p = cuvant.split(whereSeparator: { "./-".contains($0) })
             guard p.count == 3, let a = Int(p[0]), let b = Int(p[1]), let c = Int(p[2]) else { continue }
-            let (an, luna, zi) = p[0].count == 4 ? (a, b, c) : (p[2].count == 2 ? 2000 + c : c, b, a)
-            if (2015...2099).contains(an), (1...12).contains(luna), zi >= 1, zi <= Zi.zileInLuna(an, luna) { return Zi(an, luna, zi) }
+            if p[0].count == 4 { if let z = zi(a, b, c) { return z }; continue }
+            let an = p[2].count == 2 ? 2000 + c : c
+            // Ziua întâi, ca în România; luna întâi doar când altfel data nu există (12/23/2026).
+            if let z = zi(an, b, a) ?? zi(an, a, b) { return z }
         }
+        // December 23, 2026 / 23 decembrie 2026
+        let c = l.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        for (i, m) in c.enumerated() where m.count == 3 || numeLuni.contains(m) {
+            guard let k = luni.firstIndex(where: { $0.contains(String(m.prefix(3))) }), i + 1 < c.count else { continue }
+            if i > 0, let z = Int(c[i - 1]), let a = Int(c[i + 1]), let r = zi(a, k + 1, z) { return r }
+            if i + 2 < c.count, let z = Int(c[i + 1]), let a = Int(c[i + 2]), let r = zi(a, k + 1, z) { return r }
+        }
+        return nil
+    }
+
+    private static func origine(_ mari: [String]) -> Origine? {
+        let ue: Set<String> = ["AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "EL", "ES", "FI", "FR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "SE", "SI", "SK"]
+        // Doar partea furnizorului: pe factură apare și codul clientului.
+        for l in mari where l.contains("VAT") || l.contains("TVA") || l.contains("TAX ID") {
+            for c in cuvinte(l) where c.count >= 8 && c.dropFirst(2).filter(\.isNumber).count >= 6 {
+                // EU + cifre = firmă din afara UE înregistrată la ghișeul unic.
+                if c.hasPrefix("EU") { return .afaraUE }
+                if ue.contains(String(c.prefix(2))) { return .ue }
+            }
+        }
+        if mari.contains(where: { l in ["UNITED STATES", "UNITED KINGDOM", "SWITZERLAND"].contains { l.contains($0) } }) { return .afaraUE }
         return nil
     }
 }
 
+/// Cursul BNR în zecimi de miime de leu pentru o unitate de valută.
+public struct CursBNR: Equatable, Sendable {
+    public let data: Zi, curs: Int64, unitati: Int64
+
+    /// Ultimul curs publicat până la `zi`, inclusiv, din XML-ul BNR (zilnic sau anual).
+    public init?(xml: String, moneda: String, pana zi: Zi) {
+        var gasit: CursBNR?
+        for bucata in xml.split(separator: "<Cube date=\"").dropFirst() {
+            guard let d = Zi(iso: String(bucata.prefix(10))), d <= zi, gasit.map({ d > $0.data }) ?? true,
+                  let r = bucata.firstRange(of: "<Rate currency=\"\(moneda)\"") else { continue }
+            let rest = bucata[r.upperBound...]
+            guard let a = rest.firstIndex(of: ">"), let b = rest[a...].firstIndex(of: "<") else { continue }
+            let atribute = rest[..<a].split(separator: "\""), cifre = rest[rest.index(after: a)..<b].split(separator: ".")
+            guard cifre.count == 2, cifre[1].count == 4, let intreg = Int64(cifre[0]), let zec = Int64(cifre[1]) else { continue }
+            gasit = CursBNR(data: d, curs: intreg * 10_000 + zec, unitati: atribute.count > 1 ? Int64(atribute[1]) ?? 1 : 1)
+        }
+        guard let gasit, gasit.unitati > 0, zi.numar - gasit.data.numar <= 10 else { return nil }
+        self = gasit
+    }
+    private init(data: Zi, curs: Int64, unitati: Int64) { self.data = data; self.curs = curs; self.unitati = unitati }
+
+    public func inLei(_ suma: Bani) -> Bani { suma.ori(curs, din: 10_000 * unitati) }
+    public var text: String {
+        let z = String(curs % 10_000)
+        return "\(curs / 10_000)," + String(repeating: "0", count: 4 - z.count) + z
+    }
+}
+
 private extension String {
-    var trimmed: String {
-        String(drop { $0.isWhitespace }.reversed().drop { $0.isWhitespace }.reversed())
+    var taiat: String {
+        String(drop { !$0.isLetter && !$0.isNumber }.reversed().drop { $0.isWhitespace || $0 == "," || $0 == ":" }.reversed())
     }
 }
