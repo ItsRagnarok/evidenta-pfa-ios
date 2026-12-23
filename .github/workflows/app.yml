@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [macos-26, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Alege Xcode 26
@@ -26,6 +26,18 @@ jobs:
           X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"; echo "$X"
       - run: brew install xcodegen && xcodegen generate
+      - name: Build pentru iPhone
+        run: |
+          set -o pipefail
+          xcodebuild build -scheme EvidentaPFA -configuration Release -destination 'generic/platform=iOS' -derivedDataPath DD CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO | grep -E 'error|warning: |BUILD|\*\*' | sort -u
+      - name: Împachetează
+        run: |
+          mkdir Payload && cp -R DD/Build/Products/Release-iphoneos/EvidentaPFA.app Payload/
+          test "$(lipo -archs Payload/EvidentaPFA.app/EvidentaPFA)" = arm64
+          for k in CFBundleIdentifier CFBundleVersion MinimumOSVersion; do echo "$k $(plutil -extract $k raw Payload/EvidentaPFA.app/Info.plist)"; done
+          zip -qry EvidentaPFA.ipa Payload && ls -l EvidentaPFA.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: "EvidentaPFA-ipa-${{ matrix.os }}", path: EvidentaPFA.ipa, retention-days: 30, if-no-files-found: error }
       - name: Build
         run: |
           set -o pipefail

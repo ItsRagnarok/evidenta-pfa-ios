@@ -1,9 +1,7 @@
 name: IPA
 # Fișier nesemnat pentru instalare de probă. Sideloadly îl semnează cu Apple ID-ul utilizatorului.
+# La fiecare modificare fișierul se face în App, pe același Mac cu testele. Aici se poate cere separat.
 on:
-  push:
-    branches: [main]
-    paths: [App/**, Core/Sources/**, project.yml, .github/workflows/ipa.yml]
   workflow_dispatch:
 permissions:
   contents: read
