@@ -36,4 +36,27 @@ public struct Bani: Hashable, Comparable, Codable, Sendable, AdditiveArithmetic 
         let b = m % 100
         return (valoare < 0 ? "-" : "") + grupe.joined(separator: ".") + "," + (b < 10 ? "0" : "") + String(b)
     }
+
+    /// Citește sume scrise de mână sau de pe bon: 1.234,50 / 1234.5 / 280.
+    public init?(text: String) {
+        let t = text.filter { !$0.isWhitespace }
+        guard !t.isEmpty, t.allSatisfy({ ($0.isASCII && $0.isNumber) || $0 == "," || $0 == "." }) else { return nil }
+        var intreg = t, zecimale = ""
+        if let i = t.lastIndex(where: { $0 == "," || $0 == "." }) {
+            let dupa = t[t.index(after: i)...]
+            // Trei cifre după un punct înseamnă mii: 1.234
+            if dupa.count <= 2 || t[i] == "," { intreg = String(t[..<i]); zecimale = String(dupa) }
+        }
+        guard zecimale.count <= 2 else { return nil }
+        let grupe = intreg.split(omittingEmptySubsequences: false) { $0 == "," || $0 == "." }
+        guard let prima = grupe.first, !prima.isEmpty,
+              grupe.count == 1 || (prima.count <= 3 && grupe.dropFirst().allSatisfy { $0.count == 3 }),
+              let lei = Int64(grupe.joined()), lei < 1_000_000_000 else { return nil }
+        let b = Int64(zecimale.padding(2))!
+        self.init(lei * 100 + b)
+    }
+}
+
+private extension String {
+    func padding(_ n: Int) -> String { self + String(repeating: "0", count: n - count) }
 }

@@ -1,0 +1,75 @@
+import SwiftUI
+import EvidentaCore
+
+struct Acasa: View {
+    @Environment(Depozit.self) private var depozit
+    @State private var setari = false
+
+    var body: some View {
+        if let e = depozit.evidenta {
+            let s = e.situatie(an: depozit.an), t = e.taxe(an: depozit.an)
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        if e.profil.regim == .real { real(s, t?.total ?? .zero) } else { norma(e, s.venitBrut, t) }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Urmează").font(.title3.bold())
+                            ForEach(Array(urmatoarele(e).prefix(2).enumerated()), id: \.offset) { _, x in RandTermen(termen: x, azi: depozit.azi) }
+                        }.padding(.horizontal, 20)
+                    }.padding(.bottom, 20)
+                }
+                .ignoresSafeArea(edges: .top)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { Button("Setări", systemImage: "gearshape") { setari = true } }
+                }
+                .sheet(isPresented: $setari) { SetariView() }
+            }
+        }
+    }
+
+    private func urmatoarele(_ e: Evidenta) -> [Termen] {
+        (e.termene(anVenit: depozit.azi.an - 1) + e.termene(anVenit: depozit.azi.an)).filter { $0.data >= depozit.azi && $0.fel != .evidentaFiscala }.sorted { $0.data < $1.data }
+    }
+
+    @ViewBuilder private func real(_ s: SituatieAnuala, _ taxe: Bani) -> some View {
+        let ramas = s.venitNet - taxe
+        VStack(spacing: 0) {
+            banda(ramas, ramas < .zero ? "minus după taxe" : "îți rămân după taxe", 70, .cobalt, .white, 300, sus: true)
+            banda(taxe, "pui deoparte pentru taxe", 42, .portocaliu, .cerneala, 124)
+            banda(s.cheltuieliDeductibile, "cheltuieli deductibile", 30, .pal, .cerneala, 88)
+        }
+        Text("Din **\(s.venitBrut.lei) lei** încasați în \(String(depozit.an)). Taxele sunt o estimare.")
+            .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 20)
+    }
+
+    private func banda(_ b: Bani, _ l: String, _ marime: CGFloat, _ fond: Color, _ text: Color, _ h: CGFloat, sus: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if sus { Text("\(depozit.evidenta?.nume ?? ""), \(String(depozit.an))").font(.headline).padding(.top, 64); Spacer(minLength: 20) }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(b.lei).font(.system(size: marime, weight: .heavy)).tracking(-marime * 0.03).minimumScaleFactor(0.5).lineLimit(1)
+                Text("lei").font(.system(size: max(17, marime * 0.36), weight: .semibold))
+            }
+            Text(l).fontWeight(.medium)
+        }
+        .monospacedDigit().foregroundStyle(text)
+        .padding(.horizontal, 20).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: h, alignment: .bottomLeading).background(fond)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func norma(_ e: Evidenta, _ brut: Bani, _ t: RezultatTaxe?) -> some View {
+        // Curs mediu estimat, până când BNR publică media anului.
+        let plafon = Bani.lei(130_000), parte = min(1, Double(brut.valoare) / Double(plafon.valoare))
+        VStack(spacing: 0) {
+            banda(brut, "încasați în \(String(depozit.an))", 64, .cobalt, .white, 260, sus: true)
+            VStack(alignment: .leading, spacing: 8) {
+                ProgressView(value: parte).tint(.portocaliu).scaleEffect(y: 3).padding(.vertical, 6)
+                Text("\(Int((parte * 100).rounded()))% din plafonul de 25.000 euro, la un curs estimat de 5,20. Peste el treci la sistem real anul următor.").font(.subheadline)
+            }.padding(20).foregroundStyle(.white).background(Color.cobalt)
+        }
+        VStack(spacing: 12) {
+            if let t { RandSuma(titlu: "Taxe pe an, estimate", suma: "\(t.total.lei) lei", tare: true) }
+            else { Avertisment("Adaugă norma pe \(String(depozit.an)) din Setări ca să vezi taxele.") }
+        }.padding(.horizontal, 20)
+    }
+}

@@ -18,7 +18,7 @@ public struct ReguliFiscale: Sendable, Equatable {
     }
 }
 
-public struct SituatiePersonala: Sendable {
+public struct SituatiePersonala: Codable, Equatable, Sendable {
     /// Alte venituri din activități independente (alt PFA, contracte sportive…), cu CASS separat.
     public var alteVenituriIndependente: Bani = .zero
     public var salarii: Bani = .zero
@@ -30,7 +30,7 @@ public struct SituatiePersonala: Sendable {
     public init() {}
 }
 
-public struct Pierdere: Sendable, Equatable {
+public struct Pierdere: Codable, Sendable, Equatable {
     public let an: Int
     public let suma: Bani
     public init(an: Int, suma: Bani) { self.an = an; self.suma = suma }

@@ -26,8 +26,13 @@ public struct Operatiune: Codable, Sendable, Equatable, Identifiable {
     public let suma: Bani          // negativă doar la stornare
     public let mod: Mod
     public let fel: FelOperatiune
+    public let categorie: Categorie?
+    /// Serviciu cumpărat din străinătate (intră în D301 și, dacă e din UE, în D390).
+    public let origine: Origine
     public let storneaza: Int?
 }
+
+public enum Origine: String, Codable, Sendable, CaseIterable { case romania, ue, afaraUE }
 
 public enum EroareRegistru: Error, Equatable {
     case sumaInvalida, documentLipsa, procentInvalid, lunaInchisa, operatiuneInexistenta, dejaStornata
@@ -43,20 +48,19 @@ public struct Total: Equatable, Sendable {
 public struct Registru: Codable, Sendable {
     public private(set) var operatiuni: [Operatiune] = []
     /// Ultima lună închisă, ca an * 12 + (luna - 1).
-    private var inchisPana = Int.min
+    private var inchisPana: Int?
     public init() {}
 
-    private static func index(_ z: Zi) -> Int { z.an * 12 + z.luna - 1 }
-    public func esteInchisa(an: Int, luna: Int) -> Bool { an * 12 + luna - 1 <= inchisPana }
-    public mutating func inchideLuna(an: Int, luna: Int) { inchisPana = max(inchisPana, an * 12 + luna - 1) }
+    public func esteInchisa(an: Int, luna: Int) -> Bool { inchisPana.map { an * 12 + luna - 1 <= $0 } ?? false }
+    public mutating func inchideLuna(an: Int, luna: Int) { inchisPana = max(inchisPana ?? 0, an * 12 + luna - 1) }
 
     @discardableResult
     public mutating func adauga(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod,
-                                fel: FelOperatiune) throws(EroareRegistru) -> Int {
+                                fel: FelOperatiune, categorie: Categorie? = nil, origine: Origine = .romania) throws(EroareRegistru) -> Int {
         guard suma > .zero else { throw .sumaInvalida }
         guard document.contains(where: { !$0.isWhitespace }) else { throw .documentLipsa }
         if case .cheltuiala(.parteActivitate(let p)) = fel, !(0...100).contains(p) { throw .procentInvalid }
-        return try scrie(data, document, explicatie, suma, mod, fel, nil)
+        return try scrie(data, document, explicatie, suma, mod, fel, categorie, origine, nil)
     }
 
     /// Anulează o operațiune printr-o înregistrare cu minus, la data corecției.
@@ -64,16 +68,18 @@ public struct Registru: Codable, Sendable {
     public mutating func storneaza(_ id: Int, data: Zi, motiv: String) throws(EroareRegistru) -> Int {
         guard let o = operatiuni.first(where: { $0.id == id }), o.storneaza == nil else { throw .operatiuneInexistenta }
         guard !operatiuni.contains(where: { $0.storneaza == id }) else { throw .dejaStornata }
-        return try scrie(data, o.document, "Stornare nr. \(id): \(motiv)", -o.suma, o.mod, o.fel, id)
+        return try scrie(data, o.document, "Stornare nr. \(id): \(motiv)", -o.suma, o.mod, o.fel, o.categorie, o.origine, id)
     }
 
     private mutating func scrie(_ d: Zi, _ doc: String, _ e: String, _ s: Bani, _ m: Mod, _ f: FelOperatiune,
-                                _ st: Int?) throws(EroareRegistru) -> Int {
-        guard Self.index(d) > inchisPana else { throw .lunaInchisa }
+                                _ c: Categorie?, _ og: Origine, _ st: Int?) throws(EroareRegistru) -> Int {
+        guard !esteInchisa(an: d.an, luna: d.luna) else { throw .lunaInchisa }
         let id = operatiuni.count + 1
-        operatiuni.append(Operatiune(id: id, data: d, document: doc, explicatie: e, suma: s, mod: m, fel: f, storneaza: st))
+        operatiuni.append(Operatiune(id: id, data: d, document: doc, explicatie: e, suma: s, mod: m, fel: f, categorie: c, origine: og, storneaza: st))
         return id
     }
+
+    public func esteStornata(_ id: Int) -> Bool { operatiuni.contains { $0.storneaza == id } }
 
     public func cronologic(an: Int, luna: Int? = nil) -> [Operatiune] {
         operatiuni.filter { $0.data.an == an && (luna == nil || $0.data.luna == luna) }
@@ -109,9 +115,11 @@ public struct Registru: Codable, Sendable {
 /// Mijloc fix cu amortizare liniară, începând cu luna următoare punerii în funcțiune.
 public struct MijlocFix: Codable, Sendable {
     public let denumire: String, valoare: Bani, pusInFunctiune: Zi, luni: Int
-    public init(denumire: String, valoare: Bani, pusInFunctiune: Zi, luni: Int) {
+    /// Plata din registru; dacă e stornată, mijlocul fix nu se mai amortizează.
+    public let operatiune: Int?
+    public init(denumire: String, valoare: Bani, pusInFunctiune: Zi, luni: Int, operatiune: Int? = nil) {
         precondition(luni > 0)
-        self.denumire = denumire; self.valoare = valoare; self.pusInFunctiune = pusInFunctiune; self.luni = luni
+        self.denumire = denumire; self.valoare = valoare; self.pusInFunctiune = pusInFunctiune; self.luni = luni; self.operatiune = operatiune
     }
     public func amortizare(an: Int) -> Bani {
         // Diferență de valori cumulate, ca suma tuturor anilor să dea exact valoarea de intrare.

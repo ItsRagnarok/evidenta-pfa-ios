@@ -1,0 +1,89 @@
+import SwiftUI
+import LocalAuthentication
+import UniformTypeIdentifiers
+import EvidentaCore
+
+struct SetariView: View {
+    @Environment(Depozit.self) private var depozit
+    @Environment(\.dismiss) private var inchide
+    @State private var ciorna: Evidenta?
+    @State private var norma = "", salarii = ""
+    @State private var alegeFisier = false
+    @State private var deRestaurat: Evidenta?
+    @State private var eroare: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let b = Binding($ciorna) {
+                    Section("Activitate") {
+                        TextField("Nume", text: b.nume)
+                        Picker("Formă", selection: b.profil.forma) { Text("PFA").tag(Forma.pfa); Text("II").tag(Forma.ii); Text("IF").tag(Forma.if) }
+                        Picker("Impozitare", selection: b.profil.regim) { Text("Sistem real").tag(Regim.real); Text("Normă de venit").tag(Regim.norma) }
+                        if b.wrappedValue.profil.regim == .norma { CampBani(titlu: "Norma pe \(String(depozit.an)), lei", text: $norma) }
+                    }
+                    Section("Situația ta") {
+                        CampBani(titlu: "Salarii brute pe an, lei", text: $salarii)
+                        Toggle("Pensionar", isOn: b.persoana.pensionar)
+                        Toggle("Sistem propriu de pensii", isOn: b.persoana.sistemPropriuDePensii)
+                    }
+                    Section("Siguranță") { Toggle("Blochează cu Face ID", isOn: b.blocare) }
+                    Section {
+                        if let u = copie() { ShareLink("Exportă o copie", item: u) }
+                        Button("Restaurează dintr-o copie") { alegeFisier = true }
+                    } header: { Text("Copie de siguranță") } footer: { Text("Copia conține registrul și setările, fără pozele bonurilor. Păstreaz-o într-un loc sigur, pentru că nu este criptată.") }
+                }
+            }
+            .navigationTitle("Setări").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Renunță", role: .cancel) { inchide() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Salvează") { salveaza() } }
+            }
+            .fileImporter(isPresented: $alegeFisier, allowedContentTypes: [.json]) { r in
+                do {
+                    let u = try r.get(); let acces = u.startAccessingSecurityScopedResource(); defer { if acces { u.stopAccessingSecurityScopedResource() } }
+                    deRestaurat = try JSONDecoder().decode(Evidenta.self, from: Data(contentsOf: u))
+                } catch { eroare = "Fișierul nu este o copie validă." }
+            }
+            .confirmationDialog("Înlocuiești evidența de pe telefon?", isPresented: Binding(get: { deRestaurat != nil }, set: { if !$0 { deRestaurat = nil } }), titleVisibility: .visible, presenting: deRestaurat) { e in
+                Button("Înlocuiește", role: .destructive) { do { try depozit.inlocuieste(e); inchide() } catch { eroare = error.localizedDescription } }
+            } message: { e in Text("Copia are \(e.registru.operatiuni.count) operațiuni. Evidența actuală are \(depozit.evidenta?.registru.operatiuni.count ?? 0) și se pierde dacă nu ai exportat-o.") }
+            .alertaEroare($eroare)
+        }
+        .onAppear {
+            guard ciorna == nil, let e = depozit.evidenta else { return }
+            ciorna = e; norma = e.norme[depozit.an]?.text ?? ""; salarii = e.persoana.salarii > .zero ? e.persoana.salarii.text : ""
+        }
+    }
+    private func salveaza() {
+        guard var c = ciorna else { return }
+        guard salarii.isEmpty || Bani(text: salarii) != nil else { eroare = "Suma salariilor nu este corectă."; return }
+        c.persoana.salarii = Bani(text: salarii) ?? .zero
+        if c.profil.regim == .norma {
+            guard let n = Bani(text: norma), n > .zero else { eroare = "Scrie norma de venit, în lei."; return }
+            c.norme[depozit.an] = n
+        }
+        do { try depozit.inlocuieste(c); inchide() } catch { eroare = error.localizedDescription }
+    }
+    private func copie() -> URL? {
+        guard let e = depozit.evidenta else { return nil }
+        let u = URL.temporaryDirectory.appending(path: "evidenta-\(depozit.azi.iso).json")
+        do { try JSONEncoder().encode(e).write(to: u, options: [.atomic, .completeFileProtection]); return u } catch { return nil }
+    }
+}
+
+struct Blocat: View {
+    let deblocheaza: () -> Void
+    @State private var mesaj: String?
+    var body: some View {
+        ContentUnavailableView {
+            Label("Evidența este blocată", systemImage: "lock")
+        } description: { if let mesaj { Text(mesaj) } } actions: { Button("Deblochează") { Task { await cere() } }.buttonStyle(.borderedProminent) }
+        .task { await cere() }
+    }
+    private func cere() async {
+        do { if try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Deblochezi evidența.") { deblocheaza() } }
+        catch LAError.passcodeNotSet { mesaj = "Setează un cod de acces pe telefon ca să poți debloca." }
+        catch { mesaj = "Nu s-a deblocat. Încearcă din nou." }
+    }
+}

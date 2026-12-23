@@ -7,3 +7,4 @@ DerivedData/
 *.key
 *.mobileprovision
 .env*
+App/Info.plist

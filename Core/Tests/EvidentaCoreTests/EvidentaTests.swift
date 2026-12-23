@@ -1,0 +1,43 @@
+import XCTest
+@testable import EvidentaCore
+
+final class EvidentaTests: XCTestCase {
+    func testSumeCitite() {
+        for (t, b) in [("1.234,50", 123_450), ("1234.5", 123_450), ("280", 28_000), ("1.234", 123_400), ("0,05", 5), ("1.234.567,8", 123_456_780), ("12,", 1_200)] as [(String, Int64)] {
+            XCTAssertEqual(Bani(text: t), Bani(b), t)
+        }
+        for t in ["", "abc", "1,2345", "12.34.5", "-5", ",5", "1..2"] { XCTAssertNil(Bani(text: t), t) }
+    }
+    func testBon() {
+        let b = BonCitit(linii: ["PETROL VEST SRL", "CIF: RO1590082", "MOTORINA 280,00", "SUBTOTAL 281,00", "TOTAL TVA 48,60", "TOTAL LEI 280,00", "CIF CLIENT: 14399840", "DATA: 17-12-2026 ORA: 10:22"])
+        XCTAssertEqual(b.furnizor, "PETROL VEST SRL"); XCTAssertEqual(b.cif, "RO1590082")
+        XCTAssertEqual(b.total, .lei(280)); XCTAssertEqual(b.data, Zi(2026, 12, 17))
+        XCTAssertNil(BonCitit(linii: ["ceva", "99-99-2026"]).data)
+    }
+    func testBonDinFragmente() {
+        let b = BonCitit(fragmente: [.init(text: "1.045,20", x: 0.8, y: 0.502, inaltime: 0.02), .init(text: "TOTAL", x: 0.1, y: 0.5, inaltime: 0.02), .init(text: "Magazin SRL", x: 0.3, y: 0.1, inaltime: 0.02)])
+        XCTAssertEqual(b.total, Bani(104_520)); XCTAssertEqual(b.furnizor, "Magazin SRL")
+    }
+    func testEchipamentSiStornare() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real))
+        try e.incasare(data: Zi(2026, 1, 5), document: "F1", explicatie: "", suma: .lei(50_000), mod: .banca)
+        let id = try e.plata(data: Zi(2026, 6, 5), document: "L1", explicatie: "Laptop", suma: .lei(7_200), mod: .banca, categorie: .echipament)
+        XCTAssertEqual(e.situatie(an: 2026).cheltuieliDeductibile, .lei(1_200))
+        try e.storneaza(id, data: Zi(2026, 6, 6), motiv: "retur")
+        XCTAssertEqual(e.situatie(an: 2026).cheltuieliDeductibile, .zero)
+        try e.plata(data: Zi(2026, 7, 5), document: "M", explicatie: "Monitor", suma: Bani(499_999), mod: .banca, categorie: .echipament)
+        XCTAssertEqual(e.situatie(an: 2026).cheltuieliDeductibile, Bani(499_999)); XCTAssertEqual(e.mijloaceFixe.count, 1)
+    }
+    func testSalvareSiTermene() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .ii, regim: .norma))
+        e.norme[2026] = .lei(52_000)
+        let id = try e.plata(data: Zi(2026, 5, 5), document: "S", explicatie: "Abonament", suma: .lei(100), mod: .banca, categorie: .software, origine: .ue)
+        e.inchideLuna(an: 2026, luna: 5)
+        let d = try JSONDecoder().decode(Evidenta.self, from: JSONEncoder().encode(e))
+        XCTAssertEqual(d.taxe(an: 2026)?.total, .lei(22_550)); XCTAssertTrue(d.registru.esteInchisa(an: 2026, luna: 5)); XCTAssertFalse(d.registru.esteInchisa(an: 2026, luna: 6))
+        XCTAssertEqual(d.registru.operatiuni, e.registru.operatiuni); XCTAssertNil(d.taxe(an: 2025)); XCTAssertNil(d.taxe(an: 2030))
+        XCTAssertTrue(d.termene(anVenit: 2026).contains { $0.fel == .d390 })
+        try e.storneaza(id, data: Zi(2026, 6, 1), motiv: "x")
+        XCTAssertFalse(e.termene(anVenit: 2026).contains { $0.fel == .d301 })
+    }
+}

@@ -1,0 +1,46 @@
+name: EvidentaPFA
+options:
+  bundleIdPrefix: ro.evidentapfa
+  deploymentTarget: { iOS: "26.0" }
+  developmentLanguage: ro
+packages:
+  EvidentaCore: { path: Core }
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  EvidentaPFA:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies: [{ package: EvidentaCore }]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Evidența PFA
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [ro]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: Fotografiezi bonurile ca să le adaugi în registru.
+        NSFaceIDUsageDescription: Deblochezi evidența cu Face ID.
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  EvidentaPFAUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: EvidentaPFA }]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  EvidentaPFA:
+    build: { targets: { EvidentaPFA: all, EvidentaPFAUITests: [test] } }
+    test: { targets: [EvidentaPFAUITests] }

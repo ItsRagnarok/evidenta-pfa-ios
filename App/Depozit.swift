@@ -1,0 +1,109 @@
+import Foundation
+import Observation
+import EvidentaCore
+
+extension Zi {
+    static var azi: Zi { Zi(Date()) }
+    init(_ d: Date) {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: d)
+        self.init(c.year!, c.month!, c.day!)
+    }
+    var date: Date { Calendar(identifier: .gregorian).date(from: DateComponents(year: an, month: luna, day: zi, hour: 12))! }
+    static let luni = ["ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie"]
+    var numeLuna: String { Zi.luni[luna - 1] }
+    var lunaScurta: String { String(numeLuna.prefix(3)) }
+    var text: String { "\(zi) \(numeLuna) \(an)" }
+}
+
+/// Ține evidența în memorie și o scrie criptat pe telefon la fiecare modificare.
+@MainActor @Observable
+final class Depozit {
+    private(set) var evidenta: Evidenta?
+    private(set) var eroareCitire: String?
+    let azi: Zi
+    var an: Int
+    private let fisier: URL?   // nil = doar în memorie (demo și teste)
+
+    init(evidenta: Evidenta?, azi: Zi, fisier: URL?) {
+        self.evidenta = evidenta; self.azi = azi; self.an = azi.an; self.fisier = fisier
+    }
+
+    static func laPornire() -> Depozit {
+        #if DEBUG
+        let a = ProcessInfo.processInfo.arguments
+        if a.contains("-demo") { return Depozit(evidenta: .demo, azi: Zi(2026, 12, 23), fisier: nil) }
+        if a.contains("-gol") { return Depozit(evidenta: nil, azi: Zi(2026, 12, 23), fisier: nil) }
+        #endif
+        let f = URL.applicationSupportDirectory.appending(path: "evidenta.json")
+        let d = Depozit(evidenta: nil, azi: .azi, fisier: f)
+        guard FileManager.default.fileExists(atPath: f.path) else { return d }
+        do { d.evidenta = try JSONDecoder().decode(Evidenta.self, from: Data(contentsOf: f)) }
+        catch { d.eroareCitire = error.localizedDescription }
+        return d
+    }
+
+    /// Salvează întâi pe disc; dacă scrierea eșuează, evidența din memorie rămâne cea veche.
+    func inlocuieste(_ noua: Evidenta) throws {
+        guard eroareCitire == nil else { throw CocoaError(.fileReadCorruptFile) }
+        if let fisier {
+            try FileManager.default.createDirectory(at: fisier.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(noua).write(to: fisier, options: [.atomic, .completeFileProtection])
+        }
+        evidenta = noua
+    }
+    @discardableResult
+    func modifica<T>(_ f: (inout Evidenta) throws -> T) throws -> T {
+        guard var e = evidenta else { throw CocoaError(.fileNoSuchFile) }
+        let r = try f(&e)
+        try inlocuieste(e)
+        return r
+    }
+
+    // MARK: Poze de bonuri
+    private var dosarBonuri: URL? { fisier?.deletingLastPathComponent().appending(path: "bonuri") }
+    func pozaBon(_ id: Int) -> URL? {
+        guard let u = dosarBonuri?.appending(path: "\(id).jpg"), FileManager.default.fileExists(atPath: u.path) else { return nil }
+        return u
+    }
+    func salveazaPoza(_ d: Data, id: Int) throws {
+        guard let dosarBonuri else { return }
+        try FileManager.default.createDirectory(at: dosarBonuri, withIntermediateDirectories: true)
+        try d.write(to: dosarBonuri.appending(path: "\(id).jpg"), options: [.atomic, .completeFileProtection])
+    }
+}
+
+extension EroareRegistru: @retroactive LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .sumaInvalida: "Suma trebuie să fie mai mare decât zero."
+        case .documentLipsa: "Scrie numărul facturii sau al bonului."
+        case .procentInvalid: "Procentul trebuie să fie între 0 și 100."
+        case .lunaInchisa: "Luna este închisă. Alege o dată dintr-o lună deschisă."
+        case .operatiuneInexistenta: "Operațiunea nu poate fi stornată."
+        case .dejaStornata: "Operațiunea este deja stornată."
+        }
+    }
+}
+
+#if DEBUG
+extension Evidenta {
+    /// Date fictive pentru capturi și teste.
+    static var demo: Evidenta {
+        var e = Evidenta(nume: "Ana Marin PFA", profil: .init(forma: .pfa, regim: .real))
+        func i(_ l: Int, _ z: Int, _ d: String, _ x: String, _ b: Int64) { _ = try? e.incasare(data: Zi(2026, l, z), document: d, explicatie: x, suma: Bani(b), mod: .banca) }
+        func p(_ l: Int, _ z: Int, _ d: String, _ x: String, _ b: Int64, _ c: Categorie, _ pr: Int = 100, _ o: Origine = .romania) {
+            _ = try? e.plata(data: Zi(2026, l, z), document: d, explicatie: x, suma: Bani(b), mod: .banca, categorie: c, procent: pr, origine: o)
+        }
+        for l in 1...11 {
+            i(l, 12, "MD-00\(10 + l)", "Studio Nord SRL", l == 1 ? 1_580_000 : 1_200_000)
+            p(l, 8, "CH-\(l)", "Chirie birou", 120_000, .chirie)
+            p(l, 20, "FC-\(l)", "Colaborator grafică", l == 1 ? 209_420 : 130_000, .servicii)
+        }
+        i(12, 3, "MD-0046", "Atelier Brad SRL", 350_000); p(12, 8, "CH-12", "Chirie birou", 120_000, .chirie)
+        p(12, 11, "TEL-12", "Telefon", 8_900, .telefon, 60); i(12, 15, "MD-0047", "Casa Lină SRL", 420_000)
+        p(12, 17, "BON-7", "Petrol Vest SRL", 28_000, .auto); p(12, 19, "SW-1", "Abonament software", 31_240, .software, 100, .ue)
+        i(12, 22, "MD-0048", "Studio Nord SRL", 650_000)
+        return e
+    }
+}
+#endif

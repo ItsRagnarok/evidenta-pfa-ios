@@ -1,7 +1,7 @@
-public enum Regim: String, Codable, Sendable { case real, norma }
-public enum Forma: String, Codable, Sendable { case pfa, ii, `if` }
+public enum Regim: String, Codable, CaseIterable, Sendable { case real, norma }
+public enum Forma: String, Codable, CaseIterable, Sendable { case pfa, ii, `if` }
 
-public struct Profil: Codable, Sendable {
+public struct Profil: Codable, Equatable, Sendable {
     public var forma: Forma, regim: Regim
     public init(forma: Forma, regim: Regim) { self.forma = forma; self.regim = regim }
 }
@@ -41,6 +41,8 @@ public enum Termene {
 }
 
 public enum Praguri {
+    /// De la această valoare, bunurile folosite peste un an se amortizează (din 2026).
+    public static let mijlocFix = Bani.lei(5_000)
     /// Plafonul de scutire de TVA, CF art. 310.
     public static let tva = Bani.lei(395_000)
 }
