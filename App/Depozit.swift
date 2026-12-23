@@ -68,7 +68,8 @@ final class Depozit {
     // MARK: Poze de bonuri
     private var dosarBonuri: URL? { fisier?.deletingLastPathComponent().appending(path: "bonuri") }
     func pozaBon(_ id: Int) -> URL? {
-        ["jpg", "pdf"].lazy.compactMap { dosarBonuri?.appending(path: "\(id).\($0)") }.first { FileManager.default.fileExists(atPath: $0.path) }
+        guard let dosar = dosarBonuri else { return nil }
+        return ["jpg", "pdf"].map { dosar.appending(path: "\(id).\($0)") }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
     func salveazaPoza(_ d: Data, id: Int) throws {
         guard let dosarBonuri else { return }
