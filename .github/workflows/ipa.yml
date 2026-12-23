@@ -1,0 +1,35 @@
+name: IPA
+# Fișier nesemnat pentru instalare de probă. Sideloadly îl semnează cu Apple ID-ul utilizatorului.
+on:
+  push:
+    branches: [main]
+    paths: [App/**, Core/Sources/**, project.yml, .github/workflows/ipa.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ipa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alege Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"; echo "$X"
+      - run: brew install xcodegen && xcodegen generate
+      - name: Build pentru iPhone
+        run: |
+          set -o pipefail
+          xcodebuild build -scheme EvidentaPFA -configuration Release -destination 'generic/platform=iOS' -derivedDataPath DD CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO | grep -E 'error|warning: |BUILD|\*\*' | sort -u
+      - name: Împachetează
+        run: |
+          mkdir Payload && cp -R DD/Build/Products/Release-iphoneos/EvidentaPFA.app Payload/
+          test "$(lipo -archs Payload/EvidentaPFA.app/EvidentaPFA)" = arm64
+          for k in CFBundleIdentifier CFBundleVersion MinimumOSVersion; do echo "$k $(plutil -extract $k raw Payload/EvidentaPFA.app/Info.plist)"; done
+          zip -qry EvidentaPFA.ipa Payload && ls -l EvidentaPFA.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: EvidentaPFA-ipa, path: EvidentaPFA.ipa, retention-days: 30, if-no-files-found: error }
