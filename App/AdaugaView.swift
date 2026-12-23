@@ -6,7 +6,9 @@ struct AdaugaView: View {
     @Environment(Depozit.self) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var plata = false
-    @State private var suma = "", document = "", explicatie = ""
+    @State private var suma = ""
+    @State private var document = ""
+    @State private var explicatie = ""
     @State private var data = Date()
     @State private var mod = Mod.banca
     @State private var esteVenit = true
@@ -17,7 +19,9 @@ struct AdaugaView: View {
     @State private var origine = Origine.romania
     @State private var poza: Data?
     @State private var aleasa: PhotosPickerItem?
-    @State private var camera = false, citeste = false, citit = false
+    @State private var camera = false
+    @State private var citeste = false
+    @State private var citit = false
     @State private var eroare: String?
 
     private var bani: Bani { Bani(text: suma) ?? .zero }

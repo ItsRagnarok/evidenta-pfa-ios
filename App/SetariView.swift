@@ -7,7 +7,8 @@ struct SetariView: View {
     @Environment(Depozit.self) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var ciorna: Evidenta?
-    @State private var norma = "", salarii = ""
+    @State private var norma = ""
+    @State private var salarii = ""
     @State private var alegeFisier = false
     @State private var deRestaurat: Evidenta?
     @State private var eroare: String?
