@@ -90,7 +90,7 @@ struct OblioView: View {
                 }
             }
         }
-        Section { Avertisment("Se importă doar încasările. Cheltuielile le adaugi manual sau din bon.") }
+        Section { Avertisment("Aici apar doar facturile emise de tine în Oblio. Facturile emise de clienți în numele tău (autofacturi), alte încasări și cheltuielile le adaugi manual.") }
     }
 
     private func rand(_ p: PropunereImport) -> some View {

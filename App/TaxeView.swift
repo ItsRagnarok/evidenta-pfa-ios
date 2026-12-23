@@ -13,15 +13,23 @@ struct TaxeView: View {
                         Section {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Taxe estimate pe \(String(d.an))").font(.headline)
-                                HStack(alignment: .firstTextBaseline, spacing: 6) { Text(t.total.lei).font(.system(size: 58, weight: .heavy)).tracking(-2).minimumScaleFactor(0.5).lineLimit(1).monospacedDigit(); Text("lei").font(.title2.weight(.semibold)) }
+                                SumaMare(suma: t.total, marime: 54)
                                 Text("de plătit până pe \(Zi(d.an + 1, 5, 25).mutatInZiLucratoare.text)")
                             }.padding(.vertical, 8).foregroundStyle(Color.cerneala).listRowBackground(Color.portocaliu)
                         }
+                        if e.profil.regim == .real {
+                            Section("Din ce se calculează") {
+                                RandSuma(titlu: "Venit încasat", suma: s.venitBrut.text)
+                                RandSuma(titlu: "Cheltuieli scăzute", suma: s.cheltuieliDeductibile.text)
+                                RandSuma(titlu: "Venit net", suma: s.venitNet.text, tare: true)
+                                if s.platiNescazute > .zero { RandSuma(titlu: "Plăți care nu se scad", suma: s.platiNescazute.text, detaliu: "Vezi motivul la fiecare plată, în Registru") }
+                            }
+                        }
                         Section {
-                            RandSuma(titlu: "Pensie (CAS)", suma: t.cas.lei, detaliu: cas(t, e, reguli))
-                            RandSuma(titlu: "Sănătate (CASS)", suma: t.cass.lei, detaliu: "10% din \(t.bazaCASS.lei) lei")
-                            if t.diferentaCASS > .zero { RandSuma(titlu: "Diferență până la CASS minimă", suma: t.diferentaCASS.lei, detaliu: "Minimul este 10% din 6 salarii minime") }
-                            RandSuma(titlu: "Impozit pe venit", suma: t.impozit.lei, detaliu: "10% din \(t.venitImpozabil.lei) lei" + (e.profil.regim == .real ? ", după CAS și CASS" : ""))
+                            RandSuma(titlu: "Pensie (CAS)", suma: t.cas.text, detaliu: cas(t, e, reguli))
+                            RandSuma(titlu: "Sănătate (CASS)", suma: t.cass.text, detaliu: "10% din \(t.bazaCASS.text) lei")
+                            if t.diferentaCASS > .zero { RandSuma(titlu: "Diferență până la CASS minimă", suma: t.diferentaCASS.text, detaliu: "Sănătatea are un minim de \(reguli.salarii(6).procent(10).text) lei pe an") }
+                            RandSuma(titlu: "Impozit pe venit", suma: t.impozit.text, detaliu: "10% din \(t.venitImpozabil.text) lei" + (e.profil.regim == .real ? ", după CAS și CASS" : ""))
                         }
                         Section { NavigationLink("Declarația unică") { DeclaratieView(s: s, t: t, regim: e.profil.regim, an: d.an) } }
                         Section {
@@ -30,7 +38,7 @@ struct TaxeView: View {
                                 RandSuma(titlu: "Prag TVA", suma: "\(Int((p * 100).rounded()))%", detaliu: "\(s.venitBrut.lei) din \(Praguri.tva.lei) lei, după încasări")
                                 ProgressView(value: min(1, max(0, p))).tint(p > 0.8 ? .portocaliu : .accentColor)
                             }
-                        } footer: { Text("Estimare după regulile din \(String(d.an))\(reguli.provizorii ? ", încă provizorii" : ""). Verifică înainte să depui.") }
+                        } footer: { Text("Fiecare taxă e rotunjită la leu. Estimare după regulile din \(String(d.an))\(reguli.provizorii ? ", încă provizorii" : ""). Verifică înainte să depui.") }
                     } else {
                         ContentUnavailableView(reguli == nil ? "Nu avem regulile pentru \(String(d.an))" : "Lipsește norma pe \(String(d.an))", systemImage: "percent", description: Text(reguli == nil ? "Actualizează aplicația când apar." : "Adaug-o din Acasă, Setări."))
                     }
@@ -62,7 +70,7 @@ struct DeclaratieView: View {
                 if t.pierdereFolosita > .zero { rand("Pierdere reportată", t.pierdereFolosita) }
                 rand(regim == .real ? "Venit impozabil" : "Normă ajustată", t.venitImpozabil); rand("Impozit", t.impozit)
             }
-            Section { Link("Deschide SPV", destination: URL(string: "https://www.anaf.ro")!) } footer: { Text("Copiază valorile în formularul ANAF. Denumirile pot fi altele în formularul pentru \(String(an)). Verifică fiecare sumă înainte să depui.") }
+            Section { Link("Deschide SPV", destination: URL(string: "https://www.anaf.ro")!) } footer: { Text("Copiază valorile în formularul ANAF. Denumirile pot fi altele în formularul pentru \(String(an)). Sumele sunt rotunjite la leu aici; cele exacte sunt în Taxe. Verifică înainte să depui.") }
         }
         .navigationTitle("Declarația unică").navigationBarTitleDisplayMode(.inline)
     }

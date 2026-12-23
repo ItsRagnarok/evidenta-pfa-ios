@@ -135,11 +135,15 @@ public struct MijlocFix: Codable, Sendable {
 
 public struct SituatieAnuala: Equatable, Sendable {
     public var venitBrut = Bani.zero, cheltuieliDeductibile = Bani.zero
+    /// Plăți care nu reduc venitul: nedeductibile, plus partea personală sau peste limită din celelalte.
+    public var platiNescazute = Bani.zero
     public var protocolCheltuit = Bani.zero, protocolDedus = Bani.zero, amortizare = Bani.zero
     public var venitNet: Bani { venitBrut - cheltuieliDeductibile }
 
     public init(_ registru: Registru, mijloaceFixe: [MijlocFix] = [], an: Int) {
+        var plati = Bani.zero
         for o in registru.cronologic(an: an) {
+            if !o.fel.esteIncasare { plati += o.suma }
             switch o.fel {
             case .venit: venitBrut += o.suma
             case .cheltuiala(.integral): cheltuieliDeductibile += o.suma
@@ -153,5 +157,6 @@ public struct SituatieAnuala: Equatable, Sendable {
         cheltuieliDeductibile += amortizare
         protocolDedus = max(.zero, min(protocolCheltuit, (venitBrut - cheltuieliDeductibile).procent(2)))
         cheltuieliDeductibile += protocolDedus
+        platiNescazute = plati - (cheltuieliDeductibile - amortizare)
     }
 }

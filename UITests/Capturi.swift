@@ -29,7 +29,8 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(a.staticTexts["Urmează"].waitForExistence(timeout: 20)); captura("1-acasa")
         a.tabBars.buttons["Registru"].tap(); XCTAssertTrue(a.staticTexts["14.200,00"].waitForExistence(timeout: 5) || a.staticTexts["Încasări, 14.200,00"].exists); captura("2-registru")
         XCTAssertTrue(areAlbastru(a.staticTexts["+6.500,00"].firstMatch), "suma încasată nu se vede"); XCTAssertTrue(areAlbastru(a.buttons["Luna precedentă"]), "săgeata nu se vede")
-        a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["44.670"].waitForExistence(timeout: 5)); captura("3-taxe")
+        a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["44.670,00 lei"].waitForExistence(timeout: 5)); captura("3-taxe")
+        a.swipeUp()
         a.buttons["Declarația unică"].firstMatch.tap(); XCTAssertTrue(a.navigationBars["Declarația unică"].waitForExistence(timeout: 5)); captura("4-declaratie")
         a.tabBars.buttons["Termene"].tap(); XCTAssertTrue(a.navigationBars["Termene"].waitForExistence(timeout: 5)); captura("5-termene")
     }
@@ -63,6 +64,8 @@ final class Capturi: XCTestCase {
         a.tabBars.buttons["Registru"].tap()
         XCTAssertTrue(a.staticTexts["Benzinaria Test"].waitForExistence(timeout: 5))
         XCTAssertTrue(a.staticTexts["23 dec, B9, se scad 150,00"].exists)
+        // Plata trebuie să micșoreze taxele imediat: 44.670 → 44.642.
+        a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["44.642,00 lei"].waitForExistence(timeout: 5)); captura("20-taxe-dupa-plata")
     }
 
     func testStornare() {
@@ -83,7 +86,7 @@ final class Capturi: XCTestCase {
         let v = a.textFields.firstMatch; XCTAssertTrue(v.waitForExistence(timeout: 5)); v.tap(); v.typeText("52000")
         captura("14-norma"); a.buttons["Continuă"].tap(); a.buttons["Începe"].tap()
         XCTAssertTrue(a.staticTexts["Urmează"].waitForExistence(timeout: 5)); captura("15-acasa-norma")
-        a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["22.550"].waitForExistence(timeout: 5)); captura("16-taxe-norma")
+        a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["22.550,00 lei"].waitForExistence(timeout: 5)); captura("16-taxe-norma")
     }
 
     func testOblio() {

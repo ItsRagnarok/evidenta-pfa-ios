@@ -38,17 +38,14 @@ struct Acasa: View {
             banda(taxe, "pui deoparte pentru taxe", 42, .portocaliu, .cerneala, 124)
             banda(s.cheltuieliDeductibile, "cheltuieli deductibile", 30, .pal, .cerneala, 88)
         }
-        Text("Din **\(s.venitBrut.lei) lei** încasați în \(String(depozit.an)). Taxele sunt o estimare.")
+        Text("Din **\(s.venitBrut.text) lei** încasați în \(String(depozit.an)). Taxele sunt o estimare.")
             .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 20)
     }
 
     private func banda(_ b: Bani, _ l: String, _ marime: CGFloat, _ fond: Color, _ text: Color, _ h: CGFloat, sus: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if sus { Text("\(depozit.evidenta?.nume ?? ""), \(String(depozit.an))").font(.headline).padding(.top, 64); Spacer(minLength: 20) }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(b.lei).font(.system(size: marime, weight: .heavy)).tracking(-marime * 0.03).minimumScaleFactor(0.5).lineLimit(1)
-                Text("lei").font(.system(size: max(17, marime * 0.36), weight: .semibold))
-            }
+            SumaMare(suma: b, marime: marime)
             Text(l).fontWeight(.medium)
         }
         .monospacedDigit().foregroundStyle(text)
@@ -68,7 +65,7 @@ struct Acasa: View {
             }.padding(20).foregroundStyle(.white).background(Color.cobalt)
         }
         VStack(spacing: 12) {
-            if let t { RandSuma(titlu: "Taxe pe an, estimate", suma: "\(t.total.lei) lei", tare: true) }
+            if let t { RandSuma(titlu: "Taxe pe an, estimate", suma: "\(t.total.text) lei", tare: true) }
             else { Avertisment("Adaugă norma pe \(String(depozit.an)) din Setări ca să vezi taxele.") }
         }.padding(.horizontal, 20)
     }

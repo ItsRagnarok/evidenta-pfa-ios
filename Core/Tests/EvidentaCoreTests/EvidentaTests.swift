@@ -40,4 +40,23 @@ final class EvidentaTests: XCTestCase {
         try e.storneaza(id, data: Zi(2026, 6, 1), motiv: "x")
         XCTAssertFalse(e.termene(anVenit: 2026).contains { $0.fel == .d301 })
     }
+
+    /// Metoda din ghidul ANAF pentru activități independente: CASS minimă întreagă, dar la impozit se scade doar 10% din net.
+    func testSubMinimCuBani() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real))
+        try e.incasare(data: Zi(2026, 11, 5), document: "F1", explicatie: "", suma: Bani(1_234_567), mod: .banca)
+        XCTAssertEqual(e.taxe(an: 2026)?.total, .lei(3_541))        // 2.430 + 10% × (12.345,67 − 1.235)
+        try e.plata(data: Zi(2026, 11, 6), document: "C1", explicatie: "", suma: Bani(34_567), mod: .banca, categorie: .software)
+        try e.plata(data: Zi(2026, 11, 7), document: "C2", explicatie: "", suma: Bani(10_050), mod: .banca, categorie: .auto)
+        try e.plata(data: Zi(2026, 11, 8), document: "C3", explicatie: "", suma: .lei(500), mod: .banca, categorie: .retragere)
+        let s = e.situatie(an: 2026), t = try XCTUnwrap(e.taxe(an: 2026))
+        XCTAssertEqual(s.venitNet, Bani(1_194_975)); XCTAssertEqual(s.platiNescazute, Bani(55_025))
+        XCTAssertEqual(t.cass, .lei(1_195)); XCTAssertEqual(t.impozit, .lei(1_075)); XCTAssertEqual(t.total, .lei(3_505))
+    }
+    func testCASSMinimNuSeMutaDinRotunjire() {
+        for b in stride(from: Int64(1), to: 2_430_000, by: 7_777) {
+            let t = CalculTaxe.sistemReal(net: Bani(b), reguli: .pentru(2026)!)
+            XCTAssertEqual(t.cass + t.diferentaCASS, .lei(2_430), "\(b)")
+        }
+    }
 }

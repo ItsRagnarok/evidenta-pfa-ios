@@ -106,7 +106,8 @@ public enum CalculTaxe {
         r.cass = r.bazaCASS.procent(10).rotunjitLaLeu
         let minim = reguli.salarii(6)
         if total < minim && p.salarii < minim && !p.pensionar && !p.cassPasivLaMinim {
-            r.diferentaCASS = (minim - total).procent(10).rotunjitLaLeu
+            // Scădere din minimul întreg, ca rotunjirea să nu mute totalul cu un leu.
+            r.diferentaCASS = minim.procent(10).rotunjitLaLeu - total.procent(10).rotunjitLaLeu
         }
     }
 }

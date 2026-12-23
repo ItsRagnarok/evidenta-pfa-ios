@@ -13,6 +13,21 @@ extension Bani {
     var lei: String { String(rotunjitLaLeu.text.dropLast(3)) }
 }
 
+/// Sumă mare cu banii scriși mai mic: nimic nu se rotunjește pe ecran.
+struct SumaMare: View {
+    let suma: Bani, marime: CGFloat
+    var body: some View {
+        let p = suma.text.split(separator: ",")
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(String(p[0])).font(.system(size: marime, weight: .heavy)).tracking(-marime * 0.03)
+            Text("," + String(p[1])).font(.system(size: max(17, marime * 0.45), weight: .heavy))
+            Text(" lei").font(.system(size: max(17, marime * 0.36), weight: .semibold))
+        }
+        .lineLimit(1).minimumScaleFactor(0.5).monospacedDigit()
+        .accessibilityElement(children: .ignore).accessibilityLabel(suma.text + " lei").accessibilityAddTraits(.isStaticText)
+    }
+}
+
 struct RandSuma: View {
     let titlu: String, suma: String
     var detaliu: String?
