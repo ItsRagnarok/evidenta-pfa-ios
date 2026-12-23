@@ -36,4 +36,42 @@ final class Capturi: XCTestCase {
         a.tabBars.buttons["Registru"].tap()
         XCTAssertTrue(a.staticTexts["Client Test"].waitForExistence(timeout: 5)); captura("10-dupa-adaugare")
     }
+
+    func testPlata() {
+        let a = porneste("-demo")
+        XCTAssertTrue(a.buttons["adauga"].waitForExistence(timeout: 20)); a.buttons["adauga"].tap()
+        XCTAssertTrue(a.buttons["Plată"].waitForExistence(timeout: 5)); a.buttons["Plată"].tap()
+        let s = a.textFields["Suma, lei"]; s.tap(); s.typeText("300")
+        a.textFields["document"].tap(); a.textFields["document"].typeText("B9")
+        a.textFields["explicatie"].tap(); a.textFields["explicatie"].typeText("Benzinaria Test\n")
+        let c = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Categorie'")).firstMatch
+        if !c.waitForExistence(timeout: 2) || !c.isHittable { a.swipeUp() }
+        c.tap()
+        let auto = a.buttons["Combustibil și mașină"]; XCTAssertTrue(auto.waitForExistence(timeout: 5)); auto.tap()
+        captura("11-plata"); a.buttons["Salvează"].tap()
+        a.tabBars.buttons["Registru"].tap()
+        XCTAssertTrue(a.staticTexts["Benzinaria Test"].waitForExistence(timeout: 5))
+        XCTAssertTrue(a.staticTexts["23 dec, B9, se scad 150,00"].exists)
+    }
+
+    func testStornare() {
+        let a = porneste("-demo")
+        XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap()
+        let r = a.staticTexts["Studio Nord SRL"].firstMatch; XCTAssertTrue(r.waitForExistence(timeout: 5)); r.swipeLeft()
+        let b = a.buttons["Stornează"].firstMatch; XCTAssertTrue(b.waitForExistence(timeout: 5)); b.tap()
+        XCTAssertTrue(a.staticTexts["Stornezi operațiunea?"].waitForExistence(timeout: 5)); captura("12-confirmare-stornare")
+        a.buttons.matching(identifier: "Stornează").allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        XCTAssertTrue(a.staticTexts["−6.500,00"].waitForExistence(timeout: 5)); captura("13-stornat")
+    }
+
+    func testNorma() {
+        let a = porneste("-gol")
+        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); n.tap(); n.typeText("Test II")
+        a.buttons["Continuă"].tap()
+        let o = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Normă de venit'")).firstMatch; XCTAssertTrue(o.waitForExistence(timeout: 5)); o.tap()
+        let v = a.textFields.firstMatch; XCTAssertTrue(v.waitForExistence(timeout: 5)); v.tap(); v.typeText("52000")
+        captura("14-norma"); a.buttons["Continuă"].tap(); a.buttons["Începe"].tap()
+        XCTAssertTrue(a.staticTexts["Urmează"].waitForExistence(timeout: 5)); captura("15-acasa-norma")
+        a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["22.550"].waitForExistence(timeout: 5)); captura("16-taxe-norma")
+    }
 }
