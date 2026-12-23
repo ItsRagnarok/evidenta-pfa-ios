@@ -107,10 +107,18 @@ enum ClientBNR {
         // Fișierul zilei e mic; cel anual acoperă plățile mai vechi.
         for f in ["nbrfxrates.xml", "files/xml/years/nbrfxrates\(zi.an).xml", "files/xml/years/nbrfxrates\(zi.an - 1).xml"] {
             var r = URLRequest(url: URL(string: "https://curs.bnr.ro/\(f)")!); r.timeoutInterval = 15
-            guard let (d, h) = try? await URLSession.shared.data(for: r), (h as? HTTPURLResponse)?.statusCode == 200 else { continue }
-            if let c = CursBNR(xml: String(decoding: d, as: UTF8.self), moneda: moneda, pana: zi) { return c }
+            // BNR răspunde uneori cu o pagină de eroare; a doua încercare trece de obicei.
+            for incercare in 0..<2 {
+                if incercare > 0 { try? await Task.sleep(for: .seconds(1)) }
+                guard let (d, h) = try? await URLSession.shared.data(for: r), (h as? HTTPURLResponse)?.statusCode == 200 else { continue }
+                let x = String(decoding: d, as: UTF8.self)
+                if let c = CursBNR(xml: x, moneda: moneda, pana: zi) { return c }
+                if x.contains("<Cube") { break }   // fișier bun, dar fără ziua căutată
+            }
         }
-        return nil
+        var r = URLRequest(url: URL(string: "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml")!); r.timeoutInterval = 15
+        guard let (d, _) = try? await URLSession.shared.data(for: r) else { return nil }
+        return CursBNR(bce: String(decoding: d, as: UTF8.self), moneda: moneda, pana: zi)
     }
 }
 

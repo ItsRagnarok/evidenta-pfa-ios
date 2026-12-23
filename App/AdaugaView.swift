@@ -154,7 +154,7 @@ struct AdaugaView: View {
         guard let c else { cursInfo = "Factura este de \(v.suma.text) \(v.moneda). Nu am putut lua cursul BNR. Scrie suma în lei luată de bancă."; return }
         let lei = c.inLei(v.suma)
         if suma.isEmpty || suma == sumaAuto { suma = lei.text; sumaAuto = lei.text }
-        cursInfo = "\(v.suma.text) \(v.moneda) × \(c.text), cursul BNR din \(c.data.zi) \(c.data.lunaScurta), înseamnă \(lei.text) lei. Dacă ai plătit cu un card în lei, scrie suma luată de bancă."
+        cursInfo = "\(v.suma.text) \(v.moneda) × \(c.text), cursul \(c.oficial ? "BNR" : "BCE (aproximativ, BNR nu răspunde)") din \(c.data.zi) \(c.data.lunaScurta), înseamnă \(lei.text) lei. Dacă ai plătit cu un card în lei, scrie suma luată de bancă."
     }
 
     private func salveaza() {

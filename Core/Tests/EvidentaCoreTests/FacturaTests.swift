@@ -38,6 +38,16 @@ final class FacturaTests: XCTestCase {
         XCTAssertNil(CursBNR(xml: x, moneda: "EUR", pana: Zi(2026, 12, 17))); XCTAssertNil(CursBNR(xml: x, moneda: "USD", pana: Zi(2026, 12, 23)))
         XCTAssertNil(CursBNR(xml: x, moneda: "EUR", pana: Zi(2027, 2, 1))); XCTAssertNil(CursBNR(xml: "<html>eroare</html>", moneda: "EUR", pana: Zi(2026, 12, 23)))
     }
+    func testCursFaraAntet() {
+        XCTAssertEqual(CursBNR(xml: #"<Cube date="2026-12-21"><Rate currency="EUR">5.3493</Rate></Cube>"#, moneda: "EUR", pana: Zi(2026, 12, 21))?.inLei(Bani(605)), Bani(3_236))
+    }
+    func testCursBCE() throws {
+        let x = "<Cube><Cube time='2026-12-22'><Cube currency='USD' rate='1.1700'/><Cube currency='HUF' rate='388.1'/><Cube currency='RON' rate='5.3489'/></Cube><Cube time='2026-12-21'><Cube currency='RON' rate='5.3000'/></Cube></Cube>"
+        let e = try XCTUnwrap(CursBNR(bce: x, moneda: "EUR", pana: Zi(2026, 12, 23)))
+        XCTAssertEqual(e.text, "5,3489"); XCTAssertFalse(e.oficial); XCTAssertEqual(e.data, Zi(2026, 12, 22))
+        XCTAssertEqual(CursBNR(bce: x, moneda: "USD", pana: Zi(2026, 12, 23))?.text, "4,5717"); XCTAssertEqual(CursBNR(bce: x, moneda: "EUR", pana: Zi(2026, 12, 21))?.text, "5,3000")
+        XCTAssertNil(CursBNR(bce: "<html>", moneda: "EUR", pana: Zi(2026, 12, 23))); XCTAssertNil(CursBNR(bce: x, moneda: "XXX", pana: Zi(2026, 12, 23)))
+    }
     func testSoftwarePartial() {
         XCTAssertEqual(Categorie.software.fel(suma: .lei(100), procent: 60), .cheltuiala(.parteActivitate(procent: 60)))
         XCTAssertEqual(Categorie.software.fel(suma: .lei(100)), .cheltuiala(.integral))

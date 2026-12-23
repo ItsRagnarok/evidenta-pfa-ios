@@ -137,14 +137,40 @@ public struct BonCitit: Equatable, Sendable {
     }
 }
 
-/// Cursul BNR în zecimi de miime de leu pentru o unitate de valută.
+/// Cursul în zecimi de miime de leu pentru o unitate de valută.
 public struct CursBNR: Equatable, Sendable {
     public let data: Zi, curs: Int64, unitati: Int64
+    /// `false` când BNR nu a răspuns și folosim cursul apropiat al Băncii Centrale Europene.
+    public private(set) var oficial = true
+
+    /// Rezerva: XML-ul BCE dă cât valorează 1 euro în fiecare monedă.
+    public init?(bce xml: String, moneda: String, pana zi: Zi) {
+        func zecimi(_ s: Substring) -> Int64? {
+            let p = s.split(separator: ".")
+            guard (1...2).contains(p.count), let i = Int64(p[0]) else { return nil }
+            let z = String((p.count == 2 ? String(p[1]) : "") + "0000").prefix(4)
+            return Int64(z).map { i * 10_000 + $0 }
+        }
+        var gasit: CursBNR?
+        for bucata in xml.split(separator: "<Cube time=", omittingEmptySubsequences: false).dropFirst() {
+            guard let d = Zi(iso: String(bucata.dropFirst().prefix(10))), d <= zi, gasit.map({ d > $0.data }) ?? true else { continue }
+            func rata(_ m: String) -> Int64? {
+                if m == "EUR" { return 10_000 }
+                let b = bucata.split(whereSeparator: { $0 == "'" || $0 == "\"" })
+                guard let i = b.firstIndex(where: { $0 == m[...] }), i + 2 < b.endIndex else { return nil }
+                return zecimi(b[i + 2])
+            }
+            guard let leu = rata("RON"), let v = rata(moneda), v > 0 else { continue }
+            gasit = CursBNR(data: d, curs: Bani(leu).ori(10_000, din: v).valoare, unitati: 1)
+        }
+        guard var g = gasit, zi.numar - g.data.numar <= 10 else { return nil }
+        g.oficial = false; self = g
+    }
 
     /// Ultimul curs publicat până la `zi`, inclusiv, din XML-ul BNR (zilnic sau anual).
     public init?(xml: String, moneda: String, pana zi: Zi) {
         var gasit: CursBNR?
-        for bucata in xml.split(separator: "<Cube date=\"").dropFirst() {
+        for bucata in xml.split(separator: "<Cube date=\"", omittingEmptySubsequences: false).dropFirst() {
             guard let d = Zi(iso: String(bucata.prefix(10))), d <= zi, gasit.map({ d > $0.data }) ?? true,
                   let r = bucata.firstRange(of: "<Rate currency=\"\(moneda)\"") else { continue }
             let rest = bucata[r.upperBound...]
