@@ -1,0 +1,56 @@
+public enum Regim: String, Codable, Sendable { case real, norma }
+public enum Forma: String, Codable, Sendable { case pfa, ii, `if` }
+
+public struct Profil: Codable, Sendable {
+    public var forma: Forma, regim: Regim
+    public init(forma: Forma, regim: Regim) { self.forma = forma; self.regim = regim }
+}
+
+/// Servicii cumpărate din afara României de cineva care nu e plătitor de TVA.
+public struct AchizitieExterna: Codable, Sendable {
+    public let data: Zi, dinUE: Bool
+    public init(data: Zi, dinUE: Bool) { self.data = data; self.dinUE = dinUE }
+}
+
+public struct Termen: Equatable, Sendable {
+    public enum Fel: String, Sendable { case d212, inventar, evidentaFiscala, d301, d390, d204 }
+    public let fel: Fel, data: Zi
+}
+
+public enum Termene {
+    /// 5 zile lucrătoare de la emitere, fără ziua emiterii.
+    public static func eFactura(emisa: Zi) -> Zi { emisa.plusLucratoare(5) }
+
+    /// Obligațiile pentru un an de venit, pentru un neplătitor de TVA fără angajați.
+    public static func pentru(_ p: Profil, anVenit an: Int, achizitii: [AchizitieExterna] = []) -> [Termen] {
+        let d212 = Zi(an + 1, 5, 25).mutatInZiLucratoare
+        var t = [Termen(fel: .d212, data: d212), Termen(fel: .evidentaFiscala, data: d212)]
+        if p.regim == .real {
+            t.append(Termen(fel: .inventar, data: Zi(an, 12, 31)))
+            if p.forma == .if { t.append(Termen(fel: .d204, data: Zi(an + 1, 2, Zi.zileInLuna(an + 1, 2)).mutatInZiLucratoare)) }
+        }
+        for luna in 1...12 {
+            let a = achizitii.filter { $0.data.an == an && $0.data.luna == luna }
+            guard !a.isEmpty else { continue }
+            let data = (luna == 12 ? Zi(an + 1, 1, 25) : Zi(an, luna + 1, 25)).mutatInZiLucratoare
+            t.append(Termen(fel: .d301, data: data))
+            if a.contains(where: \.dinUE) { t.append(Termen(fel: .d390, data: data)) }
+        }
+        return t.sorted { ($0.data, $0.fel.rawValue) < ($1.data, $1.fel.rawValue) }
+    }
+}
+
+public enum Praguri {
+    /// Plafonul de scutire de TVA, CF art. 310.
+    public static let tva = Bani.lei(395_000)
+}
+
+/// Cifra de control a unui CUI/CIF românesc.
+public func cifValid(_ text: String) -> Bool {
+    var s = text.uppercased().filter { !$0.isWhitespace }
+    if s.hasPrefix("RO") { s.removeFirst(2) }
+    guard (2...10).contains(s.count), s.allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
+    let c = s.compactMap(\.wholeNumberValue)
+    let suma = zip(c.dropLast().reversed(), [2, 3, 5, 7, 1, 2, 3, 5, 7]).reduce(0) { $0 + $1.0 * $1.1 }
+    return suma * 10 % 11 % 10 == c.last
+}
