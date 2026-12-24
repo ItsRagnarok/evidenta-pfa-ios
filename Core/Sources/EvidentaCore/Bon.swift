@@ -46,7 +46,7 @@ public struct BonCitit: Equatable, Sendable {
     }
 
     /// Majuscule fără diacritice.
-    private static func simplu(_ s: String) -> String {
+    static func simplu(_ s: String) -> String {
         let d: [Character: Character] = ["Ă": "A", "Â": "A", "Î": "I", "Ș": "S", "Ş": "S", "Ț": "T", "Ţ": "T", "\u{A0}": " "]
         return String(s.uppercased().map { d[$0] ?? $0 })
     }
@@ -100,7 +100,7 @@ public struct BonCitit: Equatable, Sendable {
     private static let luni = [["JAN", "IAN"], ["FEB"], ["MAR"], ["APR"], ["MAY", "MAI"], ["JUN", "IUN"], ["JUL", "IUL"], ["AUG"], ["SEP"], ["OCT"], ["NOV", "NOI"], ["DEC"]]
     private static let numeLuni: Set<String> = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER",
                                                 "IANUARIE", "FEBRUARIE", "MARTIE", "APRILIE", "MAI", "IUNIE", "IULIE", "SEPTEMBRIE", "OCTOMBRIE", "NOIEMBRIE", "DECEMBRIE", "SEPT", "NOI"]
-    private static func data(_ l: String) -> Zi? {
+    static func data(_ l: String) -> Zi? {
         func zi(_ a: Int, _ l: Int, _ z: Int) -> Zi? {
             (2015...2099).contains(a) && (1...12).contains(l) && z >= 1 && z <= Zi.zileInLuna(a, l) ? Zi(a, l, z) : nil
         }

@@ -21,7 +21,7 @@ extension Zi {
 final class Depozit {
     private(set) var evidenta: Evidenta?
     private(set) var eroareCitire: String?
-    let azi: Zi
+    private(set) var azi: Zi
     var an: Int
     /// Document trimis din altă aplicație, care așteaptă să fie adăugat ca plată.
     var primit: Data?
@@ -34,7 +34,7 @@ final class Depozit {
     static func laPornire() -> Depozit {
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments
-        if a.contains("-demo") { return Depozit(evidenta: .demo, azi: Zi(2026, 12, 23), fisier: nil) }
+        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); return Depozit(evidenta: e, azi: Zi(2026, 12, 23), fisier: nil) }
         if a.contains("-gol") { return Depozit(evidenta: nil, azi: Zi(2026, 12, 23), fisier: nil) }
         #endif
         let f = URL.applicationSupportDirectory.appending(path: "evidenta.json")
@@ -78,6 +78,39 @@ final class Depozit {
         try d.write(to: dosarBonuri.appending(path: "\(id).\(d.estePDF ? "pdf" : "jpg")"), options: [.atomic, .completeFileProtection])
         try? FileManager.default.removeItem(at: dosarBonuri.appending(path: "\(id).\(d.estePDF ? "jpg" : "pdf")"))
     }
+    /// Aplicația poate rămâne deschisă în fundal zile la rând.
+    func actualizeazaZiua() {
+        guard fisier != nil, azi != .azi else { return }
+        if an == azi.an { an = Zi.azi.an }
+        azi = .azi
+    }
+
+    // MARK: Oblio, verificat singur la deschidere
+    /// Încasări noi găsite în Oblio, de confirmat. Nimic nu intră în registru de aici.
+    private(set) var noiOblio: ImportOblio?
+    private var ultimaVerificare: Date?
+
+    func verificaOblio() async {
+        #if DEBUG
+        let demo = ProcessInfo.processInfo.arguments.contains("-oblio-auto")
+        #else
+        let demo = false
+        #endif
+        guard evidenta != nil, demo || fisier != nil, ultimaVerificare.map({ Date().timeIntervalSince($0) > 3600 }) ?? true else { return }
+        // Fără cont conectat sau fără internet nu deranjăm: importul manual arată eroarea.
+        guard let c = demo ? ContOblio(email: "a", cheie: "cheie", firma: .init(cif: "1", company: "Demo")) : (try? SeifOblio.citeste()) else { return }
+        ultimaVerificare = Date()
+        do {
+            let client = ClientOblio.curent, an = azi.an
+            let t = try await client.autentifica(email: c.email, cheie: c.cheie)
+            let f = try await client.facturi(token: t, cif: c.firma.cif, de: Zi(an - 2, 1, 1), pana: azi)
+            guard let e = evidenta else { return }
+            let i = ImportOblio(f, registru: e.registru, an: an, azi: azi)
+            noiOblio = i.propuneri.contains { $0.stare == .noua } ? i : nil
+        } catch { ultimaVerificare = nil }
+    }
+    func oblioVazut() { noiOblio = nil }
+
     /// Golește aplicația: documente, registru, contul Oblio, notificări și fișiere exportate rămase pe telefon.
     /// Dacă ceva nu se poate șterge, se oprește și registrul rămâne.
     func stergeTot() throws {
@@ -90,7 +123,7 @@ final class Depozit {
             where ["registru-", "evidenta-", "inventar-"].contains(where: { u.lastPathComponent.hasPrefix($0) }) { try? fm.removeItem(at: u) }
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         }
-        primit = nil; an = azi.an; evidenta = nil
+        primit = nil; noiOblio = nil; ultimaVerificare = nil; an = azi.an; evidenta = nil
     }
 
     /// Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic.

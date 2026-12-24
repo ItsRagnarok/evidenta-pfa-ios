@@ -247,6 +247,22 @@ enum DocumentPDF {
             p.semnatura()
         }
     }
+    /// Registrul-jurnal de încasări și plăți (cod 14-1-1/b), pe o lună.
+    static func registru(_ e: Evidenta, an: Int, luna: Int) -> URL? {
+        let ops = e.registru.cronologic(an: an, luna: luna), t = e.registru.totaluri(an: an, luna: luna)
+        guard !ops.isEmpty else { return nil }
+        return scrie("registru-\(an)-\(luna < 10 ? "0" : "")\(luna)", lat: true) { p in
+            p.titlu("Registrul-jurnal de încasări și plăți", "\(e.nume), \(Zi.luni[luna - 1]) \(an). Cod 14-1-1/b")
+            var r = ops.enumerated().map { n, o in
+                var s = ["", "", "", ""]
+                s[(o.fel.esteIncasare ? 0 : 2) + (o.mod == .numerar ? 0 : 1)] = o.suma.text
+                return (["\(n + 1)", o.data.iso, o.document, o.explicatie] + s, false)
+            }
+            r.append((["", "", "", "Total", t.incasari.numerar.text, t.incasari.banca.text, t.plati.numerar.text, t.plati.banca.text], true))
+            p.tabel(["Nr. crt.", "Data", "Document", "Explicații", "Încasări numerar", "Încasări bancă", "Plăți numerar", "Plăți bancă"], latimi: [40, 68, 120, 0, 74, 74, 74, 74], r, sume: 4)
+            p.semnatura()
+        }
+    }
     static func evidentaFiscala(_ e: Evidenta, an: Int, azi: Zi) -> URL? {
         scrie("evidenta-fiscala-\(an)") { p in
             p.titlu("Registrul de evidență fiscală", "\(e.nume), anul \(an)")
@@ -257,18 +273,19 @@ enum DocumentPDF {
         }
     }
 
-    private static func scrie(_ nume: String, _ f: (Pagina) -> Void) -> URL? {
+    private static func scrie(_ nume: String, lat: Bool = false, _ f: (Pagina) -> Void) -> URL? {
         let u = URL.temporaryDirectory.appending(path: "\(nume).pdf")
-        let d = UIGraphicsPDFRenderer(bounds: Pagina.a4).pdfData { c in f(Pagina(c)) }
+        let a4 = lat ? CGRect(x: 0, y: 0, width: 842, height: 595) : CGRect(x: 0, y: 0, width: 595, height: 842)
+        let d = UIGraphicsPDFRenderer(bounds: a4).pdfData { c in f(Pagina(c, a4)) }
         do { try d.write(to: u, options: [.atomic, .completeFileProtection]); return u } catch { return nil }
     }
 
     private final class Pagina {
-        static let a4 = CGRect(x: 0, y: 0, width: 595, height: 842)
-        private let c: UIGraphicsPDFRendererContext, margine: CGFloat = 50, jos: CGFloat = 792
+        private let c: UIGraphicsPDFRendererContext, a4: CGRect, margine: CGFloat = 50
         private var y: CGFloat = 50
-        private var latime: CGFloat { Self.a4.width - 2 * margine }
-        init(_ c: UIGraphicsPDFRendererContext) { self.c = c; c.beginPage() }
+        private var jos: CGFloat { a4.height - margine }
+        private var latime: CGFloat { a4.width - 2 * margine }
+        init(_ c: UIGraphicsPDFRendererContext, _ a4: CGRect) { self.c = c; self.a4 = a4; c.beginPage() }
 
         func paginaNoua() { c.beginPage(); y = margine }
         private func loc(_ h: CGFloat) { if y + h > jos { paginaNoua() } }
@@ -289,7 +306,11 @@ enum DocumentPDF {
         func semnatura() { y += 14; loc(40); text("Nume și semnătură titular: ______________________________"); y += 26 }
 
         func tabel(_ cap: [String], _ randuri: [RandDocument]) {
-            let w: [CGFloat] = [45, latime - 45 - 120, 120]
+            tabel(cap, latimi: [45, 0, 120], randuri.enumerated().map { (["\($0 + 1)", $1.text, $1.valoare.text], $1.total) }, sume: 2)
+        }
+        /// O coloană cu lățimea 0 ia tot spațiul rămas. De la coloana `sume` încolo textul e aliniat la dreapta.
+        func tabel(_ cap: [String], latimi: [CGFloat], _ randuri: [([String], Bool)], sume: Int) {
+            let rest = latime - latimi.reduce(0, +), w = latimi.map { $0 == 0 ? rest : $0 }
             func rand(_ v: [String], _ g: UIFont.Weight) {
                 let h = zip(v, w).map { inaltime($0, $1 - 12, atribute(10.5, g)) }.max()! + 12
                 loc(h)
@@ -297,13 +318,13 @@ enum DocumentPDF {
                 for (i, s) in v.enumerated() {
                     let q = CGRect(x: x, y: y, width: w[i], height: h)
                     UIColor.gray.setStroke(); let b = UIBezierPath(rect: q); b.lineWidth = 0.6; b.stroke()
-                    (s as NSString).draw(with: q.insetBy(dx: 6, dy: 6), options: .usesLineFragmentOrigin, attributes: atribute(10.5, g, i == 2 ? .right : .left), context: nil)
+                    (s as NSString).draw(with: q.insetBy(dx: 6, dy: 6), options: .usesLineFragmentOrigin, attributes: atribute(10.5, g, i >= sume ? .right : .left), context: nil)
                     x += w[i]
                 }
                 y += h
             }
             rand(cap, .semibold)
-            for (n, r) in randuri.enumerated() { rand(["\(n + 1)", r.text, r.valoare.text], r.total ? .bold : .regular) }
+            for (r, tare) in randuri { rand(r, tare ? .bold : .regular) }
             y += 18
         }
     }

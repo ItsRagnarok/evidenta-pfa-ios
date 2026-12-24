@@ -43,9 +43,9 @@ public struct Evidenta: Codable, Sendable {
 
     @discardableResult
     public mutating func incasare(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod,
-                                  esteVenit: Bool = true) throws(EroareRegistru) -> Int {
+                                  esteVenit: Bool = true, sursa: String? = nil) throws(EroareRegistru) -> Int {
         try registru.adauga(data: data, document: document, explicatie: explicatie, suma: suma, mod: mod,
-                            fel: esteVenit ? .venit : .incasareNeimpozabila)
+                            fel: esteVenit ? .venit : .incasareNeimpozabila, sursa: sursa)
     }
     /// Importă încasările alese. Dacă una nu se poate scrie, evidența rămâne neschimbată.
     public mutating func importa(_ propuneri: [PropunereImport]) throws(EroareRegistru) {
@@ -59,10 +59,10 @@ public struct Evidenta: Codable, Sendable {
     @discardableResult
     public mutating func plata(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie,
                                procent: Int = 100, autoExclusiv: Bool = false, origine: Origine = .romania,
-                               luniAmortizare: Int = 36) throws(EroareRegistru) -> Int {
+                               luniAmortizare: Int = 36, sursa: String? = nil) throws(EroareRegistru) -> Int {
         let id = try registru.adauga(data: data, document: document, explicatie: explicatie, suma: suma, mod: mod,
                                      fel: categorie.fel(suma: suma, procent: procent, autoExclusiv: autoExclusiv),
-                                     categorie: categorie, origine: origine)
+                                     categorie: categorie, origine: origine, sursa: sursa)
         amortizeaza(id, categorie, explicatie, suma, data, luniAmortizare)
         return id
     }

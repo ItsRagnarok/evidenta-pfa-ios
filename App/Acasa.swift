@@ -4,6 +4,7 @@ import EvidentaCore
 struct Acasa: View {
     @Environment(Depozit.self) private var depozit
     @State private var setari = false
+    @State private var oblio = false
 
     var body: some View {
         if let e = depozit.evidenta {
@@ -12,6 +13,7 @@ struct Acasa: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         if e.profil.regim == .real { real(s, t?.total ?? .zero) } else { norma(e, s.venitBrut, t) }
+                        if let i = depozit.noiOblio { anuntOblio(i) }
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Urmează").font(.title3.bold())
                             ForEach(Array(urmatoarele(e).prefix(2)), id: \.cheie) { x in NavigationLink { GhidTermen(termen: x) } label: { RandTermen(termen: x, azi: depozit.azi) }.buttonStyle(.plain) }
@@ -23,8 +25,24 @@ struct Acasa: View {
                     ToolbarItem(placement: .topBarTrailing) { Button("Setări", systemImage: "gearshape") { setari = true } }
                 }
                 .sheet(isPresented: $setari) { SetariView() }
+                .sheet(isPresented: $oblio) { OblioView() }
             }
         }
+    }
+
+    private func anuntOblio(_ i: ImportOblio) -> some View {
+        let noi = i.propuneri.filter { $0.stare == .noua }
+        return Button { oblio = true } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(noi.count == 1 ? "O încasare nouă în Oblio" : "Încasări noi în Oblio: \(noi.count)").font(.headline)
+                    Text("\(noi.reduce(Bani.zero) { $0 + $1.suma }.text) lei. Verifică și adaugă.").font(.subheadline)
+                }
+                Spacer(); Image(systemName: "chevron.right").font(.headline)
+            }
+            .foregroundStyle(Color.cerneala).padding(16).background(Color.pal, in: .rect(cornerRadius: 18)).contentShape(.rect)
+        }
+        .buttonStyle(.plain).padding(.horizontal, 20).accessibilityIdentifier("anunt-oblio")
     }
 
     private func urmatoarele(_ e: Evidenta) -> [Termen] {

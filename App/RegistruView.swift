@@ -8,6 +8,7 @@ struct RegistruView: View {
     @State private var deStornat: Operatiune?
     @State private var confirmaInchidere = false
     @State private var oblio = false
+    @State private var extras = false
     @State private var document: URL?
     @State private var modificata: Operatiune?
     @State private var deSters: Operatiune?
@@ -44,7 +45,9 @@ struct RegistruView: View {
                 .navigationTitle("Registru")
                 .toolbar {
                     Menu("Acțiuni", systemImage: "ellipsis") {
+                        Button("Importă extrasul bancar", systemImage: "building.columns") { extras = true }
                         Button("Importă din Oblio", systemImage: "square.and.arrow.down") { oblio = true }
+                        if let u = DocumentPDF.registru(e, an: an, luna: l) { ShareLink("Registrul lunii (PDF)", item: u) }
                         if let u = fisierCSV(e) { ShareLink("Exportă luna (CSV)", item: u) }
                         if !inchisa { Button("Închide luna", systemImage: "lock") { confirmaInchidere = true } }
                     }
@@ -61,6 +64,7 @@ struct RegistruView: View {
                 .sheet(item: $modificata) { AdaugaView(modifica: $0) }
                 .alertaEroare($eroare)
                 .sheet(isPresented: $oblio) { OblioView() }
+                .sheet(isPresented: $extras) { ExtrasView() }
                 .quickLookPreview($document)
             }
         }
@@ -94,6 +98,7 @@ struct RegistruView: View {
                 if o.origine != .romania && o.storneaza == nil { Text("De declarat în D301").font(.caption.bold()).foregroundStyle(Color.cerneala).padding(.horizontal, 8).padding(.vertical, 3).background(Color.portocaliu.opacity(0.6), in: .rect(cornerRadius: 7)) }
             }
             Spacer(minLength: 10)
+            if o.cereFactura && depozit.pozaBon(o.id) == nil && !e.registru.esteStornata(o.id) { Image(systemName: "doc.badge.ellipsis").foregroundStyle(.orange).accessibilityLabel("Lipsește factura") }
             if let u = depozit.pozaBon(o.id) { Button("Vezi documentul", systemImage: "paperclip") { document = u }.labelStyle(.iconOnly).buttonStyle(.borderless) }
             let plus = o.fel.esteIncasare == (o.suma > .zero)
             Text((plus ? "+" : "−") + Bani(abs(o.suma.valoare)).text).fontWeight(.semibold).monospacedDigit().foregroundStyle(plus ? Color.accentColor : .primary)

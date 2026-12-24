@@ -176,4 +176,33 @@ final class Capturi: XCTestCase {
         let g = a.switches["Am făcut asta"]; XCTAssertTrue(g.waitForExistence(timeout: 5)); g.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         a.navigationBars.buttons.firstMatch.tap(); XCTAssertTrue(rand("Făcut").waitForExistence(timeout: 5)); captura("31-termene-bifate")
     }
+
+    func testExtras() {
+        let a = porneste("-demo", "-extras-demo")
+        XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap()
+        a.buttons["Acțiuni"].tap(); XCTAssertTrue(a.buttons["Importă extrasul bancar"].waitForExistence(timeout: 5)); a.buttons["Importă extrasul bancar"].tap()
+        let i = a.buttons["importa-extras"]; XCTAssertTrue(i.waitForExistence(timeout: 5)); XCTAssertEqual(i.label, "Importă 2"); captura("32-extras")
+        a.staticTexts["Atelier Lemn SRL"].tap(); let g = a.buttons["Gata"]; XCTAssertTrue(g.waitForExistence(timeout: 5)); g.tap()
+        XCTAssertTrue(a.buttons.matching(NSPredicate(format: "identifier == 'importa-extras' AND label == 'Importă 3'")).firstMatch.waitForExistence(timeout: 5)); i.tap()
+        XCTAssertTrue(a.staticTexts["Orange Romania"].waitForExistence(timeout: 5)); captura("33-dupa-extras")
+    }
+
+    /// Ce scriai înainte de blocare trebuie să fie tot acolo după deblocare.
+    func testBlocareaNuPierdeDate() {
+        let a = porneste("-demo", "-blocat")
+        let d = a.buttons["Deblochează"]; XCTAssertTrue(d.waitForExistence(timeout: 20)); XCTAssertTrue(a.staticTexts["Nu s-a deblocat. Încearcă din nou."].waitForExistence(timeout: 5))
+        XCTAssertFalse(a.staticTexts["Urmează"].exists); captura("34-blocat"); d.tap()
+        XCTAssertTrue(a.buttons["adauga"].waitForExistence(timeout: 5)); a.buttons["adauga"].tap()
+        let s = a.textFields["Suma, lei"]; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("777")
+        XCUIDevice.shared.press(.home); sleep(2); a.activate()
+        XCTAssertTrue(s.waitForExistence(timeout: 10)); XCTAssertEqual(s.value as? String, "777")
+        XCTAssertTrue(d.waitForNonExistence(timeout: 5))
+    }
+
+    func testAnuntOblio() {
+        let a = porneste("-demo", "-oblio-auto")
+        let b = a.buttons["anunt-oblio"]; XCTAssertTrue(b.waitForExistence(timeout: 20)); captura("35-anunt-oblio"); b.tap()
+        XCTAssertTrue(a.buttons["importa"].waitForExistence(timeout: 5)); XCTAssertEqual(a.buttons["importa"].label, "Importă 2"); a.buttons["importa"].tap()
+        XCTAssertTrue(b.waitForNonExistence(timeout: 5))
+    }
 }

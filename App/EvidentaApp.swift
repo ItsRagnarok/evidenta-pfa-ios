@@ -12,7 +12,7 @@ struct EvidentaApp: App {
 struct Radacina: View {
     @Environment(Depozit.self) private var depozit
     @Environment(\.scenePhase) private var faza
-    @State private var deblocat = false
+    @State private var paznic: Paznic?
     @State private var eroareDocument: String?
 
     var body: some View {
@@ -21,7 +21,8 @@ struct Radacina: View {
                 ContentUnavailableView("Evidența nu poate fi citită", systemImage: "exclamationmark.triangle",
                     description: Text("Fișierul a rămas neatins pe telefon. Nu șterge aplicația. \(e)"))
             } else if let ev = depozit.evidenta {
-                if ev.blocare && !deblocat { Blocat { deblocat = true } } else { Principal() }
+                // Înainte de prima deblocare nu desenăm nimic; după aceea ecranul rămâne viu sub blocare.
+                if ev.blocare && paznic?.aFostDeblocat != true { Color(.systemBackground).ignoresSafeArea() } else { Principal() }
             } else {
                 Pornire()
             }
@@ -32,8 +33,27 @@ struct Radacina: View {
             do { depozit.primit = try Atasament.dinFisier(u) } catch { eroareDocument = error.localizedDescription }
         }
         .alertaEroare($eroareDocument)
-        .overlay { if faza != .active && depozit.evidenta?.blocare == true { Rectangle().fill(.background).ignoresSafeArea() } }
-        .onChange(of: faza) { _, f in if f == .background { deblocat = false } }
+        .onChange(of: faza, initial: true) { _, f in
+            if f == .active { depozit.actualizeazaZiua() }
+            let activat = depozit.evidenta?.blocare == true
+            if paznic == nil { paznic = Self.paznicNou(activat) }
+            paznic?.faza(f, activat: activat)
+            if f == .active, paznic?.blocat == false { Task { await depozit.verificaOblio() } }
+        }
+        .onChange(of: paznic?.blocat) { _, b in if b == false { Task { await depozit.verificaOblio() } } }
+    }
+
+    #if DEBUG
+    private static var incercariTest = 0
+    #endif
+    private static func paznicNou(_ activat: Bool) -> Paznic {
+        #if DEBUG
+        // Pentru teste: prima încercare e refuzată, următoarele trec.
+        if ProcessInfo.processInfo.arguments.contains("-blocat") {
+            return Paznic(blocat: activat) { incercariTest += 1; return incercariTest > 1 }
+        }
+        #endif
+        return Paznic(blocat: activat)
     }
 }
 

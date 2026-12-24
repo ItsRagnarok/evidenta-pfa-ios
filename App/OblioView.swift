@@ -36,6 +36,9 @@ struct OblioView: View {
         }
         .overlay { if faza != .active { Rectangle().fill(.background).ignoresSafeArea() } }
         .task {
+            // Deschis din anunțul de pe Acasă: lista e deja gata.
+            if let i = depozit.noiOblio { rezultat = i; alese = Set(i.propuneri.filter { $0.stare == .noua }.map(\.id)) }
+            if demo, rezultat != nil { cont = ContOblio(email: "", cheie: "", firma: .init(cif: "1", company: "Ana Marin PFA")) }
             guard cont == nil, !demo else { return }
             do { cont = try SeifOblio.citeste() } catch { eroare = error.localizedDescription }
         }
@@ -151,11 +154,11 @@ struct OblioView: View {
     }
     private func importa() {
         guard let r = rezultat else { return }
-        do { try depozit.modifica { try $0.importa(r.propuneri.filter { alese.contains($0.id) }) }; inchide() }
+        do { try depozit.modifica { try $0.importa(r.propuneri.filter { alese.contains($0.id) }) }; depozit.oblioVazut(); inchide() }
         catch { eroare = error.localizedDescription }
     }
     private func deconecteaza() {
-        do { if !demo { try SeifOblio.sterge() }; cont = nil; rezultat = nil; alese = []; email = ""; cheie = "" }
+        do { if !demo { try SeifOblio.sterge() }; depozit.oblioVazut(); cont = nil; rezultat = nil; alese = []; email = ""; cheie = "" }
         catch { eroare = error.localizedDescription }
     }
 }

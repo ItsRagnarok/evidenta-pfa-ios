@@ -1,5 +1,4 @@
 import SwiftUI
-import LocalAuthentication
 import UniformTypeIdentifiers
 import EvidentaCore
 
@@ -141,41 +140,5 @@ struct StergeTotView: View {
         }
         .navigationTitle("Șterge toate datele").navigationBarTitleDisplayMode(.inline)
         .alert("Nu s-a șters tot", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
-    }
-}
-
-struct Blocat: View {
-    let deblocheaza: () -> Void
-    @Environment(\.scenePhase) private var faza
-    @State private var mesaj: String?
-    @State private var lucreaza = false
-    /// O singură încercare automată la fiecare deschidere. Fereastra Face ID face aplicația inactivă
-    /// și apoi iar activă, deci fără asta am cere din nou la nesfârșit după „Renunță”.
-    @State private var incercat = false
-
-    var body: some View {
-        ContentUnavailableView {
-            VStack(spacing: 16) {
-                Image("Logo").resizable().frame(width: 88, height: 88).clipShape(.rect(cornerRadius: 20)).accessibilityHidden(true)
-                Text("Evidența este blocată")
-            }
-        } description: { if let mesaj { Text(mesaj) } } actions: {
-            Button("Deblochează") { Task { await cere() } }.buttonStyle(.borderedProminent).disabled(lucreaza)
-        }
-        .onChange(of: faza, initial: true) { _, f in
-            switch f {
-            case .active: if !incercat { incercat = true; Task { await cere() } }
-            case .background: incercat = false; mesaj = nil
-            default: break
-            }
-        }
-    }
-    private func cere() async {
-        guard !lucreaza else { return }
-        lucreaza = true; mesaj = nil
-        defer { lucreaza = false }
-        do { if try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Deblochezi evidența.") { deblocheaza() } }
-        catch LAError.passcodeNotSet { mesaj = "Setează un cod de acces pe telefon ca să poți debloca." }
-        catch { mesaj = "Nu s-a deblocat. Încearcă din nou." }
     }
 }
