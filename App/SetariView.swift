@@ -146,14 +146,31 @@ struct StergeTotView: View {
 
 struct Blocat: View {
     let deblocheaza: () -> Void
+    @Environment(\.scenePhase) private var faza
     @State private var mesaj: String?
+    @State private var lucreaza = false
+    /// O singură încercare automată la fiecare deschidere. Fereastra Face ID face aplicația inactivă
+    /// și apoi iar activă, deci fără asta am cere din nou la nesfârșit după „Renunță”.
+    @State private var incercat = false
+
     var body: some View {
         ContentUnavailableView {
             Label("Evidența este blocată", systemImage: "lock")
-        } description: { if let mesaj { Text(mesaj) } } actions: { Button("Deblochează") { Task { await cere() } }.buttonStyle(.borderedProminent) }
-        .task { await cere() }
+        } description: { if let mesaj { Text(mesaj) } } actions: {
+            Button("Deblochează") { Task { await cere() } }.buttonStyle(.borderedProminent).disabled(lucreaza)
+        }
+        .onChange(of: faza, initial: true) { _, f in
+            switch f {
+            case .active: if !incercat { incercat = true; Task { await cere() } }
+            case .background: incercat = false; mesaj = nil
+            default: break
+            }
+        }
     }
     private func cere() async {
+        guard !lucreaza else { return }
+        lucreaza = true; mesaj = nil
+        defer { lucreaza = false }
         do { if try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Deblochezi evidența.") { deblocheaza() } }
         catch LAError.passcodeNotSet { mesaj = "Setează un cod de acces pe telefon ca să poți debloca." }
         catch { mesaj = "Nu s-a deblocat. Încearcă din nou." }
