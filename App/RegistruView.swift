@@ -48,8 +48,10 @@ struct RegistruView: View {
                     Menu("Acțiuni", systemImage: "ellipsis") {
                         Button("Importă extrasul bancar", systemImage: "building.columns") { abonament.cuAcces { extras = true } }
                         Button("Importă din Oblio", systemImage: "square.and.arrow.down") { abonament.cuAcces { oblio = true } }
-                        if let u = DocumentPDF.registru(e, an: an, luna: l) { ShareLink("Registrul lunii (PDF)", item: u) }
-                        if let u = fisierCSV(e) { ShareLink("Exportă luna (CSV)", item: u) }
+                        if !ops.isEmpty {
+                            LinkExport("Registrul lunii (PDF)", e, .registruPDF(an: an, luna: l))
+                            LinkExport("Exportă luna (CSV)", e, .registruCSV(an: an, luna: l))
+                        }
                         if !inchisa { Button("Închide luna", systemImage: "lock") { confirmaInchidere = true } }
                     }
                 }
@@ -117,10 +119,5 @@ struct RegistruView: View {
         case .cheltuiala(.autoMixt): return d + ", se scad \(o.suma.procent(50).text)"
         case .cheltuiala(.protocolLimitat): return d + ", protocol"
         }
-    }
-
-    private func fisierCSV(_ e: Evidenta) -> URL? {
-        let u = URL.temporaryDirectory.appending(path: "registru-\(an)-\(l < 10 ? "0" : "")\(l).csv")
-        do { try Data(("\u{FEFF}" + e.registru.csv(an: an, luna: l)).utf8).write(to: u, options: [.atomic, .completeFileProtection]); return u } catch { return nil }
     }
 }

@@ -77,7 +77,7 @@ struct GhidTermen: View {
         case .evidentaFiscala:
             Section {
                 ForEach(Array(e.randuriEvidentaFiscala(an: anVenit).enumerated()), id: \.offset) { _, r in RandSuma(titlu: r.text, suma: r.valoare.text, tare: r.total) }
-                if let u = DocumentPDF.evidentaFiscala(e, an: anVenit, azi: depozit.azi) { ShareLink("Fă PDF-ul", item: u) }
+                LinkExport("Fă PDF-ul", e, .evidentaFiscala(an: anVenit, azi: depozit.azi))
             } header: { Text("Registrul pe \(String(anVenit))") }
         case .d204: EmptyView()
         }

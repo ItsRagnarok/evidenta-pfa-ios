@@ -37,11 +37,11 @@ struct SetariView: View {
                     }
                     Section("Siguranță") { Toggle("Blochează cu Face ID", isOn: b.blocare) }
                     Section {
-                        if let u = copie() { ShareLink("Exportă o copie", item: u) }
+                        if let e = depozit.evidenta { LinkExport("Exportă o copie", e, .copie(azi: depozit.azi)) }
                         Button("Restaurează dintr-o copie") { alegeFisier = true }
                     } header: { Text("Copie de siguranță") } footer: { Text("Copia conține registrul și setările, fără pozele bonurilor. Păstreaz-o într-un loc sigur, pentru că nu este criptată.") }
                     Section {
-                        NavigationLink { StergeTotView(copie: copie()) } label: { Text("Șterge toate datele").foregroundStyle(.red) }
+                        NavigationLink { StergeTotView() } label: { Text("Șterge toate datele").foregroundStyle(.red) }
                     } footer: { Text("Evidența PFA, versiunea \(Self.versiune)").accessibilityIdentifier("versiune") }
                 }
             }
@@ -109,11 +109,6 @@ struct SetariView: View {
         }
         do { try depozit.inlocuieste(c); inchide() } catch { eroare = error.localizedDescription }
     }
-    private func copie() -> URL? {
-        guard let e = depozit.evidenta else { return nil }
-        let u = URL.temporaryDirectory.appending(path: "evidenta-\(depozit.azi.iso).json")
-        do { try JSONEncoder().encode(e).write(to: u, options: [.atomic, .completeFileProtection]); return u } catch { return nil }
-    }
 }
 
 private struct AngajareCampuri: View {
@@ -134,7 +129,6 @@ private struct AngajareCampuri: View {
 }
 
 struct StergeTotView: View {
-    let copie: URL?
     @Environment(Depozit.self) private var depozit
     @State private var inteles = false
     @State private var eroare: String?
@@ -146,7 +140,7 @@ struct StergeTotView: View {
                 Label("Contul Oblio salvat în aplicație", systemImage: "key")
                 Label("Profilul, setările și notificările", systemImage: "gearshape")
             }
-            Section { if let copie { ShareLink("Exportă întâi o copie", item: copie) } } footer: { Text("Copia are registrul și setările, fără documentele atașate. Actele contabile trebuie păstrate mai mulți ani, chiar dacă nu mai folosești aplicația.") }
+            Section { if let e = depozit.evidenta { LinkExport("Exportă întâi o copie", e, .copie(azi: depozit.azi)) } } footer: { Text("Copia are registrul și setările, fără documentele atașate. Actele contabile trebuie păstrate mai mulți ani, chiar dacă nu mai folosești aplicația.") }
             Section {
                 Toggle("Am înțeles că nu se mai pot recupera", isOn: $inteles)
                 Button("Șterge tot", role: .destructive) { do { try depozit.stergeTot() } catch { eroare = "Ștergerea nu s-a terminat. \(error.localizedDescription)" } }.disabled(!inteles)

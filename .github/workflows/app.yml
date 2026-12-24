@@ -44,6 +44,8 @@ jobs:
           xcodebuild build-for-testing -scheme EvidentaPFA -destination "id=$ID" -derivedDataPath DD CODE_SIGNING_ALLOWED=NO | grep -E 'error|warning: |BUILD|\*\*' | sort -u
       - name: Test
         run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath R.xcresult | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
+      - name: Registrul nu se blochează
+        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testRegistrulRaspunde -test-iterations 8 | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
       - name: Capturi
         if: ${{ !cancelled() }}
         run: test -d R.xcresult && xcrun xcresulttool export attachments --path R.xcresult --output-path capturi

@@ -146,7 +146,8 @@ final class Capturi: XCTestCase {
         for _ in 0..<3 where !(l.exists && l.isHittable) { a.swipeUp() }
         l.tap(); let b = a.buttons["Șterge tot"]; XCTAssertTrue(b.waitForExistence(timeout: 5)); XCTAssertFalse(b.isEnabled)
         let t = a.switches["Am înțeles că nu se mai pot recupera"]; t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertTrue(b.isEnabled); captura("25-sterge-tot"); b.tap()
+        let activ = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: b)
+        XCTAssertEqual(XCTWaiter.wait(for: [activ], timeout: 5), .completed); captura("25-sterge-tot"); b.tap()
         XCTAssertTrue(a.textFields["nume"].waitForExistence(timeout: 5))
     }
 
@@ -238,5 +239,16 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(a.buttons["Încearcă din nou"].waitForExistence(timeout: 60)); captura("44-oferta")
         XCTAssertFalse(a.buttons["Alege fișierul"].exists)
         a.buttons["Închide"].tap(); XCTAssertTrue(a.staticTexts["Evidența Pro"].waitForNonExistence(timeout: 5))
+    }
+
+    /// Registrul și meniul lui trebuie să răspundă repede. XCTest așteaptă până la 2 minute o aplicație blocată,
+    /// deci un ecran care se tot redesenează se vede aici în timp. Rulat de mai multe ori la rând în CI.
+    func testRegistrulRaspunde() {
+        let a = porneste("-demo")
+        XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20))
+        let t = Date()
+        a.tabBars.buttons["Registru"].tap(); a.buttons["Acțiuni"].tap()
+        XCTAssertTrue(a.buttons["Registrul lunii (PDF)"].waitForExistence(timeout: 5))
+        XCTAssertLessThan(Date().timeIntervalSince(t), 40, "ecranul rămâne ocupat")
     }
 }
