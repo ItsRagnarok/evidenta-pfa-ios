@@ -132,4 +132,29 @@ final class EvidentaTests: XCTestCase {
         let d = try JSONDecoder().decode(Evidenta.self, from: Data(t.utf8))
         XCTAssertEqual(d.salarii(an: 2026), .lei(60_000)); XCTAssertEqual(d.salarii(an: 2027), .zero)
     }
+
+    func testDocumenteSiTermeneBifate() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real))
+        try e.incasare(data: Zi(2026, 12, 1), document: "F1", explicatie: "", suma: .lei(20_000), mod: .banca)
+        try e.plata(data: Zi(2026, 12, 2), document: "A", explicatie: "", suma: .lei(100), mod: .banca, categorie: .software, procent: 60, origine: .ue)
+        try e.plata(data: Zi(2026, 12, 3), document: "B", explicatie: "", suma: .lei(50), mod: .numerar, categorie: .software, origine: .afaraUE)
+        try e.plata(data: Zi(2026, 6, 3), document: "C", explicatie: "Laptop", suma: .lei(7_200), mod: .banca, categorie: .echipament)
+        try e.plata(data: Zi(2026, 12, 4), document: "D", explicatie: "", suma: .lei(300), mod: .banca, categorie: .protocol_)
+        let st = try e.plata(data: Zi(2026, 12, 5), document: "E", explicatie: "", suma: .lei(9), mod: .banca, categorie: .software, origine: .ue)
+        try e.storneaza(st, data: Zi(2026, 12, 6), motiv: "x")
+        let ref = e.randuriEvidentaFiscala(an: 2026), s = e.situatie(an: 2026)
+        let detalii = ref.filter { !$0.total }.reduce(Bani.zero) { $0 + $1.valoare }
+        XCTAssertEqual(detalii, s.cheltuieliDeductibile); XCTAssertEqual(ref.last?.valoare, s.venitNet); XCTAssertEqual(ref.first?.valoare, .lei(20_000))
+        XCTAssertEqual(ref.first { $0.text == Categorie.software.nume }?.valoare, .lei(110))
+        XCTAssertEqual(e.achizitiiExterne(an: 2026, luna: 12).map(\.document), ["A", "B"]); XCTAssertEqual(e.achizitiiExterne(an: 2026, luna: 12, doarUE: true).map(\.document), ["A"])
+        XCTAssertEqual(e.soldDinRegistru(pana: Zi(2026, 12, 31)), { var t = Total(); t.banca = .lei(12_400); t.numerar = .lei(-50); return t }())
+        var i = Inventar(); i.banca = .lei(12_400); i.creante = .lei(5); i.bunuri = [.init(id: 1, nume: "Imprimantă", valoare: .lei(900)), .init(id: 2, nume: "", valoare: .zero)]
+        e.puneInventar(i, an: 2026)
+        XCTAssertEqual(e.randuriInventar(an: 2026).map(\.valoare), [.lei(7_200), .lei(900), .lei(12_400), .zero, .lei(5)])
+        XCTAssertEqual(e.randuriInventar(an: 2025).count, 2)
+        let t = try XCTUnwrap(e.termene(anVenit: 2026).first { $0.fel == .d301 })
+        XCTAssertEqual(t.lunaDeclarata.an, 2026); XCTAssertEqual(t.lunaDeclarata.luna, 12)
+        e.bifeaza(t, gata: true); let d = try JSONDecoder().decode(Evidenta.self, from: JSONEncoder().encode(e))
+        XCTAssertTrue(d.esteGata(t)); XCTAssertEqual(d.inventar(an: 2026), i); e.bifeaza(t, gata: false); XCTAssertFalse(e.esteGata(t))
+    }
 }

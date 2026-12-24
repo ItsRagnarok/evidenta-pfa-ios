@@ -13,6 +13,16 @@ public struct Evidenta: Codable, Sendable {
     // Opționale, ca evidențele salvate de versiunile mai vechi să se poată citi.
     private var locuriDeMunca: [Angajare]?
     private var salariiPeAn: [Int: Bani]?
+    private var inventare: [Int: Inventar]?
+    private var termeneBifate: Set<String>?
+
+    public func inventar(an: Int) -> Inventar { inventare?[an] ?? Inventar() }
+    public mutating func puneInventar(_ i: Inventar, an: Int) { inventare = inventare ?? [:]; inventare?[an] = i }
+    public func esteGata(_ t: Termen) -> Bool { termeneBifate?.contains(t.cheie) ?? false }
+    public mutating func bifeaza(_ t: Termen, gata: Bool) {
+        termeneBifate = termeneBifate ?? []
+        if gata { termeneBifate?.insert(t.cheie) } else { termeneBifate?.remove(t.cheie) }
+    }
 
     public var angajari: [Angajare] {
         get { locuriDeMunca ?? [] }

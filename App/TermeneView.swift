@@ -27,14 +27,16 @@ extension Termen.Fel {
 
 struct RandTermen: View {
     let termen: Termen, azi: Zi
+    var gata = false
     var body: some View {
         let zile = termen.data.numar - azi.numar, aproape = zile <= 14
         HStack(spacing: 14) {
             VStack(spacing: 0) { Text("\(termen.data.zi)").font(.title.weight(.heavy)); Text(termen.data.lunaScurta).font(.footnote.weight(.semibold)) }
-                .foregroundStyle(Color.cerneala).frame(width: 66, height: 64).background(aproape ? Color.portocaliu : .pal, in: .rect(cornerRadius: 16))
+                .foregroundStyle(Color.cerneala).frame(width: 66, height: 64).background(aproape && !gata ? Color.portocaliu : .pal, in: .rect(cornerRadius: 16))
             VStack(alignment: .leading, spacing: 3) {
                 Text(termen.fel.titlu).font(.headline)
-                Text(termen.fel.detaliu + (zile < 0 ? ". Termen trecut." : zile == 0 ? ". Azi." : zile == 1 ? ". Mâine." : aproape ? ". Peste \(zile) zile." : ".")).font(.subheadline).foregroundStyle(.secondary)
+                if gata { Label("Făcut", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green) }
+                else { Text(termen.fel.detaliu + (zile < 0 ? ". Termen trecut." : zile == 0 ? ". Azi." : zile == 1 ? ". Mâine." : aproape ? ". Peste \(zile) zile." : ".")).font(.subheadline).foregroundStyle(.secondary) }
             }
         }.accessibilityElement(children: .combine)
     }
@@ -48,8 +50,10 @@ struct TermeneView: View {
             let t = (e.termene(anVenit: depozit.azi.an - 1) + e.termene(anVenit: depozit.azi.an)).filter { $0.data >= depozit.azi }.sorted { $0.data < $1.data }
             NavigationStack {
                 List {
-                    Section { ForEach(Array(t.enumerated()), id: \.offset) { _, x in RandTermen(termen: x, azi: depozit.azi) } }
-                    Section { Button("Amintește-mi", systemImage: "bell") { Task { stare = await Amintiri.programeaza(t) } } } footer: { Text(stare ?? "Primești câte o notificare cu 7 zile și cu o zi înainte.") }
+                    Section {
+                        ForEach(t, id: \.cheie) { x in NavigationLink { GhidTermen(termen: x) } label: { RandTermen(termen: x, azi: depozit.azi, gata: e.esteGata(x)) } }
+                    } footer: { Text("Apasă pe un termen ca să vezi ce ai de făcut, pas cu pas.") }
+                    Section { Button("Amintește-mi", systemImage: "bell") { Task { stare = await Amintiri.programeaza(t.filter { !e.esteGata($0) }) } } } footer: { Text(stare ?? "Primești câte o notificare cu 7 zile și cu o zi înainte.") }
                     Section("Nu este inclus") { Text("Lista e pentru neplătitori de TVA fără angajați. Termenul de 5 zile lucrătoare pentru e-Factura nu e urmărit încă.").font(.subheadline) }
                 }.navigationTitle("Termene")
             }

@@ -14,7 +14,7 @@ struct Acasa: View {
                         if e.profil.regim == .real { real(s, t?.total ?? .zero) } else { norma(e, s.venitBrut, t) }
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Urmează").font(.title3.bold())
-                            ForEach(Array(urmatoarele(e).prefix(2).enumerated()), id: \.offset) { _, x in RandTermen(termen: x, azi: depozit.azi) }
+                            ForEach(Array(urmatoarele(e).prefix(2)), id: \.cheie) { x in NavigationLink { GhidTermen(termen: x) } label: { RandTermen(termen: x, azi: depozit.azi) }.buttonStyle(.plain) }
                         }.padding(.horizontal, 20)
                     }.padding(.bottom, 20)
                 }
@@ -28,7 +28,7 @@ struct Acasa: View {
     }
 
     private func urmatoarele(_ e: Evidenta) -> [Termen] {
-        (e.termene(anVenit: depozit.azi.an - 1) + e.termene(anVenit: depozit.azi.an)).filter { $0.data >= depozit.azi && $0.fel != .evidentaFiscala }.sorted { $0.data < $1.data }
+        (e.termene(anVenit: depozit.azi.an - 1) + e.termene(anVenit: depozit.azi.an)).filter { $0.data >= depozit.azi && $0.fel != .evidentaFiscala && !e.esteGata($0) }.sorted { $0.data < $1.data }
     }
 
     @ViewBuilder private func real(_ s: SituatieAnuala, _ taxe: Bani) -> some View {

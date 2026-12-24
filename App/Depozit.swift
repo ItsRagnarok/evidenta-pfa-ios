@@ -87,7 +87,7 @@ final class Depozit {
             try SeifOblio.sterge()
             if fm.fileExists(atPath: fisier.path) { try fm.removeItem(at: fisier) }
             for u in (try? fm.contentsOfDirectory(at: .temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
-            where u.lastPathComponent.hasPrefix("registru-") || u.lastPathComponent.hasPrefix("evidenta-") { try? fm.removeItem(at: u) }
+            where ["registru-", "evidenta-", "inventar-"].contains(where: { u.lastPathComponent.hasPrefix($0) }) { try? fm.removeItem(at: u) }
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         }
         primit = nil; an = azi.an; evidenta = nil

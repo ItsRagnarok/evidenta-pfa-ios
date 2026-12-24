@@ -45,6 +45,8 @@ public enum Praguri {
     public static let mijlocFix = Bani.lei(5_000)
     /// Plafonul de scutire de TVA, CF art. 310.
     public static let tva = Bani.lei(395_000)
+    /// Cota standard din august 2025, folosită la serviciile cumpărate din străinătate.
+    public static let cotaTVA: Int64 = 21
 }
 
 /// Cifra de control a unui CUI/CIF românesc.

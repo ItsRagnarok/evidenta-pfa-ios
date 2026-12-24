@@ -159,4 +159,21 @@ final class Capturi: XCTestCase {
         let t = a.staticTexts["1.900,00 lei"]; if !t.waitForExistence(timeout: 5) { a.swipeDown() }
         XCTAssertTrue(t.waitForExistence(timeout: 5)); captura("27-taxe-cu-salariu")
     }
+
+    func testGhidTermene() {
+        let a = porneste("-demo")
+        XCTAssertTrue(a.tabBars.buttons["Termene"].waitForExistence(timeout: 20)); a.tabBars.buttons["Termene"].tap()
+        func rand(_ t: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+        XCTAssertTrue(rand("D301").waitForExistence(timeout: 5)); rand("D301").tap()
+        XCTAssertTrue(a.navigationBars["D301"].waitForExistence(timeout: 5)); captura("28-ghid-d301")
+        a.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(rand("Inventar").waitForExistence(timeout: 5)); rand("Inventar").tap()
+        let c = a.buttons["Completează și fă PDF-ul"]; XCTAssertTrue(c.waitForExistence(timeout: 5)); captura("29-ghid-inventar"); c.tap()
+        let b = a.textFields["Sold în bancă, lei"]; XCTAssertTrue(b.waitForExistence(timeout: 5)); b.tap(); b.typeText("1234,56"); captura("30-inventar")
+        a.swipeUp(); let f = a.buttons["Salvează și fă PDF-ul"]; if !f.isHittable { a.swipeUp() }; f.tap()
+        XCTAssertTrue(a.buttons["Trimite sau printează"].waitForExistence(timeout: 10))
+        a.navigationBars.buttons.firstMatch.tap()
+        let g = a.switches["Am făcut asta"]; XCTAssertTrue(g.waitForExistence(timeout: 5)); g.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        a.navigationBars.buttons.firstMatch.tap(); XCTAssertTrue(rand("Făcut").waitForExistence(timeout: 5)); captura("31-termene-bifate")
+    }
 }
