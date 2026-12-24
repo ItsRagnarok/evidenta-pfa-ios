@@ -59,12 +59,18 @@ extension View {
     }
 }
 
+/// O sumă completată: la atingere se selectează toată, ca să scrii direct peste ea.
 struct CampBani: View {
     let titlu: String
     @Binding var text: String
     var body: some View {
         LabeledContent(titlu) {
             TextField("0,00", text: $text).keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit()
+                .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { n in
+                    guard let c = n.object as? UITextField, c.keyboardType == .decimalPad else { return }
+                    // După ce iOS a pus cursorul unde ai atins.
+                    DispatchQueue.main.async { c.selectedTextRange = c.textRange(from: c.beginningOfDocument, to: c.endOfDocument) }
+                }
                 .accessibilityLabel(titlu).accessibilityIdentifier(titlu)
         }
     }

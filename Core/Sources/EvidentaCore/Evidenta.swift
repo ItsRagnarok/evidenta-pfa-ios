@@ -10,6 +10,24 @@ public struct Evidenta: Codable, Sendable {
     public private(set) var registru = Registru()
     public private(set) var mijloaceFixe: [MijlocFix] = []
     public var blocare = false
+    // Opționale, ca evidențele salvate de versiunile mai vechi să se poată citi.
+    private var locuriDeMunca: [Angajare]?
+    private var salariiPeAn: [Int: Bani]?
+
+    public var angajari: [Angajare] {
+        get { locuriDeMunca ?? [] }
+        set { locuriDeMunca = newValue }
+    }
+    /// Salariile din anul dat: din locurile de muncă sau, dacă nu sunt trecute, totalul scris de mână.
+    public func salarii(an: Int) -> Bani {
+        if !angajari.isEmpty { return angajari.reduce(.zero) { $0 + $1.total(an: an) } }
+        // Versiunile vechi salvau un singur total, scris pentru 2026 sau înainte.
+        return salariiPeAn?[an] ?? (an <= 2026 ? persoana.salarii : .zero)
+    }
+    public mutating func puneSalarii(_ b: Bani, an: Int) {
+        salariiPeAn = salariiPeAn ?? [:]
+        salariiPeAn?[an] = b
+    }
 
     public init(nume: String, profil: Profil) { self.nume = nume; self.profil = profil }
 
@@ -72,6 +90,8 @@ public struct Evidenta: Codable, Sendable {
     /// `nil` dacă nu avem regulile anului sau, la normă, lipsește norma.
     public func taxe(an: Int) -> RezultatTaxe? {
         guard let reguli = ReguliFiscale.pentru(an) else { return nil }
+        var persoana = persoana
+        persoana.salarii = salarii(an: an)
         switch profil.regim {
         case .real: return CalculTaxe.sistemReal(net: situatie(an: an).venitNet, pierderi: pierderi, persoana: persoana, reguli: reguli)
         case .norma: return norme[an].map { CalculTaxe.norma(ajustata: $0, persoana: persoana, reguli: reguli) }

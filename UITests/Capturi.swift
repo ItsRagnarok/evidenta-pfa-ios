@@ -124,7 +124,7 @@ final class Capturi: XCTestCase {
         let r = a.staticTexts["Petrol Vest SRL"]; XCTAssertTrue(r.waitForExistence(timeout: 5)); r.tap()
         XCTAssertTrue(a.navigationBars["Modifică plata"].waitForExistence(timeout: 5)); captura("23-modifica")
         let s = a.textFields["Suma, lei"]; XCTAssertEqual(s.value as? String, "280,00")
-        s.tap(); s.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "300,50"); a.buttons["Salvează"].tap()
+        s.tap(); s.typeText("300,50"); XCTAssertEqual(s.value as? String, "300,50"); a.buttons["Salvează"].tap()
         XCTAssertTrue(a.staticTexts["−300,50"].waitForExistence(timeout: 5)); XCTAssertFalse(a.staticTexts["−280,00"].exists)
         r.swipeLeft(); XCTAssertTrue(a.buttons["Șterge"].waitForExistence(timeout: 5)); a.buttons["Șterge"].tap()
         XCTAssertTrue(a.buttons["Șterge definitiv"].waitForExistence(timeout: 5)); a.buttons["Șterge definitiv"].tap()
@@ -140,5 +140,23 @@ final class Capturi: XCTestCase {
         let t = a.switches["Am înțeles că nu se mai pot recupera"]; t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertTrue(b.isEnabled); captura("25-sterge-tot"); b.tap()
         XCTAssertTrue(a.textFields["nume"].waitForExistence(timeout: 5))
+    }
+
+    func testSalariu() {
+        let a = porneste("-gol")
+        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); n.tap(); n.typeText("Test PFA")
+        a.buttons["Continuă"].tap(); a.buttons["Continuă"].tap(); a.buttons["Începe"].tap()
+        XCTAssertTrue(a.buttons["adauga"].waitForExistence(timeout: 5)); a.buttons["adauga"].tap()
+        let s = a.textFields["Suma, lei"]; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("10000")
+        a.textFields["document"].tap(); a.textFields["document"].typeText("F1")
+        a.textFields["explicatie"].tap(); a.textFields["explicatie"].typeText("Client Test"); a.buttons["Salvează"].tap()
+        a.tabBars.buttons["Taxe"].tap()
+        XCTAssertTrue(a.staticTexts["3.330,00 lei"].waitForExistence(timeout: 5))
+        let i = a.buttons["Ai avut și salariu în 2026?"]; if !i.isHittable { a.swipeUp() }; i.tap()
+        let c = a.buttons["Calculează din salariul pe lună"]; XCTAssertTrue(c.waitForExistence(timeout: 5)); if !c.isHittable { a.swipeUp() }; c.tap()
+        let l = a.textFields["Salariu pe lună, lei"]; XCTAssertTrue(l.waitForExistence(timeout: 5)); l.tap(); l.typeText("5000")
+        captura("26-salariu"); a.buttons["Salvează"].tap()
+        let t = a.staticTexts["1.900,00 lei"]; if !t.waitForExistence(timeout: 5) { a.swipeDown() }
+        XCTAssertTrue(t.waitForExistence(timeout: 5)); captura("27-taxe-cu-salariu")
     }
 }

@@ -3,6 +3,7 @@ import EvidentaCore
 
 struct TaxeView: View {
     @Environment(Depozit.self) private var depozit
+    @State private var setari = false
     var body: some View {
         @Bindable var d = depozit
         if let e = depozit.evidenta {
@@ -28,7 +29,11 @@ struct TaxeView: View {
                         Section {
                             RandSuma(titlu: "Pensie (CAS)", suma: t.cas.text, detaliu: cas(t, e, reguli))
                             RandSuma(titlu: "Sănătate (CASS)", suma: t.cass.text, detaliu: "10% din \(t.bazaCASS.text) lei")
-                            if t.diferentaCASS > .zero { RandSuma(titlu: "Diferență până la CASS minimă", suma: t.diferentaCASS.text, detaliu: "Sănătatea are un minim de \(reguli.salarii(6).procent(10).text) lei pe an") }
+                            if t.diferentaCASS > .zero { RandSuma(titlu: "Diferență până la CASS minimă", suma: t.diferentaCASS.text, detaliu: "Sănătatea are un minim de \(reguli.salarii(6).procent(10).text) lei pe an")
+                                Button("Ai avut și salariu în \(String(d.an))?", systemImage: "briefcase") { setari = true }
+                            } else if t.bazaCASS < reguli.salarii(6), e.salarii(an: d.an) >= reguli.salarii(6) {
+                                RandSuma(titlu: "Completare la CASS minimă", suma: "0,00", detaliu: "Nu o datorezi: ai avut salarii de circa \(e.salarii(an: d.an).lei) lei")
+                            }
                             RandSuma(titlu: "Impozit pe venit", suma: t.impozit.text, detaliu: "10% din \(t.venitImpozabil.text) lei" + (e.profil.regim == .real ? ", după CAS și CASS" : ""))
                         }
                         Section { NavigationLink("Declarația unică") { DeclaratieView(s: s, t: t, regim: e.profil.regim, an: d.an) } }
@@ -44,6 +49,7 @@ struct TaxeView: View {
                     }
                 }
                 .navigationTitle("Taxe")
+                .sheet(isPresented: $setari) { SetariView() }
                 .toolbar {
                     Menu(String(d.an)) { Picker("Anul", selection: $d.an) { ForEach([d.azi.an - 1, d.azi.an], id: \.self) { Text(String($0)).tag($0) } } }
                 }

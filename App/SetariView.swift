@@ -24,10 +24,10 @@ struct SetariView: View {
                         if b.wrappedValue.profil.regim == .norma { CampBani(titlu: "Norma pe \(String(depozit.an)), lei", text: $norma) }
                     }
                     Section("Situația ta") {
-                        CampBani(titlu: "Salarii brute pe an, lei", text: $salarii)
                         Toggle("Pensionar", isOn: b.persoana.pensionar)
                         Toggle("Sistem propriu de pensii", isOn: b.persoana.sistemPropriuDePensii)
                     }
+                    salariu(b)
                     Section("Siguranță") { Toggle("Blochează cu Face ID", isOn: b.blocare) }
                     Section {
                         if let u = copie() { ShareLink("Exportă o copie", item: u) }
@@ -56,13 +56,40 @@ struct SetariView: View {
         }
         .onAppear {
             guard ciorna == nil, let e = depozit.evidenta else { return }
-            ciorna = e; norma = e.norme[depozit.an]?.text ?? ""; salarii = e.persoana.salarii > .zero ? e.persoana.salarii.text : ""
+            ciorna = e; norma = e.norme[depozit.an]?.text ?? ""; let t = e.salarii(an: depozit.an); salarii = t > .zero ? t.text : ""
         }
     }
+    @ViewBuilder private func salariu(_ b: Binding<Evidenta>) -> some View {
+        let an = depozit.an, lista = b.wrappedValue.angajari
+        ForEach(lista) { a in
+            Section {
+                AngajareCampuri(angajare: Binding(
+                    get: { b.wrappedValue.angajari.first { $0.id == a.id } ?? a },
+                    set: { n in if let i = b.wrappedValue.angajari.firstIndex(where: { $0.id == a.id }) { b.wrappedValue.angajari[i] = n } }), azi: depozit.azi)
+                Button("Șterge locul de muncă", role: .destructive) { b.wrappedValue.angajari.removeAll { $0.id == a.id } }
+            } header: { Text("Salariu") }
+        }
+        Section {
+            if lista.isEmpty { CampBani(titlu: "Salarii brute în \(String(an)), lei", text: $salarii) }
+            Button(lista.isEmpty ? "Calculează din salariul pe lună" : "Adaugă alt loc de muncă", systemImage: "plus") {
+                b.wrappedValue.angajari.append(Angajare(id: (lista.map(\.id).max() ?? 0) + 1, lunar: .zero, de: Zi(an, 1, 1), pana: min(depozit.azi, Zi(an, 12, 31))))
+            }
+        } footer: { Text(rezumatSalariu(lista.isEmpty ? Bani(text: salarii) ?? .zero : b.wrappedValue.salarii(an: an), an)) }
+    }
+    private func rezumatSalariu(_ t: Bani, _ an: Int) -> String {
+        guard let prag = ReguliFiscale.pentru(an)?.salarii(6) else { return "" }
+        if t == .zero { return "Dacă în \(String(an)) ai avut salarii brute de cel puțin \(prag.lei) lei, nu plătești completarea până la CASS minimă pentru PFA." }
+        return "În \(String(an)): circa \(t.lei) lei. " + (t >= prag
+            ? "Ești peste pragul de \(prag.lei) lei, deci nu plătești completarea până la CASS minimă."
+            : "Ești sub pragul de \(prag.lei) lei, deci completarea până la CASS minimă rămâne. Verifică dacă ai trecut brutul.")
+    }
+
     private func salveaza() {
         guard var c = ciorna else { return }
         guard salarii.isEmpty || Bani(text: salarii) != nil else { eroare = "Suma salariilor nu este corectă."; return }
-        c.persoana.salarii = Bani(text: salarii) ?? .zero
+        if c.angajari.isEmpty { c.puneSalarii(Bani(text: salarii) ?? .zero, an: depozit.an) }
+        guard c.angajari.allSatisfy({ $0.lunar > .zero }) else { eroare = "Scrie salariul pe lună sau șterge locul de muncă."; return }
+        guard c.angajari.allSatisfy({ ($0.pana ?? $0.de) >= $0.de }) else { eroare = "Ultima zi lucrată este înainte de angajare."; return }
         if c.profil.regim == .norma {
             guard let n = Bani(text: norma), n > .zero else { eroare = "Scrie norma de venit, în lei."; return }
             c.norme[depozit.an] = n
@@ -73,6 +100,23 @@ struct SetariView: View {
         guard let e = depozit.evidenta else { return nil }
         let u = URL.temporaryDirectory.appending(path: "evidenta-\(depozit.azi.iso).json")
         do { try JSONEncoder().encode(e).write(to: u, options: [.atomic, .completeFileProtection]); return u } catch { return nil }
+    }
+}
+
+private struct AngajareCampuri: View {
+    @Binding var angajare: Angajare
+    let azi: Zi
+    @State private var lunar = ""
+    var body: some View {
+        CampBani(titlu: "Salariu pe lună, lei", text: $lunar)
+            .onAppear { if lunar.isEmpty, angajare.lunar > .zero { lunar = angajare.lunar.text } }
+            .onChange(of: lunar) { angajare.lunar = Bani(text: lunar) ?? .zero }
+        Text("Aproximativ, brut. Dacă știi doar cât primeai în mână, scrie suma aceea: brutul a fost și mai mare.").font(.footnote).foregroundStyle(.secondary)
+        DatePicker("Angajat din", selection: Binding(get: { angajare.de.date }, set: { angajare.de = Zi($0) }), displayedComponents: .date)
+        Toggle("Încă lucrez acolo", isOn: Binding(get: { angajare.pana == nil }, set: { angajare.pana = $0 ? nil : azi }))
+        if let p = angajare.pana {
+            DatePicker("Ultima zi lucrată", selection: Binding(get: { p.date }, set: { angajare.pana = Zi($0) }), displayedComponents: .date)
+        }
     }
 }
 

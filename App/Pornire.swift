@@ -39,7 +39,7 @@ struct Pornire: View {
                         }
                     default:
                         titlu("Mai ești și altceva?", "Schimbă contribuțiile minime. Poți sări peste.")
-                        optiune("Angajat", "Ai salarii de cel puțin 24.300 lei brut în 2026", salariu) { salariu.toggle() }
+                        optiune("Angajat", "Ai salarii de cel puțin \(prag.lei) lei brut în \(String(depozit.an))", salariu) { salariu.toggle() }
                         optiune("Pensionar", "Nu datorezi CAS", persoana.pensionar) { persoana.pensionar.toggle() }
                         optiune("Sistem propriu de pensii", "De exemplu avocat sau notar", persoana.sistemPropriuDePensii) { persoana.sistemPropriuDePensii.toggle() }
                     }
@@ -56,6 +56,8 @@ struct Pornire: View {
         .padding(20).foregroundStyle(.white).background(Color.cobalt.ignoresSafeArea())
         .alertaEroare($eroare)
     }
+
+    private var prag: Bani { ReguliFiscale.pentru(depozit.an)?.salarii(6) ?? .lei(24_300) }
 
     private var gata: Bool {
         switch pas {
@@ -87,7 +89,7 @@ struct Pornire: View {
     private func continua() {
         guard pas == 2 else { pas += 1; return }
         var e = Evidenta(nume: nume.trimmingCharacters(in: .whitespaces), profil: .init(forma: forma, regim: regim))
-        if salariu { persoana.salarii = .lei(24_300) }
+        if salariu { e.puneSalarii(prag, an: depozit.an) }
         e.persoana = persoana
         if regim == .norma { e.norme[depozit.an] = Bani(text: norma) }
         do { try depozit.inlocuieste(e) } catch { eroare = error.localizedDescription }

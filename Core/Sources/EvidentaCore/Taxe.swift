@@ -30,6 +30,27 @@ public struct SituatiePersonala: Codable, Equatable, Sendable {
     public init() {}
 }
 
+/// Un loc de muncă, cu salariul aproximativ pe lună. Contează la CASS minimă (CF art. 174 alin. (7)).
+public struct Angajare: Codable, Equatable, Identifiable, Sendable {
+    public var id: Int
+    public var lunar: Bani
+    public var de: Zi
+    /// Ultima zi lucrată; `nil` dacă lucrează încă acolo.
+    public var pana: Zi?
+    public init(id: Int = 0, lunar: Bani, de: Zi, pana: Zi?) { self.id = id; self.lunar = lunar; self.de = de; self.pana = pana }
+
+    /// Cât s-a câștigat în anul dat. Lunile începute se socotesc pe zile.
+    public func total(an: Int) -> Bani {
+        let sfarsit = min(pana ?? Zi(an, 12, 31), Zi(an, 12, 31)), inceput = max(de, Zi(an, 1, 1))
+        guard inceput <= sfarsit else { return .zero }
+        return (inceput.luna...sfarsit.luna).reduce(.zero) { t, l in
+            let zile = Zi.zileInLuna(an, l)
+            let a = l == inceput.luna ? inceput.zi : 1, b = l == sfarsit.luna ? sfarsit.zi : zile
+            return t + lunar.ori(Int64(b - a + 1), din: Int64(zile))
+        }
+    }
+}
+
 public struct Pierdere: Codable, Sendable, Equatable {
     public let an: Int
     public let suma: Bani

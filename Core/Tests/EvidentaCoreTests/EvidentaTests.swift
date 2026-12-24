@@ -102,4 +102,34 @@ final class EvidentaTests: XCTestCase {
         try r.modifica(k, data: Zi(2026, 1, 2), document: "y", explicatie: "", suma: .lei(2), mod: .banca, fel: .venit)
         XCTAssertEqual(r.operatiuni[0].sursa, "oblio:1")
     }
+
+    func testAngajare() {
+        let a = Angajare(lunar: .lei(5_000), de: Zi(2020, 3, 1), pana: Zi(2026, 8, 31))
+        XCTAssertEqual(a.total(an: 2026), .lei(40_000)); XCTAssertEqual(a.total(an: 2025), .lei(60_000))
+        XCTAssertEqual(a.total(an: 2027), .zero); XCTAssertEqual(a.total(an: 2019), .zero); XCTAssertEqual(a.total(an: 2020), .lei(50_000))
+        XCTAssertEqual(Angajare(lunar: .lei(3_000), de: Zi(2026, 4, 16), pana: Zi(2026, 4, 30)).total(an: 2026), .lei(1_500))
+        XCTAssertEqual(Angajare(lunar: .lei(3_000), de: Zi(2026, 11, 1), pana: nil).total(an: 2026), .lei(6_000))
+        XCTAssertEqual(Angajare(lunar: .lei(3_000), de: Zi(2026, 5, 9), pana: Zi(2026, 5, 1)).total(an: 2026), .zero)
+    }
+    func testSalariulConteazaDoarInAnulLui() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real))
+        try e.incasare(data: Zi(2026, 11, 5), document: "F1", explicatie: "", suma: .lei(10_000), mod: .banca)
+        try e.incasare(data: Zi(2027, 2, 5), document: "F2", explicatie: "", suma: .lei(10_000), mod: .banca)
+        XCTAssertEqual(e.taxe(an: 2026)?.diferentaCASS, .lei(1_430))
+        e.angajari = [Angajare(lunar: .lei(5_000), de: Zi(2024, 1, 1), pana: Zi(2026, 10, 31))]
+        XCTAssertEqual(e.taxe(an: 2026)?.diferentaCASS, .zero); XCTAssertEqual(e.taxe(an: 2026)?.total, .lei(1_900))
+        XCTAssertEqual(e.taxe(an: 2027)?.diferentaCASS, .lei(1_595))
+        // Sub 6 salarii minime, diferența rămâne întreagă.
+        e.angajari = [Angajare(lunar: .lei(4_050), de: Zi(2026, 1, 1), pana: Zi(2026, 6, 29))]
+        XCTAssertEqual(e.taxe(an: 2026)?.diferentaCASS, .lei(1_430))
+        e.angajari = []; e.puneSalarii(.lei(24_300), an: 2026)
+        XCTAssertEqual(e.taxe(an: 2026)?.diferentaCASS, .zero); XCTAssertNotEqual(e.taxe(an: 2027)?.diferentaCASS, .zero)
+    }
+    func testSalariulDinVersiuneaVeche() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real)); e.persoana.salarii = .lei(60_000)
+        let t = String(decoding: try JSONEncoder().encode(e), as: UTF8.self)
+        XCTAssertFalse(t.contains("locuriDeMunca")); XCTAssertFalse(t.contains("salariiPeAn"))
+        let d = try JSONDecoder().decode(Evidenta.self, from: Data(t.utf8))
+        XCTAssertEqual(d.salarii(an: 2026), .lei(60_000)); XCTAssertEqual(d.salarii(an: 2027), .zero)
+    }
 }
