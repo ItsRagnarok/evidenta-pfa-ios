@@ -250,5 +250,6 @@ final class Capturi: XCTestCase {
         a.tabBars.buttons["Registru"].tap(); a.buttons["Acțiuni"].tap()
         XCTAssertTrue(a.buttons["Registrul lunii (PDF)"].waitForExistence(timeout: 5))
         XCTAssertLessThan(Date().timeIntervalSince(t), 40, "ecranul rămâne ocupat")
+        for n in ["Luna precedentă", "Luna următoare"] { XCTAssertGreaterThanOrEqual(a.buttons[n].frame.width, 44, "\(n) e prea mic de apăsat") }
     }
 }

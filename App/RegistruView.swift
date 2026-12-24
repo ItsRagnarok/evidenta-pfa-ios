@@ -26,12 +26,12 @@ struct RegistruView: View {
                 List {
                     Section {
                         HStack {
-                            Button("Luna precedentă", systemImage: "chevron.left") { luna = index - 1 }
+                            ButonSimbol("Luna precedentă", "chevron.left") { luna = index - 1 }
                             Spacer()
                             VStack { Text("\(Zi.luni[l - 1].capitalized) \(String(an))").font(.headline); Text(inchisa ? "lună închisă" : "lună deschisă").font(.footnote).foregroundStyle(.secondary) }
                             Spacer()
-                            Button("Luna următoare", systemImage: "chevron.right") { luna = index + 1 }
-                        }.labelStyle(.iconOnly).buttonStyle(.borderless).frame(minHeight: 44)
+                            ButonSimbol("Luna următoare", "chevron.right") { luna = index + 1 }
+                        }.buttonStyle(.borderless)
                         HStack(spacing: 10) {
                             total("Încasări", t.incasari.suma, .cobalt, .white); total("Plăți", t.plati.suma, .pal, .cerneala)
                         }.listRowSeparator(.hidden)
@@ -102,7 +102,7 @@ struct RegistruView: View {
             }
             Spacer(minLength: 10)
             if o.cereFactura && depozit.pozaBon(o.id) == nil && !e.registru.esteStornata(o.id) { Image(systemName: "doc.badge.ellipsis").foregroundStyle(.orange).accessibilityLabel("Lipsește factura") }
-            if let u = depozit.pozaBon(o.id) { Button("Vezi documentul", systemImage: "paperclip") { document = u }.labelStyle(.iconOnly).buttonStyle(.borderless) }
+            if let u = depozit.pozaBon(o.id) { ButonSimbol("Vezi documentul", "paperclip") { document = u }.buttonStyle(.borderless) }
             let plus = o.fel.esteIncasare == (o.suma > .zero)
             Text((plus ? "+" : "−") + Bani(abs(o.suma.valoare)).text).fontWeight(.semibold).monospacedDigit().foregroundStyle(plus ? Color.accentColor : .primary)
         }

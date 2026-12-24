@@ -83,14 +83,14 @@ struct OfertaView: View {
     /// Cât se încarcă sau când App Store nu răspunde, oferta tot se vede și se poate închide.
     private var faraMagazin: some View {
         VStack(spacing: 18) {
-            HStack { Spacer(); Button("Închide", systemImage: "xmark") { inchide() }.labelStyle(.iconOnly).font(.headline).frame(width: 44, height: 44) }
+            HStack { Spacer(); ButonSimbol("Închide", "xmark") { inchide() } }
             prezentare
             Spacer()
             if produse == nil { ProgressView().tint(.white) } else {
                 Text(mesaj ?? "App Store nu răspunde acum. Verifică internetul și încearcă din nou.").multilineTextAlignment(.center)
                 Button { Task { produse = nil; mesaj = nil; await incarca() } } label: { Text("Încearcă din nou").font(.headline).frame(maxWidth: .infinity, minHeight: 50) }
                     .foregroundStyle(Color.cerneala).background(.white, in: .rect(cornerRadius: 16))
-                Button("Am deja abonament") { Task { do { try await AppStore.sync(); await reverifica(); if !abonament.activ { mesaj = "Nu am găsit un abonament activ pe acest cont Apple." } } catch { mesaj = "Nu am putut verifica abonamentul." } } }.frame(minHeight: 44)
+                Button { Task { do { try await AppStore.sync(); await reverifica(); if !abonament.activ { mesaj = "Nu am găsit un abonament activ pe acest cont Apple." } } catch { mesaj = "Nu am putut verifica abonamentul." } } } label: { Text("Am deja abonament").frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }
             }
         }
         .foregroundStyle(.white).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.cobalt.ignoresSafeArea())

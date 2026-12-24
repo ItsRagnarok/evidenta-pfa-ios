@@ -28,6 +28,15 @@ struct SumaMare: View {
     }
 }
 
+/// Buton doar cu simbol, cu toată zona de 44 de puncte apăsabilă, nu doar desenul.
+struct ButonSimbol: View {
+    let titlu: String, simbol: String, actiune: () -> Void
+    init(_ titlu: String, _ simbol: String, _ actiune: @escaping () -> Void) { self.titlu = titlu; self.simbol = simbol; self.actiune = actiune }
+    var body: some View {
+        Button(action: actiune) { Image(systemName: simbol).font(.headline).frame(width: 44, height: 44).contentShape(.rect) }.accessibilityLabel(titlu)
+    }
+}
+
 struct RandSuma: View {
     let titlu: String, suma: String
     var detaliu: String?
