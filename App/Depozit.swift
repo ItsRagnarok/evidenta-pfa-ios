@@ -1,4 +1,5 @@
 import Foundation
+import UserNotifications
 import Observation
 import EvidentaCore
 
@@ -77,6 +78,21 @@ final class Depozit {
         try d.write(to: dosarBonuri.appending(path: "\(id).\(d.estePDF ? "pdf" : "jpg")"), options: [.atomic, .completeFileProtection])
         try? FileManager.default.removeItem(at: dosarBonuri.appending(path: "\(id).\(d.estePDF ? "jpg" : "pdf")"))
     }
+    /// Golește aplicația: documente, registru, contul Oblio, notificări și fișiere exportate rămase pe telefon.
+    /// Dacă ceva nu se poate șterge, se oprește și registrul rămâne.
+    func stergeTot() throws {
+        let fm = FileManager.default
+        if let fisier {
+            if let d = dosarBonuri, fm.fileExists(atPath: d.path) { try fm.removeItem(at: d) }
+            try SeifOblio.sterge()
+            if fm.fileExists(atPath: fisier.path) { try fm.removeItem(at: fisier) }
+            for u in (try? fm.contentsOfDirectory(at: .temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+            where u.lastPathComponent.hasPrefix("registru-") || u.lastPathComponent.hasPrefix("evidenta-") { try? fm.removeItem(at: u) }
+            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        }
+        primit = nil; an = azi.an; evidenta = nil
+    }
+
     /// Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic.
     func sterge(_ id: Int) throws {
         try modifica { try $0.sterge(id) }

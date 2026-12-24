@@ -130,4 +130,15 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(a.buttons["Șterge definitiv"].waitForExistence(timeout: 5)); a.buttons["Șterge definitiv"].tap()
         XCTAssertTrue(r.waitForNonExistence(timeout: 5)); captura("24-dupa-stergere")
     }
+
+    func testStergeTot() {
+        let a = porneste("-demo")
+        XCTAssertTrue(a.buttons["Setări"].waitForExistence(timeout: 20)); a.buttons["Setări"].tap()
+        let l = a.buttons["Șterge toate datele"]; XCTAssertTrue(a.navigationBars["Setări"].waitForExistence(timeout: 5))
+        for _ in 0..<3 where !(l.exists && l.isHittable) { a.swipeUp() }
+        l.tap(); let b = a.buttons["Șterge tot"]; XCTAssertTrue(b.waitForExistence(timeout: 5)); XCTAssertFalse(b.isEnabled)
+        let t = a.switches["Am înțeles că nu se mai pot recupera"]; t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(b.isEnabled); captura("25-sterge-tot"); b.tap()
+        XCTAssertTrue(a.textFields["nume"].waitForExistence(timeout: 5))
+    }
 }

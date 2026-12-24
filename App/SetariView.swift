@@ -33,6 +33,9 @@ struct SetariView: View {
                         if let u = copie() { ShareLink("Exportă o copie", item: u) }
                         Button("Restaurează dintr-o copie") { alegeFisier = true }
                     } header: { Text("Copie de siguranță") } footer: { Text("Copia conține registrul și setările, fără pozele bonurilor. Păstreaz-o într-un loc sigur, pentru că nu este criptată.") }
+                    Section {
+                        NavigationLink { StergeTotView(copie: copie()) } label: { Text("Șterge toate datele").foregroundStyle(.red) }
+                    }
                 }
             }
             .navigationTitle("Setări").navigationBarTitleDisplayMode(.inline)
@@ -70,6 +73,30 @@ struct SetariView: View {
         guard let e = depozit.evidenta else { return nil }
         let u = URL.temporaryDirectory.appending(path: "evidenta-\(depozit.azi.iso).json")
         do { try JSONEncoder().encode(e).write(to: u, options: [.atomic, .completeFileProtection]); return u } catch { return nil }
+    }
+}
+
+struct StergeTotView: View {
+    let copie: URL?
+    @Environment(Depozit.self) private var depozit
+    @State private var inteles = false
+    @State private var eroare: String?
+    var body: some View {
+        Form {
+            Section("Se șterg de pe telefon") {
+                Label("Registrul, cu \(depozit.evidenta?.registru.operatiuni.count ?? 0) operațiuni", systemImage: "list.bullet")
+                Label("Documentele și pozele atașate", systemImage: "paperclip")
+                Label("Contul Oblio salvat în aplicație", systemImage: "key")
+                Label("Profilul, setările și notificările", systemImage: "gearshape")
+            }
+            Section { if let copie { ShareLink("Exportă întâi o copie", item: copie) } } footer: { Text("Copia are registrul și setările, fără documentele atașate. Actele contabile trebuie păstrate mai mulți ani, chiar dacă nu mai folosești aplicația.") }
+            Section {
+                Toggle("Am înțeles că nu se mai pot recupera", isOn: $inteles)
+                Button("Șterge tot", role: .destructive) { do { try depozit.stergeTot() } catch { eroare = "Ștergerea nu s-a terminat. \(error.localizedDescription)" } }.disabled(!inteles)
+            } footer: { Text("Facturile din contul tău Oblio nu sunt atinse.") }
+        }
+        .navigationTitle("Șterge toate datele").navigationBarTitleDisplayMode(.inline)
+        .alert("Nu s-a șters tot", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
     }
 }
 
