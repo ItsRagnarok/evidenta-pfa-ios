@@ -108,7 +108,7 @@ struct SetariView: View {
             } header: { Text("Salariu") }
         }
         Section {
-            if lista.isEmpty { CampBani(titlu: "Salarii brute în \(String(an)), lei", text: $salarii) }
+            if lista.isEmpty { CampBani(titlu: "Salarii brute, lei", text: $salarii) }
             Button(lista.isEmpty ? "Calculează din salariul pe lună" : "Adaugă alt loc de muncă", systemImage: "plus") {
                 b.wrappedValue.angajari.append(Angajare(id: (lista.map(\.id).max() ?? 0) + 1, lunar: .zero, de: Zi(an, 1, 1), pana: min(depozit.azi, Zi(an, 12, 31))))
             }
