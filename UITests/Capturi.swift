@@ -218,6 +218,8 @@ final class Capturi: XCTestCase {
     func testIntunecat() {
         let a = porneste("-demo", "-oblio-auto", "-intunecat")
         XCTAssertTrue(a.buttons["anunt-oblio"].waitForExistence(timeout: 20)); captura("40-intunecat-acasa")
+        // Nicio fereastră de sistem nu are voie să apară la deschidere.
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.waitForExistence(timeout: 3))
         a.tabBars.buttons["Registru"].tap(); XCTAssertTrue(a.staticTexts["Petrol Vest SRL"].waitForExistence(timeout: 5)); captura("41-intunecat-registru")
         XCTAssertLessThan(luminozitate(a.navigationBars["Registru"]), 60, "nu e pe modul întunecat")
         a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["44.670,00 lei"].waitForExistence(timeout: 5)); captura("42-intunecat-taxe")
@@ -232,7 +234,9 @@ final class Capturi: XCTestCase {
         let a = porneste("-demo", "-abonament")
         XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap()
         a.buttons["Acțiuni"].tap(); XCTAssertTrue(a.buttons["Importă extrasul bancar"].waitForExistence(timeout: 5)); a.buttons["Importă extrasul bancar"].tap()
-        XCTAssertTrue(a.staticTexts["Evidența Pro"].waitForExistence(timeout: 15)); captura("44-oferta")
+        XCTAssertTrue(a.staticTexts["Evidența Pro"].waitForExistence(timeout: 15))
+        XCTAssertTrue(a.buttons["Încearcă din nou"].waitForExistence(timeout: 60)); captura("44-oferta")
         XCTAssertFalse(a.buttons["Alege fișierul"].exists)
+        a.buttons["Închide"].tap(); XCTAssertTrue(a.staticTexts["Evidența Pro"].waitForNonExistence(timeout: 5))
     }
 }
