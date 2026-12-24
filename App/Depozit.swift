@@ -88,6 +88,8 @@ final class Depozit {
     // MARK: Oblio, verificat singur la deschidere
     /// Încasări noi găsite în Oblio, de confirmat. Nimic nu intră în registru de aici.
     private(set) var noiOblio: ImportOblio?
+    /// Facturi emise în Oblio care nu au ajuns în e-Factura.
+    private(set) var netrimise: [FacturaNetrimisa] = []
     private var ultimaVerificare: Date?
 
     func verificaOblio() async {
@@ -106,6 +108,7 @@ final class Depozit {
             let f = try await client.facturi(token: t, cif: c.firma.cif, de: Zi(an - 2, 1, 1), pana: azi)
             guard let e = evidenta else { return }
             let i = ImportOblio(f, registru: e.registru, an: an, azi: azi)
+            netrimise = FacturaNetrimisa.gaseste(f, azi: azi)
             noiOblio = i.propuneri.contains { $0.stare == .noua } ? i : nil
         } catch { ultimaVerificare = nil }
     }
@@ -123,7 +126,7 @@ final class Depozit {
             where ["registru-", "evidenta-", "inventar-"].contains(where: { u.lastPathComponent.hasPrefix($0) }) { try? fm.removeItem(at: u) }
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         }
-        primit = nil; noiOblio = nil; ultimaVerificare = nil; an = azi.an; evidenta = nil
+        primit = nil; noiOblio = nil; netrimise = []; ultimaVerificare = nil; an = azi.an; evidenta = nil
     }
 
     /// Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic.

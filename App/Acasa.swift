@@ -15,6 +15,7 @@ struct Acasa: View {
                     VStack(alignment: .leading, spacing: 20) {
                         if e.profil.regim == .real { real(s, t?.total ?? .zero) } else { norma(e, s.venitBrut, t) }
                         if let i = depozit.noiOblio { anuntOblio(i) }
+                        DeFacut(evidenta: e)
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Urmează").font(.title3.bold())
                             ForEach(Array(urmatoarele(e).prefix(2)), id: \.cheie) { x in NavigationLink { GhidTermen(termen: x) } label: { RandTermen(termen: x, azi: depozit.azi) }.buttonStyle(.plain) }

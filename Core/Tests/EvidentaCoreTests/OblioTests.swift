@@ -70,4 +70,13 @@ final class OblioTests: XCTestCase {
         XCTAssertEqual(FormularOblio.codifica([("client_id", "a+b@x.ro"), ("client_secret", "1&2=ț")]), "client_id=a%2Bb%40x.ro&client_secret=1%262%3D%C8%9B")
         XCTAssertNil(Zi(iso: "2026-02-30")); XCTAssertNil(Zi(iso: "")); XCTAssertEqual(Zi(iso: "2026-02-28T00:00"), Zi(2026, 2, 28))
     }
+
+    func testEFacturaNetrimisa() throws {
+        func s(_ d: String, _ sent: String, _ cod: String) -> String { ",\"issueDate\":\"\(d)\",\"einvoiceStatus\":{\"sent\":\(sent),\"code\":\(cod)}" }
+        let x = try citeste(f(1, "1", collects: "[]", extra: s("2026-12-18", "false", "0")), f(2, "2", collects: "[]", extra: s("2026-12-18", "true", "1")),
+                            f(3, "3", collects: "[]", extra: s("2026-12-18", "false", "-1")), f(4, "4", collects: "[]"), f(5, "5", collects: "[]", extra: s("2026-09-01", "false", "0")))
+        let n = FacturaNetrimisa.gaseste(x, azi: Zi(2026, 12, 23))
+        // Emisă vineri 18 decembrie; 25 și 26 sunt sărbători legale: termenul e luni, 28 decembrie.
+        XCTAssertEqual(n.map(\.document), ["FCT 1"]); XCTAssertEqual(n.first?.termen, Zi(2026, 12, 28))
+    }
 }

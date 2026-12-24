@@ -21,12 +21,7 @@ struct GhidTermen: View {
                 }
                 sume(e)
                 Section("Ce faci, pas cu pas") {
-                    ForEach(Array(pasi(e).enumerated()), id: \.offset) { i, p in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text("\(i + 1)").font(.headline).foregroundStyle(Color.accentColor).frame(minWidth: 18)
-                            Text(p)
-                        }.accessibilityElement(children: .combine)
-                    }
+                    PasiView(pasi: pasi(e))
                 }
                 if !linkuri.isEmpty { Section("Unde") { ForEach(linkuri, id: \.0) { l in Link(l.0, destination: URL(string: l.1)!) } } }
                 if let nota { Section { Avertisment(nota) } }
@@ -79,7 +74,11 @@ struct GhidTermen: View {
                 ForEach(Array(e.randuriEvidentaFiscala(an: anVenit).enumerated()), id: \.offset) { _, r in RandSuma(titlu: r.text, suma: r.valoare.text, tare: r.total) }
                 LinkExport("Fă PDF-ul", e, .evidentaFiscala(an: anVenit, azi: depozit.azi))
             } header: { Text("Registrul pe \(String(anVenit))") }
-        case .d204: EmptyView()
+        case .d204:
+            Section("Sumele tale") {
+                RandSuma(titlu: "Venitul net al întreprinderii", suma: e.situatie(an: anVenit).venitNet.text)
+                RandSuma(titlu: "Partea ta, \(e.cota)%", suma: e.venitNetPropriu(an: anVenit).text, tare: true)
+            }
         }
     }
 
@@ -126,7 +125,7 @@ struct GhidTermen: View {
             "O depune membrul desemnat, în numele întreprinderii familiale.",
             "Trece venitul net pe an și partea fiecărui membru, după acordul de constituire.",
             "Fiecare membru își declară apoi partea în Declarația unică.",
-            "Aplicația nu împarte încă venitul între membri. Înmulțește venitul net cu procentul fiecăruia din acord."]
+            "Pune procentul tău în Setări. Aplicația calculează apoi taxele doar pentru partea ta."]
         }
     }
 

@@ -84,7 +84,7 @@ struct ClientOblio: Sendable {
         var toate: [FacturaOblio] = []
         while true {
             let r: RaspunsOblio<[FacturaOblio]> = try await cere(get("docs/invoice/list", [
-                ("cif", cif), ("issuedAfter", de.iso), ("issuedBefore", pana.iso), ("draft", "0"), ("canceled", "0"), ("withCollects", "1"),
+                ("cif", cif), ("issuedAfter", de.iso), ("issuedBefore", pana.iso), ("draft", "0"), ("canceled", "0"), ("withCollects", "1"), ("withEinvoiceStatus", "1"),
                 ("orderBy", "id"), ("orderDir", "ASC"), ("limitPerPage", "100"), ("offset", String(toate.count)),
             ], token))
             toate += r.data
@@ -123,7 +123,7 @@ extension ClientOblio {
     static let demo = ClientOblio { r in
         let u = r.url!.absoluteString
         func f(_ id: Int, _ client: String, _ c: String) -> String {
-            #"{"id":"\#(id)","draft":"0","canceled":"0","seriesName":"MD","number":"00\#(id)","currency":"RON","client":{"name":"\#(client)"},"collects":[\#(c)]}"#
+            #"{"id":"\#(id)","draft":"0","canceled":"0","seriesName":"MD","number":"00\#(id)","currency":"RON","issueDate":"2026-12-\(id == 53 ? "18" : "10")","einvoiceStatus":{"text":"","sent":\(id == 53 ? "false" : "true"),"code":0},"client":{"name":"\#(client)"},"collects":[\#(c)]}"#
         }
         func c(_ d: String, _ v: String, _ t: String) -> String { #"{"issueDate":"\#(d)","type":"\#(t)","number":"1","value":\#(v)}"# }
         let j: String

@@ -263,4 +263,16 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(a.staticTexts["Pierdere din 2025"].waitForExistence(timeout: 5)); captura("45-pierdere"); a.buttons["Salvează"].tap()
         a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["44.170,00 lei"].waitForExistence(timeout: 5))
     }
+
+    func testDeFacutSiCumFac() {
+        let a = porneste("-demo", "-oblio-auto")
+        // Factura 53 din datele fictive e emisă vineri 18 decembrie și netrimisă: termenul e luni 28.
+        let f = a.buttons["defacut-efactura"]; XCTAssertTrue(f.waitForExistence(timeout: 20)); XCTAssertTrue(f.label.contains("28 decembrie"), f.label)
+        XCTAssertTrue(a.buttons["defacut-lunar"].exists); a.swipeUp(); captura("46-de-facut"); if !f.isHittable { a.swipeDown() }; f.tap()
+        XCTAssertTrue(a.navigationBars["Trimit în e-Factura"].waitForExistence(timeout: 5)); captura("47-subiect")
+        a.tabBars.buttons["Termene"].tap(); let c = a.buttons["Cum fac?"]; XCTAssertTrue(c.waitForExistence(timeout: 5)); for _ in 0..<3 where !c.isHittable { a.swipeUp() }; c.tap()
+        XCTAssertTrue(a.staticTexts["Abia am început"].waitForExistence(timeout: 5)); captura("48-cum-fac")
+        let s = a.searchFields.firstMatch; s.tap(); s.typeText("casă de marcat")
+        XCTAssertTrue(a.staticTexts["Abia am început"].waitForExistence(timeout: 5)); XCTAssertFalse(a.staticTexts["Emit o factură"].exists)
+    }
 }

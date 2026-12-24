@@ -15,6 +15,14 @@ public struct Evidenta: Codable, Sendable {
     private var salariiPeAn: [Int: Bani]?
     private var inventare: [Int: Inventar]?
     private var termeneBifate: Set<String>?
+    private var cotaIF: Int?
+
+    /// Partea ta din venitul întreprinderii familiale, în procente. La PFA și II e mereu 100.
+    public var cota: Int {
+        get { profil.forma == .if ? cotaIF ?? 100 : 100 }
+        set { cotaIF = min(100, max(1, newValue)) }
+    }
+    public func venitNetPropriu(an: Int) -> Bani { situatie(an: an).venitNet.procent(Int64(cota)) }
 
     public func inventar(an: Int) -> Inventar { inventare?[an] ?? Inventar() }
     public mutating func puneInventar(_ i: Inventar, an: Int) { inventare = inventare ?? [:]; inventare?[an] = i }
@@ -103,7 +111,7 @@ public struct Evidenta: Codable, Sendable {
         var persoana = persoana
         persoana.salarii = salarii(an: an)
         switch profil.regim {
-        case .real: return CalculTaxe.sistemReal(net: situatie(an: an).venitNet, pierderi: pierderi, persoana: persoana, reguli: reguli)
+        case .real: return CalculTaxe.sistemReal(net: venitNetPropriu(an: an), pierderi: pierderi, persoana: persoana, reguli: reguli)
         case .norma: return norme[an].map { CalculTaxe.norma(ajustata: $0, persoana: persoana, reguli: reguli) }
         }
     }

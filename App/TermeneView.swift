@@ -53,8 +53,9 @@ struct TermeneView: View {
                     Section {
                         ForEach(t, id: \.cheie) { x in NavigationLink { GhidTermen(termen: x) } label: { RandTermen(termen: x, azi: depozit.azi, gata: e.esteGata(x)) } }
                     } footer: { Text("Apasă pe un termen ca să vezi ce ai de făcut, pas cu pas.") }
+                    Section { NavigationLink { CumFacView() } label: { Label("Cum fac?", systemImage: "questionmark.circle").font(.headline) } } footer: { Text("Facturi, numerar, cheltuieli, plafon TVA, închiderea activității: când, ce și unde.") }
                     Section { Button("Amintește-mi", systemImage: "bell") { Task { stare = await Amintiri.programeaza(t.filter { !e.esteGata($0) }) } } } footer: { Text(stare ?? "Primești câte o notificare cu 7 zile și cu o zi înainte.") }
-                    Section("Nu este inclus") { Text("Lista e pentru neplătitori de TVA fără angajați. Termenul de 5 zile lucrătoare pentru e-Factura nu e urmărit încă.").font(.subheadline) }
+                    Section { } footer: { Text("Lista e pentru neplătitori de TVA, fără angajați. Termenul pentru e-Factura apare pe Acasă, dacă ești conectat la Oblio legat la SPV.") }
                 }.navigationTitle("Termene")
             }
         }

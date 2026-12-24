@@ -17,17 +17,23 @@ public struct FacturaOblio: Decodable, Sendable {
     }
     let id: String, serie: String, numar: String, client: String, moneda: String
     let activa: Bool
+    let emisa: Zi?
+    /// Trimisă în SPV din Oblio; `nil` dacă Oblio nu e legat la SPV, deci nu știm.
+    let inSPV: Bool?
     /// `nil` când Oblio nu a trimis deloc lista de încasări.
     let incasari: [Incasare]?
 
-    enum CodingKeys: String, CodingKey { case id, seriesName, number, currency, canceled, draft, client, collects }
+    enum CodingKeys: String, CodingKey { case id, seriesName, number, currency, canceled, draft, client, collects, issueDate, type, einvoiceStatus }
     enum ClientKeys: String, CodingKey { case name }
+    enum StareKeys: String, CodingKey { case sent, code }
     public init(from d: any Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.text(.id); serie = c.text(.seriesName); numar = c.text(.number)
         guard !id.isEmpty else { throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "factură fără id") }
         moneda = c.text(.currency).uppercased()
         activa = !["1", "true"].contains(c.text(.canceled)) && !["1", "true"].contains(c.text(.draft))
+        emisa = Zi(iso: c.text(.issueDate))
+        if let s = try? c.nestedContainer(keyedBy: StareKeys.self, forKey: .einvoiceStatus), !s.text(.code).isEmpty, s.text(.code) != "-1" { inSPV = ["1", "true"].contains(s.text(.sent)) } else { inSPV = nil }
         client = (try? c.nestedContainer(keyedBy: ClientKeys.self, forKey: .client).text(.name)) ?? ""
         // PHP trimite o listă cu goluri ca obiect cu chei numerice.
         if let l = try? c.decode([Incasare].self, forKey: .collects) { incasari = l }
@@ -48,6 +54,18 @@ private extension KeyedDecodingContainer {
     func bani(_ k: Key) -> Bani? {
         guard let v = (try? decode(Double.self, forKey: k)) ?? Double(text(k)), v.isFinite, abs(v) < 1e12 else { return nil }
         return Bani(Int64((v * 100).rounded()))
+    }
+}
+
+/// O factură emisă care nu a ajuns încă în RO e-Factura.
+public struct FacturaNetrimisa: Identifiable, Equatable, Sendable {
+    public let id: String, document: String, client: String, emisa: Zi, termen: Zi
+    /// Facturile din ultimele 60 de zile; cele mai vechi au altă problemă decât termenul.
+    public static func gaseste(_ facturi: [FacturaOblio], azi: Zi) -> [FacturaNetrimisa] {
+        facturi.compactMap { f in
+            guard f.activa, f.inSPV == false, let z = f.emisa, z <= azi, azi.numar - z.numar <= 60 else { return nil }
+            return FacturaNetrimisa(id: f.id, document: [f.serie, f.numar].filter { !$0.isEmpty }.joined(separator: " "), client: f.client, emisa: z, termen: Termene.eFactura(emisa: z))
+        }.sorted { ($0.termen, $0.id) < ($1.termen, $1.id) }
     }
 }
 

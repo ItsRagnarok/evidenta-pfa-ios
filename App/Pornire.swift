@@ -28,7 +28,7 @@ struct Pornire: View {
                             .background(.white, in: .rect(cornerRadius: 16)).accessibilityIdentifier("nume")
                         optiune("PFA", "Persoană fizică autorizată", forma == .pfa) { forma = .pfa }
                         optiune("II", "Întreprindere individuală", forma == .ii) { forma = .ii }
-                        optiune("IF", "Întreprindere familială. Aplicația nu împarte încă venitul între membri.", forma == .if) { forma = .if }
+                        optiune("IF", "Întreprindere familială. Partea ta din venit o pui apoi în Setări.", forma == .if) { forma = .if }
                     case 1:
                         titlu("Cum ești impozitat?", "Scrie în Declarația unică depusă anul acesta.")
                         optiune("Sistem real", "Plătești în funcție de ce încasezi și ce cheltuiești. Ții registrele complete.", regim == .real) { regim = .real }

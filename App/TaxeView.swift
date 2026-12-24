@@ -23,6 +23,7 @@ struct TaxeView: View {
                                 RandSuma(titlu: "Venit încasat", suma: s.venitBrut.text)
                                 RandSuma(titlu: "Cheltuieli scăzute", suma: s.cheltuieliDeductibile.text)
                                 RandSuma(titlu: "Venit net", suma: s.venitNet.text, tare: true)
+                                if e.cota < 100 { RandSuma(titlu: "Partea ta, \(e.cota)%", suma: e.venitNetPropriu(an: d.an).text, tare: true) }
                                 if s.platiNescazute > .zero { RandSuma(titlu: "Plăți care nu se scad", suma: s.platiNescazute.text, detaliu: "Vezi motivul la fiecare plată, în Registru") }
                             }
                         }

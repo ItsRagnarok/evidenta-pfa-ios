@@ -23,6 +23,7 @@ struct SetariView: View {
                     Section("Activitate") {
                         TextField("Nume", text: b.nume)
                         Picker("Formă", selection: b.profil.forma) { Text("PFA").tag(Forma.pfa); Text("II").tag(Forma.ii); Text("IF").tag(Forma.if) }
+                        if b.wrappedValue.profil.forma == .if { Stepper("Partea ta din venit: \(b.wrappedValue.cota)%", value: b.cota, in: 1...100) }
                         Picker("Impozitare", selection: b.profil.regim) { Text("Sistem real").tag(Regim.real); Text("Normă de venit").tag(Regim.norma) }
                         if b.wrappedValue.profil.regim == .norma {
                             CampBani(titlu: "Norma pe \(String(depozit.an)), lei", text: $norma)

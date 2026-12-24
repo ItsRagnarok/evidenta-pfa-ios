@@ -69,4 +69,10 @@ extension Evidenta {
         for o in registru.operatiuni where o.data <= zi { t.adauga(o.fel.esteIncasare ? o.suma : -o.suma, o.mod) }
         return t
     }
+
+    /// Prima lună cu operațiuni, încheiată și neînchisă încă.
+    public func lunaDeInchis(azi: Zi) -> (an: Int, luna: Int)? {
+        registru.operatiuni.filter { ($0.data.an, $0.data.luna) < (azi.an, azi.luna) && !registru.esteInchisa(an: $0.data.an, luna: $0.data.luna) }
+            .map { ($0.data.an, $0.data.luna) }.min { $0 < $1 }
+    }
 }

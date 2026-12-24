@@ -157,4 +157,22 @@ final class EvidentaTests: XCTestCase {
         e.bifeaza(t, gata: true); let d = try JSONDecoder().decode(Evidenta.self, from: JSONEncoder().encode(e))
         XCTAssertTrue(d.esteGata(t)); XCTAssertEqual(d.inventar(an: 2026), i); e.bifeaza(t, gata: false); XCTAssertFalse(e.esteGata(t))
     }
+
+    func testIntreprindereFamiliala() throws {
+        var e = Evidenta(nume: "Test IF", profil: .init(forma: .if, regim: .real))
+        try e.incasare(data: Zi(2026, 3, 1), document: "F", explicatie: "", suma: .lei(100_000), mod: .banca)
+        XCTAssertEqual(e.taxe(an: 2026)?.cas, .lei(24_300))
+        e.cota = 40
+        // 40.000 lei: sub 12 salarii, deci fără CAS; CASS 4.000; impozit 3.600.
+        XCTAssertEqual(e.venitNetPropriu(an: 2026), .lei(40_000)); XCTAssertEqual(e.taxe(an: 2026)?.total, .lei(7_600))
+        XCTAssertEqual(try JSONDecoder().decode(Evidenta.self, from: JSONEncoder().encode(e)).cota, 40)
+        e.profil.forma = .pfa; XCTAssertEqual(e.cota, 100)
+    }
+    func testLunaDeInchis() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real)); XCTAssertNil(e.lunaDeInchis(azi: Zi(2027, 1, 2)))
+        try e.incasare(data: Zi(2026, 12, 1), document: "F", explicatie: "", suma: .lei(1), mod: .banca)
+        try e.incasare(data: Zi(2026, 10, 1), document: "F", explicatie: "", suma: .lei(1), mod: .banca)
+        XCTAssertTrue(try XCTUnwrap(e.lunaDeInchis(azi: Zi(2026, 12, 9))) == (2026, 10)); e.inchideLuna(an: 2026, luna: 10)
+        XCTAssertNil(e.lunaDeInchis(azi: Zi(2026, 12, 9))); XCTAssertTrue(try XCTUnwrap(e.lunaDeInchis(azi: Zi(2027, 1, 1))) == (2026, 12))
+    }
 }
