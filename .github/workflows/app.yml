@@ -7,9 +7,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: app-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   build:
     # Două imagini, fiindcă uneori GitHub nu are Mac-uri libere de un anumit tip.
