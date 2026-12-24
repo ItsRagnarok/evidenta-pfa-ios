@@ -205,4 +205,18 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(a.buttons["importa"].waitForExistence(timeout: 5)); XCTAssertEqual(a.buttons["importa"].label, "Importă 2"); a.buttons["importa"].tap()
         XCTAssertTrue(b.waitForNonExistence(timeout: 5))
     }
+
+    /// Aceleași ecrane pe modul întunecat, cum le vede cine îl folosește pe telefon.
+    func testIntunecat() {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        let a = porneste("-demo", "-oblio-auto")
+        XCTAssertTrue(a.buttons["anunt-oblio"].waitForExistence(timeout: 20)); captura("40-intunecat-acasa")
+        a.tabBars.buttons["Registru"].tap(); XCTAssertTrue(a.staticTexts["Petrol Vest SRL"].waitForExistence(timeout: 5)); captura("41-intunecat-registru")
+        a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["44.670,00 lei"].waitForExistence(timeout: 5)); captura("42-intunecat-taxe")
+        a.tabBars.buttons["Termene"].tap(); XCTAssertTrue(a.navigationBars["Termene"].waitForExistence(timeout: 5)); captura("43-intunecat-termene")
+        a.tabBars.buttons["Acasă"].tap(); a.buttons["Setări"].tap(); XCTAssertTrue(a.navigationBars["Setări"].waitForExistence(timeout: 5))
+        let v = a.staticTexts["versiune"]; for _ in 0..<4 where !v.exists { a.swipeUp() }
+        XCTAssertTrue(v.label.contains("build"))
+    }
 }

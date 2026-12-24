@@ -34,7 +34,7 @@ struct SetariView: View {
                     } header: { Text("Copie de siguranță") } footer: { Text("Copia conține registrul și setările, fără pozele bonurilor. Păstreaz-o într-un loc sigur, pentru că nu este criptată.") }
                     Section {
                         NavigationLink { StergeTotView(copie: copie()) } label: { Text("Șterge toate datele").foregroundStyle(.red) }
-                    }
+                    } footer: { Text("Evidența PFA, versiunea \(Self.versiune)").accessibilityIdentifier("versiune") }
                 }
             }
             .navigationTitle("Setări").navigationBarTitleDisplayMode(.inline)
@@ -58,6 +58,11 @@ struct SetariView: View {
             ciorna = e; norma = e.norme[depozit.an]?.text ?? ""; let t = e.salarii(an: depozit.an); salarii = t > .zero ? t.text : ""
         }
     }
+    private static var versiune: String {
+        let i = Bundle.main.infoDictionary
+        return "\(i?["CFBundleShortVersionString"] as? String ?? "?"), build \(i?["CFBundleVersion"] as? String ?? "?")"
+    }
+
     @ViewBuilder private func salariu(_ b: Binding<Evidenta>) -> some View {
         let an = depozit.an, lista = b.wrappedValue.angajari
         ForEach(lista) { a in
