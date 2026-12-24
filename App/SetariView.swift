@@ -155,7 +155,10 @@ struct Blocat: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("Evidența este blocată", systemImage: "lock")
+            VStack(spacing: 16) {
+                Image("Logo").resizable().frame(width: 88, height: 88).clipShape(.rect(cornerRadius: 20)).accessibilityHidden(true)
+                Text("Evidența este blocată")
+            }
         } description: { if let mesaj { Text(mesaj) } } actions: {
             Button("Deblochează") { Task { await cere() } }.buttonStyle(.borderedProminent).disabled(lucreaza)
         }
