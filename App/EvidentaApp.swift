@@ -4,13 +4,26 @@ import EvidentaCore
 @main
 struct EvidentaApp: App {
     @State private var depozit = Depozit.laPornire()
+    @State private var abonament = Abonament()
     var body: some Scene {
-        WindowGroup { Radacina().environment(depozit) }
+        WindowGroup { Radacina().environment(depozit).environment(abonament).task { await abonament.porneste() }.preferredColorScheme(Self.aspectTest) }
+    }
+}
+
+extension EvidentaApp {
+    /// Doar pentru capturi; altfel aplicația urmează setarea telefonului.
+    static var aspectTest: ColorScheme? {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-intunecat") ? .dark : nil
+        #else
+        nil
+        #endif
     }
 }
 
 struct Radacina: View {
     @Environment(Depozit.self) private var depozit
+    @Environment(Abonament.self) private var abonament
     @Environment(\.scenePhase) private var faza
     @State private var paznic: Paznic?
     @State private var eroareDocument: String?
@@ -38,9 +51,9 @@ struct Radacina: View {
             let activat = depozit.evidenta?.blocare == true
             if paznic == nil { paznic = Self.paznicNou(activat) }
             paznic?.faza(f, activat: activat)
-            if f == .active, paznic?.blocat == false { Task { await depozit.verificaOblio() } }
+            if f == .active, paznic?.blocat == false, abonament.acces { Task { await depozit.verificaOblio() } }
         }
-        .onChange(of: paznic?.blocat) { _, b in if b == false { Task { await depozit.verificaOblio() } } }
+        .onChange(of: paznic?.blocat) { _, b in if b == false, abonament.acces { Task { await depozit.verificaOblio() } } }
     }
 
     #if DEBUG
@@ -60,6 +73,7 @@ struct Radacina: View {
 struct Principal: View {
     @Environment(Depozit.self) private var depozit
     @State private var cerere: Cerere?
+    @Environment(Abonament.self) private var abonament
     private struct Cerere: Identifiable { let id = UUID(); var document: Data? }
     var body: some View {
         TabView {
@@ -76,6 +90,7 @@ struct Principal: View {
             .accessibilityIdentifier("adauga")
         }
         .sheet(item: $cerere, onDismiss: preia) { AdaugaView(primit: $0.document) }
+        .sheet(isPresented: Bindable(abonament).arataOferta) { OfertaView() }
         .onAppear(perform: preia)
         .onChange(of: depozit.primit) { preia() }
     }

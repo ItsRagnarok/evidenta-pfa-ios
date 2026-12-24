@@ -24,6 +24,14 @@ final class Capturi: XCTestCase {
         return stride(from: 0, to: p.count, by: 4).filter { Int(p[$0 + 2]) - Int(p[$0]) > 120 }.count > 20
     }
 
+    private func luminozitate(_ e: XCUIElement) -> Int {
+        guard let i = e.screenshot().image.cgImage else { return 255 }
+        var p = [UInt8](repeating: 0, count: 4)
+        guard let c = CGContext(data: &p, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 255 }
+        c.interpolationQuality = .medium; c.draw(i, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (Int(p[0]) + Int(p[1]) + Int(p[2])) / 3
+    }
+
     func testEcrane() {
         let a = porneste("-demo")
         XCTAssertTrue(a.staticTexts["Urmează"].waitForExistence(timeout: 20)); captura("1-acasa")
@@ -208,15 +216,23 @@ final class Capturi: XCTestCase {
 
     /// Aceleași ecrane pe modul întunecat, cum le vede cine îl folosește pe telefon.
     func testIntunecat() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        let a = porneste("-demo", "-oblio-auto")
+        let a = porneste("-demo", "-oblio-auto", "-intunecat")
         XCTAssertTrue(a.buttons["anunt-oblio"].waitForExistence(timeout: 20)); captura("40-intunecat-acasa")
         a.tabBars.buttons["Registru"].tap(); XCTAssertTrue(a.staticTexts["Petrol Vest SRL"].waitForExistence(timeout: 5)); captura("41-intunecat-registru")
+        XCTAssertLessThan(luminozitate(a.navigationBars["Registru"]), 60, "nu e pe modul întunecat")
         a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["44.670,00 lei"].waitForExistence(timeout: 5)); captura("42-intunecat-taxe")
         a.tabBars.buttons["Termene"].tap(); XCTAssertTrue(a.navigationBars["Termene"].waitForExistence(timeout: 5)); captura("43-intunecat-termene")
         a.tabBars.buttons["Acasă"].tap(); a.buttons["Setări"].tap(); XCTAssertTrue(a.navigationBars["Setări"].waitForExistence(timeout: 5))
         let v = a.staticTexts["versiune"]; for _ in 0..<4 where !v.exists { a.swipeUp() }
         XCTAssertTrue(v.label.contains("build"))
+    }
+
+    /// Fără abonament: registrul merge, iar funcțiile Pro arată oferta.
+    func testFaraAbonament() {
+        let a = porneste("-demo", "-abonament")
+        XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap()
+        a.buttons["Acțiuni"].tap(); XCTAssertTrue(a.buttons["Importă extrasul bancar"].waitForExistence(timeout: 5)); a.buttons["Importă extrasul bancar"].tap()
+        XCTAssertTrue(a.staticTexts["Evidența Pro"].waitForExistence(timeout: 15)); captura("44-oferta")
+        XCTAssertFalse(a.buttons["Alege fișierul"].exists)
     }
 }

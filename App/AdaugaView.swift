@@ -8,6 +8,8 @@ private struct ValutaCitita: Equatable { let suma: Bani, moneda: String }
 struct AdaugaView: View {
     @Environment(Depozit.self) private var depozit
     @Environment(\.dismiss) private var inchide
+    @Environment(Abonament.self) private var abonament
+    @State private var oferta = false
     @State private var plata = false
     @State private var suma = ""
     @State private var document = ""
@@ -53,7 +55,8 @@ struct AdaugaView: View {
                         Button("Alege un document (PDF)", systemImage: "doc") { alegeFisier = true }
                         PhotosPicker(selection: $aleasa, matching: .images) { Label("Alege o poză", systemImage: "photo") }
                         if citeste { HStack { ProgressView(); Text("Citesc documentul…") } }
-                        else if poza != nil { Label(citit ? "Document atașat. Verifică datele de mai jos." : "Document atașat. Nu am putut citi suma, scrie-o tu.", systemImage: "paperclip") }
+                        else if poza != nil { Label(citit ? "Document atașat. Verifică datele de mai jos." : abonament.acces ? "Document atașat. Nu am putut citi suma, scrie-o tu." : "Document atașat. Scrie datele de mai jos.", systemImage: "paperclip") }
+                        if poza != nil && !abonament.acces { Button("Citește-l automat, cu Evidența Pro", systemImage: "wand.and.stars") { oferta = true } }
                         else if let veche, depozit.pozaBon(veche.id) != nil { Label("Are document atașat. Dacă alegi altul, îl înlocuiește.", systemImage: "paperclip") }
                     }
                 }
@@ -92,6 +95,8 @@ struct AdaugaView: View {
             .fileImporter(isPresented: $alegeFisier, allowedContentTypes: [.pdf, .image]) { r in
                 do { proceseaza(try Atasament.dinFisier(r.get())) } catch { eroare = error.localizedDescription }
             }
+            .sheet(isPresented: $oferta) { OfertaView() }
+            .onChange(of: abonament.acces) { _, a in if a, let poza { proceseaza(poza) } }
             .onChange(of: data) { if valuta != nil { Task { await converteste() } } }
             .confirmationDialog("Ștergi operațiunea?", isPresented: $confirmaStergere, titleVisibility: .visible) {
                 Button("Șterge", role: .destructive) { sterge() }
@@ -136,7 +141,10 @@ struct AdaugaView: View {
     }
 
     private func proceseaza(_ d: Data) {
-        poza = d; citeste = true
+        poza = d
+        // Fără abonament documentul se atașează, dar datele le scrie utilizatorul.
+        guard abonament.acces else { return }
+        citeste = true
         Task {
             let b = await CititorBon.citeste(d)
             citeste = false; citit = b.total != nil

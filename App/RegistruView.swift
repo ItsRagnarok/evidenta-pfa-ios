@@ -7,6 +7,7 @@ struct RegistruView: View {
     @State private var luna = 0          // an * 12 + luna - 1; 0 = luna curentă
     @State private var deStornat: Operatiune?
     @State private var confirmaInchidere = false
+    @Environment(Abonament.self) private var abonament
     @State private var oblio = false
     @State private var extras = false
     @State private var document: URL?
@@ -45,8 +46,8 @@ struct RegistruView: View {
                 .navigationTitle("Registru")
                 .toolbar {
                     Menu("Acțiuni", systemImage: "ellipsis") {
-                        Button("Importă extrasul bancar", systemImage: "building.columns") { extras = true }
-                        Button("Importă din Oblio", systemImage: "square.and.arrow.down") { oblio = true }
+                        Button("Importă extrasul bancar", systemImage: "building.columns") { abonament.cuAcces { extras = true } }
+                        Button("Importă din Oblio", systemImage: "square.and.arrow.down") { abonament.cuAcces { oblio = true } }
                         if let u = DocumentPDF.registru(e, an: an, luna: l) { ShareLink("Registrul lunii (PDF)", item: u) }
                         if let u = fisierCSV(e) { ShareLink("Exportă luna (CSV)", item: u) }
                         if !inchisa { Button("Închide luna", systemImage: "lock") { confirmaInchidere = true } }

@@ -9,6 +9,8 @@ struct SetariView: View {
     @State private var norma = ""
     @State private var salarii = ""
     @State private var alegeFisier = false
+    @State private var oferta = false
+    @Environment(Abonament.self) private var abonament
     @State private var deRestaurat: Evidenta?
     @State private var eroare: String?
 
@@ -27,6 +29,12 @@ struct SetariView: View {
                         Toggle("Sistem propriu de pensii", isOn: b.persoana.sistemPropriuDePensii)
                     }
                     salariu(b)
+                    if abonament.seVinde {
+                        Section("Abonament") {
+                            if abonament.activ { LabeledContent("Evidența Pro", value: "Activ"); Link("Gestionează abonamentul", destination: URL(string: "https://apps.apple.com/account/subscriptions")!) }
+                            else { Button("Vezi Evidența Pro") { oferta = true } }
+                        }
+                    }
                     Section("Siguranță") { Toggle("Blochează cu Face ID", isOn: b.blocare) }
                     Section {
                         if let u = copie() { ShareLink("Exportă o copie", item: u) }
@@ -52,6 +60,7 @@ struct SetariView: View {
                 Button("Înlocuiește", role: .destructive) { do { try depozit.inlocuieste(e); inchide() } catch { eroare = error.localizedDescription } }
             } message: { e in Text("Copia are \(e.registru.operatiuni.count) operațiuni. Evidența actuală are \(depozit.evidenta?.registru.operatiuni.count ?? 0) și se pierde dacă nu ai exportat-o.") }
             .alertaEroare($eroare)
+            .sheet(isPresented: $oferta) { OfertaView() }
         }
         .onAppear {
             guard ciorna == nil, let e = depozit.evidenta else { return }

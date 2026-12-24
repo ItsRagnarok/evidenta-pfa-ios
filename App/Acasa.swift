@@ -5,6 +5,7 @@ struct Acasa: View {
     @Environment(Depozit.self) private var depozit
     @State private var setari = false
     @State private var oblio = false
+    @Environment(Abonament.self) private var abonament
 
     var body: some View {
         if let e = depozit.evidenta {
@@ -32,7 +33,7 @@ struct Acasa: View {
 
     private func anuntOblio(_ i: ImportOblio) -> some View {
         let noi = i.propuneri.filter { $0.stare == .noua }
-        return Button { oblio = true } label: {
+        return Button { abonament.cuAcces { oblio = true } } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(noi.count == 1 ? "O încasare nouă în Oblio" : "Încasări noi în Oblio: \(noi.count)").font(.headline)
