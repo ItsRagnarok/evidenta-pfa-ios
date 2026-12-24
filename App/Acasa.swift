@@ -63,7 +63,7 @@ struct Acasa: View {
 
     private func banda(_ b: Bani, _ l: String, _ marime: CGFloat, _ fond: Color, _ text: Color, _ h: CGFloat, sus: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if sus { Text("\(depozit.evidenta?.nume ?? ""), \(String(depozit.an))").font(.headline).padding(.top, 64); Spacer(minLength: 20) }
+            if sus { Text("\(depozit.evidenta?.nume ?? ""), \(String(depozit.an))").font(.title3.bold()).padding(.top, 116); Spacer(minLength: 12) }
             SumaMare(suma: b, marime: marime)
             Text(l).fontWeight(.medium)
         }

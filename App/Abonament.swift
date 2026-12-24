@@ -74,7 +74,7 @@ struct OfertaView: View {
             rand("Încasările vin singure din Oblio", "arrow.down.circle")
             rand("Extrasul bancar, pus pe categorii", "building.columns")
             rand("Bonuri și facturi PDF citite automat", "doc.text.viewfinder")
-            Text("Registrul scris de mână, taxele, termenele și exportul rămân gratuite.").font(.subheadline)
+            Text("Registrul scris de mână, taxele, termenele și exportul rămân gratuite.").font(.subheadline).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(.white).padding(24).frame(maxWidth: .infinity, alignment: .leading)
     }
