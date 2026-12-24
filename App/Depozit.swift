@@ -75,6 +75,12 @@ final class Depozit {
         guard let dosarBonuri else { return }
         try FileManager.default.createDirectory(at: dosarBonuri, withIntermediateDirectories: true)
         try d.write(to: dosarBonuri.appending(path: "\(id).\(d.estePDF ? "pdf" : "jpg")"), options: [.atomic, .completeFileProtection])
+        try? FileManager.default.removeItem(at: dosarBonuri.appending(path: "\(id).\(d.estePDF ? "jpg" : "pdf")"))
+    }
+    /// Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic.
+    func sterge(_ id: Int) throws {
+        try modifica { try $0.sterge(id) }
+        while let u = pozaBon(id) { do { try FileManager.default.removeItem(at: u) } catch { return } }
     }
 }
 
@@ -85,8 +91,9 @@ extension EroareRegistru: @retroactive LocalizedError {
         case .documentLipsa: "Scrie numărul facturii sau al bonului."
         case .procentInvalid: "Procentul trebuie să fie între 0 și 100."
         case .lunaInchisa: "Luna este închisă. Alege o dată dintr-o lună deschisă."
-        case .operatiuneInexistenta: "Operațiunea nu poate fi stornată."
+        case .operatiuneInexistenta: "Operațiunea nu mai există sau nu poate fi schimbată."
         case .dejaStornata: "Operațiunea este deja stornată."
+        case .areStornare: "Operațiunea are o stornare. Șterge întâi stornarea."
         }
     }
 }

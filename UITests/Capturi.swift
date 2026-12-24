@@ -117,4 +117,17 @@ final class Capturi: XCTestCase {
     }
     func testFacturaPDF() { verificaFactura("-factura-pdf", "21-factura-pdf") }
     func testFacturaPoza() { verificaFactura("-factura-poza", "22-factura-poza") }
+
+    func testModificaSiSterge() {
+        let a = porneste("-demo")
+        XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap()
+        let r = a.staticTexts["Petrol Vest SRL"]; XCTAssertTrue(r.waitForExistence(timeout: 5)); r.tap()
+        XCTAssertTrue(a.navigationBars["Modifică plata"].waitForExistence(timeout: 5)); captura("23-modifica")
+        let s = a.textFields["Suma, lei"]; XCTAssertEqual(s.value as? String, "280,00")
+        s.tap(); s.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "300,50"); a.buttons["Salvează"].tap()
+        XCTAssertTrue(a.staticTexts["−300,50"].waitForExistence(timeout: 5)); XCTAssertFalse(a.staticTexts["−280,00"].exists)
+        r.swipeLeft(); XCTAssertTrue(a.buttons["Șterge"].waitForExistence(timeout: 5)); a.buttons["Șterge"].tap()
+        XCTAssertTrue(a.buttons["Șterge definitiv"].waitForExistence(timeout: 5)); a.buttons["Șterge definitiv"].tap()
+        XCTAssertTrue(r.waitForNonExistence(timeout: 5)); captura("24-dupa-stergere")
+    }
 }

@@ -35,10 +35,30 @@ public struct Evidenta: Codable, Sendable {
         let id = try registru.adauga(data: data, document: document, explicatie: explicatie, suma: suma, mod: mod,
                                      fel: categorie.fel(suma: suma, procent: procent, autoExclusiv: autoExclusiv),
                                      categorie: categorie, origine: origine)
-        if categorie == .echipament, suma >= Praguri.mijlocFix {
-            mijloaceFixe.append(MijlocFix(denumire: explicatie, valoare: suma, pusInFunctiune: data, luni: max(1, luniAmortizare), operatiune: id))
-        }
+        amortizeaza(id, categorie, explicatie, suma, data, luniAmortizare)
         return id
+    }
+    public mutating func modificaIncasare(_ id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod,
+                                          esteVenit: Bool) throws(EroareRegistru) {
+        try registru.modifica(id, data: data, document: document, explicatie: explicatie, suma: suma, mod: mod,
+                              fel: esteVenit ? .venit : .incasareNeimpozabila)
+        mijloaceFixe.removeAll { $0.operatiune == id }
+    }
+    public mutating func modificaPlata(_ id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie,
+                                       procent: Int = 100, autoExclusiv: Bool = false, origine: Origine = .romania,
+                                       luniAmortizare: Int = 36) throws(EroareRegistru) {
+        try registru.modifica(id, data: data, document: document, explicatie: explicatie, suma: suma, mod: mod,
+                              fel: categorie.fel(suma: suma, procent: procent, autoExclusiv: autoExclusiv), categorie: categorie, origine: origine)
+        mijloaceFixe.removeAll { $0.operatiune == id }
+        amortizeaza(id, categorie, explicatie, suma, data, luniAmortizare)
+    }
+    public mutating func sterge(_ id: Int) throws(EroareRegistru) {
+        try registru.sterge(id)
+        mijloaceFixe.removeAll { $0.operatiune == id }
+    }
+    private mutating func amortizeaza(_ id: Int, _ c: Categorie, _ denumire: String, _ suma: Bani, _ data: Zi, _ luni: Int) {
+        guard c == .echipament, suma >= Praguri.mijlocFix else { return }
+        mijloaceFixe.append(MijlocFix(denumire: denumire, valoare: suma, pusInFunctiune: data, luni: max(1, luni), operatiune: id))
     }
     @discardableResult
     public mutating func storneaza(_ id: Int, data: Zi, motiv: String) throws(EroareRegistru) -> Int {

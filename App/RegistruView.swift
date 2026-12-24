@@ -9,6 +9,8 @@ struct RegistruView: View {
     @State private var confirmaInchidere = false
     @State private var oblio = false
     @State private var document: URL?
+    @State private var modificata: Operatiune?
+    @State private var deSters: Operatiune?
     @State private var eroare: String?
 
     private var index: Int { luna == 0 ? depozit.azi.an * 12 + depozit.azi.luna - 1 : luna }
@@ -34,12 +36,10 @@ struct RegistruView: View {
                     }
                     Section {
                         ForEach(ops.reversed()) { o in
-                            rand(o, e).swipeActions {
-                                if o.storneaza == nil && !e.registru.esteStornata(o.id) { Button("Stornează") { deStornat = o }.tint(.orange) }
-                            }
+                            randActiv(o, e)
                         }
                         if ops.isEmpty { ContentUnavailableView("Nimic în această lună", systemImage: "tray", description: Text("Adaugă prima încasare sau plată cu butonul de jos.")) }
-                    } footer: { if !ops.isEmpty { Text("Trage spre stânga ca să stornezi. Operațiunile nu se șterg.") } }
+                    } footer: { if !ops.isEmpty { Text(inchisa ? "Luna e închisă. Trage spre stânga ca să stornezi." : "Apasă pe o operațiune ca să o modifici. Trage spre stânga ca să o ștergi sau să o stornezi.") } }
                 }
                 .navigationTitle("Registru")
                 .toolbar {
@@ -51,15 +51,31 @@ struct RegistruView: View {
                 }
                 .confirmationDialog("Închizi luna \(Zi.luni[l - 1])?", isPresented: $confirmaInchidere, titleVisibility: .visible) {
                     Button("Închide luna") { incearca { $0.inchideLuna(an: an, luna: l) } }
-                } message: { Text("Nu vei mai putea adăuga operațiuni în ea sau în lunile dinainte. Nu se poate redeschide.") }
+                } message: { Text("Nu vei mai putea adăuga, modifica sau șterge operațiuni în ea sau în lunile dinainte. Nu se poate redeschide.") }
                 .confirmationDialog("Stornezi operațiunea?", isPresented: Binding(get: { deStornat != nil }, set: { if !$0 { deStornat = nil } }), titleVisibility: .visible, presenting: deStornat) { o in
                     Button("Stornează", role: .destructive) { incearca { try $0.storneaza(o.id, data: depozit.azi, motiv: "corecție") } }
                 } message: { o in Text("\(o.explicatie), \(o.suma.text) lei. Se adaugă o înregistrare cu minus, la data de azi.") }
+                .confirmationDialog("Ștergi operațiunea?", isPresented: Binding(get: { deSters != nil }, set: { if !$0 { deSters = nil } }), titleVisibility: .visible, presenting: deSters) { o in
+                    Button("Șterge definitiv", role: .destructive) { do { try depozit.sterge(o.id) } catch { eroare = error.localizedDescription } }
+                } message: { o in Text("\(o.explicatie), \(o.suma.text) lei. Se șterge și documentul atașat.") }
+                .sheet(item: $modificata) { AdaugaView(modifica: $0) }
                 .alertaEroare($eroare)
                 .sheet(isPresented: $oblio) { OblioView() }
                 .quickLookPreview($document)
             }
         }
+    }
+
+    private func randActiv(_ o: Operatiune, _ e: Evidenta) -> some View {
+        let modificabila = e.registru.sePoateModifica(o.id)
+        return rand(o, e)
+            .contentShape(.rect)
+            .onTapGesture { if modificabila { modificata = o } }
+            .accessibilityAction(named: "Modifică") { if modificabila { modificata = o } }
+            .swipeActions(allowsFullSwipe: false) {
+                if e.registru.sePoateSterge(o.id) { Button("Șterge") { deSters = o }.tint(.red) }
+                if o.storneaza == nil && !e.registru.esteStornata(o.id) { Button("Stornează") { deStornat = o }.tint(.orange) }
+            }
     }
 
     private func incearca<T>(_ f: (inout Evidenta) throws -> T) { do { _ = try depozit.modifica(f) } catch { eroare = error.localizedDescription } }

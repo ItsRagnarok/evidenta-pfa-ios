@@ -37,7 +37,7 @@ public struct Operatiune: Codable, Sendable, Equatable, Identifiable {
 public enum Origine: String, Codable, Sendable, CaseIterable { case romania, ue, afaraUE }
 
 public enum EroareRegistru: Error, Equatable {
-    case sumaInvalida, documentLipsa, procentInvalid, lunaInchisa, operatiuneInexistenta, dejaStornata
+    case sumaInvalida, documentLipsa, procentInvalid, lunaInchisa, operatiuneInexistenta, dejaStornata, areStornare
 }
 
 public struct Total: Equatable, Sendable {
@@ -46,11 +46,14 @@ public struct Total: Equatable, Sendable {
     mutating func adauga(_ b: Bani, _ m: Mod) { if m == .numerar { numerar += b } else { banca += b } }
 }
 
-/// Registrul-jurnal de încasări și plăți. Operațiunile nu se modifică și nu se șterg; se corectează prin stornare.
+/// Registrul-jurnal de încasări și plăți. Cât luna e deschisă, operațiunile se pot modifica sau șterge;
+/// după închidere se corectează doar prin stornare.
 public struct Registru: Codable, Sendable {
     public private(set) var operatiuni: [Operatiune] = []
     /// Ultima lună închisă, ca an * 12 + (luna - 1).
     private var inchisPana: Int?
+    /// Cel mai mare număr folosit vreodată, ca un număr șters să nu fie dat altei operațiuni.
+    private var ultimulId: Int?
     public init() {}
 
     public func esteInchisa(an: Int, luna: Int) -> Bool { inchisPana.map { an * 12 + luna - 1 <= $0 } ?? false }
@@ -59,10 +62,41 @@ public struct Registru: Codable, Sendable {
     @discardableResult
     public mutating func adauga(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod,
                                 fel: FelOperatiune, categorie: Categorie? = nil, origine: Origine = .romania, sursa: String? = nil) throws(EroareRegistru) -> Int {
+        try Self.verifica(document, suma, fel)
+        return try scrie(data, document, explicatie, suma, mod, fel, categorie, origine, nil, sursa)
+    }
+
+    private static func verifica(_ document: String, _ suma: Bani, _ fel: FelOperatiune) throws(EroareRegistru) {
         guard suma > .zero else { throw .sumaInvalida }
         guard document.contains(where: { !$0.isWhitespace }) else { throw .documentLipsa }
         if case .cheltuiala(.parteActivitate(let p)) = fel, !(0...100).contains(p) { throw .procentInvalid }
-        return try scrie(data, document, explicatie, suma, mod, fel, categorie, origine, nil, sursa)
+    }
+
+    /// Se poate modifica: luna e deschisă și operațiunea nu ține de o stornare.
+    public func sePoateModifica(_ id: Int) -> Bool {
+        operatiuni.contains { $0.id == id && $0.storneaza == nil && !esteInchisa(an: $0.data.an, luna: $0.data.luna) } && !esteStornata(id)
+    }
+    /// Se poate șterge și o stornare făcută din greșeală, cât luna e deschisă.
+    public func sePoateSterge(_ id: Int) -> Bool {
+        operatiuni.contains { $0.id == id && !esteInchisa(an: $0.data.an, luna: $0.data.luna) } && !esteStornata(id)
+    }
+
+    public mutating func modifica(_ id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod,
+                                  fel: FelOperatiune, categorie: Categorie? = nil, origine: Origine = .romania) throws(EroareRegistru) {
+        try Self.verifica(document, suma, fel)
+        guard let i = operatiuni.firstIndex(where: { $0.id == id && $0.storneaza == nil }) else { throw .operatiuneInexistenta }
+        guard !esteStornata(id) else { throw .areStornare }
+        let veche = operatiuni[i]
+        guard !esteInchisa(an: veche.data.an, luna: veche.data.luna), !esteInchisa(an: data.an, luna: data.luna) else { throw .lunaInchisa }
+        operatiuni[i] = Operatiune(id: id, data: data, document: document, explicatie: explicatie, suma: suma, mod: mod, fel: fel,
+                                   categorie: categorie, origine: origine, storneaza: nil, sursa: veche.sursa)
+    }
+    public mutating func sterge(_ id: Int) throws(EroareRegistru) {
+        guard let i = operatiuni.firstIndex(where: { $0.id == id }) else { throw .operatiuneInexistenta }
+        guard !esteStornata(id) else { throw .areStornare }
+        guard !esteInchisa(an: operatiuni[i].data.an, luna: operatiuni[i].data.luna) else { throw .lunaInchisa }
+        ultimulId = max(ultimulId ?? 0, operatiuni.map(\.id).max() ?? 0)
+        operatiuni.remove(at: i)
     }
 
     /// Anulează o operațiune printr-o înregistrare cu minus, la data corecției.
@@ -76,7 +110,7 @@ public struct Registru: Codable, Sendable {
     private mutating func scrie(_ d: Zi, _ doc: String, _ e: String, _ s: Bani, _ m: Mod, _ f: FelOperatiune,
                                 _ c: Categorie?, _ og: Origine, _ st: Int?, _ sursa: String?) throws(EroareRegistru) -> Int {
         guard !esteInchisa(an: d.an, luna: d.luna) else { throw .lunaInchisa }
-        let id = operatiuni.count + 1
+        let id = max(ultimulId ?? 0, operatiuni.map(\.id).max() ?? 0) + 1
         operatiuni.append(Operatiune(id: id, data: d, document: doc, explicatie: e, suma: s, mod: m, fel: f, categorie: c, origine: og, storneaza: st, sursa: sursa))
         return id
     }

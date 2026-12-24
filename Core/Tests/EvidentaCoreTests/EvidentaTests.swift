@@ -59,4 +59,47 @@ final class EvidentaTests: XCTestCase {
             XCTAssertEqual(t.cass + t.diferentaCASS, .lei(2_430), "\(b)")
         }
     }
+
+    func testModificaSiSterge() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real))
+        try e.incasare(data: Zi(2026, 5, 1), document: "F1", explicatie: "A", suma: .lei(1_000), mod: .banca)
+        let p = try e.plata(data: Zi(2026, 5, 2), document: "None", explicatie: "B", suma: .lei(100), mod: .banca, categorie: .software, origine: .ue)
+        try e.modificaPlata(p, data: Zi(2026, 6, 2), document: "F9", explicatie: "C", suma: .lei(200), mod: .numerar, categorie: .software, procent: 50)
+        let o = try XCTUnwrap(e.registru.operatiuni.first { $0.id == p })
+        XCTAssertEqual(o.document, "F9"); XCTAssertEqual(o.data, Zi(2026, 6, 2)); XCTAssertEqual(o.origine, .romania)
+        XCTAssertEqual(e.situatie(an: 2026).cheltuieliDeductibile, .lei(100)); XCTAssertEqual(e.registru.operatiuni.count, 2)
+        XCTAssertThrowsError(try e.modificaPlata(p, data: Zi(2026, 6, 2), document: " ", explicatie: "", suma: .lei(1), mod: .banca, categorie: .altele))
+        XCTAssertEqual(e.registru.operatiuni.first { $0.id == p }?.document, "F9")
+        try e.sterge(p)
+        XCTAssertEqual(e.situatie(an: 2026).cheltuieliDeductibile, .zero)
+        // Numărul șters nu se refolosește, nici după salvare și citire.
+        var d = try JSONDecoder().decode(Evidenta.self, from: JSONEncoder().encode(e))
+        XCTAssertEqual(try d.incasare(data: Zi(2026, 7, 1), document: "F2", explicatie: "", suma: .lei(1), mod: .banca), p + 1)
+        XCTAssertThrowsError(try d.sterge(99))
+    }
+    func testLunaInchisaSiStornarea() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real))
+        let a = try e.incasare(data: Zi(2026, 5, 1), document: "F1", explicatie: "A", suma: .lei(10), mod: .banca)
+        let b = try e.incasare(data: Zi(2026, 6, 1), document: "F2", explicatie: "B", suma: .lei(20), mod: .banca)
+        let s = try e.storneaza(b, data: Zi(2026, 6, 2), motiv: "x")
+        XCTAssertFalse(e.registru.sePoateModifica(b)); XCTAssertFalse(e.registru.sePoateSterge(b)); XCTAssertFalse(e.registru.sePoateModifica(s))
+        XCTAssertThrowsError(try e.sterge(b)); try e.sterge(s)
+        XCTAssertTrue(e.registru.sePoateModifica(b)); XCTAssertEqual(e.situatie(an: 2026).venitBrut, .lei(30))
+        e.inchideLuna(an: 2026, luna: 5)
+        XCTAssertFalse(e.registru.sePoateModifica(a)); XCTAssertThrowsError(try e.sterge(a))
+        // Nici mutată într-o lună închisă.
+        XCTAssertThrowsError(try e.modificaIncasare(b, data: Zi(2026, 5, 9), document: "F2", explicatie: "", suma: .lei(20), mod: .banca, esteVenit: true))
+        XCTAssertEqual(e.registru.operatiuni.count, 2)
+    }
+    func testModificaEchipamentSiSursa() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real))
+        let id = try e.plata(data: Zi(2026, 6, 5), document: "L", explicatie: "Laptop", suma: .lei(7_200), mod: .banca, categorie: .echipament)
+        try e.modificaPlata(id, data: Zi(2026, 6, 5), document: "L", explicatie: "Laptop", suma: .lei(7_200), mod: .banca, categorie: .echipament, luniAmortizare: 24)
+        XCTAssertEqual(e.mijloaceFixe.count, 1); XCTAssertEqual(e.situatie(an: 2026).cheltuieliDeductibile, .lei(1_800))
+        try e.modificaPlata(id, data: Zi(2026, 6, 5), document: "L", explicatie: "Laptop", suma: .lei(4_000), mod: .banca, categorie: .echipament)
+        XCTAssertTrue(e.mijloaceFixe.isEmpty); XCTAssertEqual(e.situatie(an: 2026).cheltuieliDeductibile, .lei(4_000))
+        var r = Registru(); let k = try r.adauga(data: Zi(2026, 1, 1), document: "x", explicatie: "", suma: .lei(1), mod: .banca, fel: .venit, sursa: "oblio:1")
+        try r.modifica(k, data: Zi(2026, 1, 2), document: "y", explicatie: "", suma: .lei(2), mod: .banca, fel: .venit)
+        XCTAssertEqual(r.operatiuni[0].sursa, "oblio:1")
+    }
 }

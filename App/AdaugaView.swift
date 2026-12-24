@@ -29,9 +29,12 @@ struct AdaugaView: View {
     @State private var sumaAuto = ""
     @State private var documentAuto = ""
     @State private var explicatieAuto = ""
+    @State private var confirmaStergere = false
     private let primit: Data?
+    /// Operațiunea modificată; `nil` când se adaugă una nouă.
+    private let veche: Operatiune?
 
-    init(primit: Data? = nil) { self.primit = primit }
+    init(primit: Data? = nil, modifica veche: Operatiune? = nil) { self.primit = primit; self.veche = veche }
     @State private var aleasa: PhotosPickerItem?
     @State private var camera = false
     @State private var citeste = false
@@ -51,6 +54,7 @@ struct AdaugaView: View {
                         PhotosPicker(selection: $aleasa, matching: .images) { Label("Alege o poză", systemImage: "photo") }
                         if citeste { HStack { ProgressView(); Text("Citesc documentul…") } }
                         else if poza != nil { Label(citit ? "Document atașat. Verifică datele de mai jos." : "Document atașat. Nu am putut citi suma, scrie-o tu.", systemImage: "paperclip") }
+                        else if let veche, depozit.pozaBon(veche.id) != nil { Label("Are document atașat. Dacă alegi altul, îl înlocuiește.", systemImage: "paperclip") }
                     }
                 }
                 Section {
@@ -68,8 +72,11 @@ struct AdaugaView: View {
                 if plata { deducere } else {
                     Section { Toggle("Este venit din activitate", isOn: $esteVenit) } footer: { Text("Oprește pentru bani puși de tine sau împrumuturi. Intră în registru, dar nu se impozitează.") }
                 }
+                if veche != nil {
+                    Section { Button("Șterge operațiunea", role: .destructive) { confirmaStergere = true } } footer: { Text("După ce închizi luna, corectezi doar prin stornare.") }
+                }
             }
-            .navigationTitle(plata ? "Plată nouă" : "Încasare nouă").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(veche != nil ? (plata ? "Modifică plata" : "Modifică încasarea") : plata ? "Plată nouă" : "Încasare nouă").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Renunță", role: .cancel) { inchide() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Salvează") { salveaza() }.disabled(bani <= .zero || document.isEmpty || explicatie.isEmpty || citeste) }
@@ -86,18 +93,22 @@ struct AdaugaView: View {
                 do { proceseaza(try Atasament.dinFisier(r.get())) } catch { eroare = error.localizedDescription }
             }
             .onChange(of: data) { if valuta != nil { Task { await converteste() } } }
+            .confirmationDialog("Ștergi operațiunea?", isPresented: $confirmaStergere, titleVisibility: .visible) {
+                Button("Șterge", role: .destructive) { sterge() }
+            } message: { Text("Se șterge și documentul atașat. Nu se poate recupera.") }
             .alertaEroare($eroare)
         }
         .onAppear {
             guard !pornit else { return }
             pornit = true; data = depozit.azi.date
+            if let veche { incarca(veche); return }
             var d = primit
             #if DEBUG
             d = d ?? FacturaDemo.ceruta
             #endif
             if let d { plata = true; proceseaza(d) }
         }
-        .interactiveDismissDisabled(!suma.isEmpty || poza != nil)
+        .interactiveDismissDisabled(schimbat)
     }
 
     @ViewBuilder private var deducere: some View {
@@ -131,7 +142,8 @@ struct AdaugaView: View {
             citeste = false; citit = b.total != nil
             if let f = b.furnizor, explicatie.isEmpty || explicatie == explicatieAuto { explicatie = f; explicatieAuto = f }
             if let n = b.numar, document.isEmpty || document == documentAuto { document = n; documentAuto = n }
-            if let z = b.data, z <= depozit.azi { data = z.date }
+            // La modificare păstrăm data și suma deja verificate.
+            if veche == nil, let z = b.data, z <= depozit.azi { data = z.date }
             if let o = b.origine { origine = o; if categorie == .servicii { categorie = .software } }
             valuta = nil; cursInfo = nil
             guard let t = b.total else { return }
@@ -140,9 +152,31 @@ struct AdaugaView: View {
         }
     }
 
+    private var schimbat: Bool {
+        guard let veche else { return !suma.isEmpty || poza != nil }
+        return poza != nil || bani != veche.suma || document != veche.document || explicatie != veche.explicatie || Zi(data) != veche.data
+    }
+
+    private func incarca(_ o: Operatiune) {
+        plata = !o.fel.esteIncasare; suma = o.suma.text; data = o.data.date; mod = o.mod
+        // Un document atașat acum poate corecta numărul și numele.
+        document = o.document; documentAuto = o.document; explicatie = o.explicatie; explicatieAuto = o.explicatie
+        esteVenit = o.fel != .incasareNeimpozabila; origine = o.origine
+        guard plata else { return }
+        categorie = o.categorie ?? .altele
+        if case .cheltuiala(.parteActivitate(let p)) = o.fel { procent = p }
+        autoExclusiv = categorie == .auto && o.fel == .cheltuiala(.integral)
+        luni = depozit.evidenta?.mijloaceFixe.first { $0.operatiune == o.id }?.luni ?? 36
+    }
+
+    private func sterge() {
+        guard let veche else { return }
+        do { try depozit.sterge(veche.id); inchide() } catch { eroare = error.localizedDescription }
+    }
+
     private var dublura: Bool {
         guard !document.isEmpty, let r = depozit.evidenta?.registru else { return false }
-        return r.operatiuni.contains { $0.document == document && $0.storneaza == nil && !r.esteStornata($0.id) }
+        return r.operatiuni.contains { $0.id != veche?.id && $0.document == document && $0.storneaza == nil && !r.esteStornata($0.id) }
     }
 
     /// Transformă suma din valută la cursul BNR din ziua plății. Nu atinge o sumă scrisă de tine.
@@ -160,8 +194,14 @@ struct AdaugaView: View {
     private func salveaza() {
         do {
             let z = Zi(data)
-            let id = try depozit.modifica { e in
-                plata ? try e.plata(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: categorie.cereProcent ? procent : 100, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni)
+            let p = categorie.cereProcent ? procent : 100
+            let id = try depozit.modifica { (e: inout Evidenta) throws -> Int in
+                if let id = veche?.id {
+                    if plata { try e.modificaPlata(id, data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni) }
+                    else { try e.modificaIncasare(id, data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit) }
+                    return id
+                }
+                return plata ? try e.plata(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni)
                       : try e.incasare(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit)
             }
             if plata, let poza {
