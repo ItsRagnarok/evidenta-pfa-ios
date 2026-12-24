@@ -252,4 +252,15 @@ final class Capturi: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(t), 40, "ecranul rămâne ocupat")
         for n in ["Luna precedentă", "Luna următoare"] { XCTAssertGreaterThanOrEqual(a.buttons[n].frame.width, 44, "\(n) e prea mic de apăsat") }
     }
+
+    /// 5.000 lei pierdere din anul trecut scad impozitul cu 500 lei: 44.670 → 44.170.
+    func testPierdereDinAniiTrecuti() {
+        let a = porneste("-demo")
+        XCTAssertTrue(a.buttons["Setări"].waitForExistence(timeout: 20)); a.buttons["Setări"].tap(); XCTAssertTrue(a.navigationBars["Setări"].waitForExistence(timeout: 5))
+        let c = a.textFields["Pierdere, lei"]; for _ in 0..<5 where !(c.exists && c.isHittable) { a.swipeUp(velocity: .slow) }
+        c.tap(); c.typeText("5000")
+        let b = a.buttons["Adaugă pierderea"]; if !b.isHittable { a.swipeUp(velocity: .slow) }; b.tap()
+        XCTAssertTrue(a.staticTexts["Pierdere din 2025"].waitForExistence(timeout: 5)); captura("45-pierdere"); a.buttons["Salvează"].tap()
+        a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["44.170,00 lei"].waitForExistence(timeout: 5))
+    }
 }

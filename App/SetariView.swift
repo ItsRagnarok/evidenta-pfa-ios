@@ -8,6 +8,8 @@ struct SetariView: View {
     @State private var ciorna: Evidenta?
     @State private var norma = ""
     @State private var salarii = ""
+    @State private var sumaPierdere = ""
+    @State private var anPierdere = 0
     @State private var alegeFisier = false
     @State private var oferta = false
     @Environment(Abonament.self) private var abonament
@@ -22,13 +24,19 @@ struct SetariView: View {
                         TextField("Nume", text: b.nume)
                         Picker("Formă", selection: b.profil.forma) { Text("PFA").tag(Forma.pfa); Text("II").tag(Forma.ii); Text("IF").tag(Forma.if) }
                         Picker("Impozitare", selection: b.profil.regim) { Text("Sistem real").tag(Regim.real); Text("Normă de venit").tag(Regim.norma) }
-                        if b.wrappedValue.profil.regim == .norma { CampBani(titlu: "Norma pe \(String(depozit.an)), lei", text: $norma) }
+                        if b.wrappedValue.profil.regim == .norma {
+                            CampBani(titlu: "Norma pe \(String(depozit.an)), lei", text: $norma)
+                            Text("Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate.").font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
-                    Section("Situația ta") {
+                    Section {
                         Toggle("Pensionar", isOn: b.persoana.pensionar)
+                        Toggle("Elev sau student, sub 26 de ani", isOn: b.persoana.elevSauStudent)
                         Toggle("Sistem propriu de pensii", isOn: b.persoana.sistemPropriuDePensii)
-                    }
+                        Toggle("CASS plătit din chirii, dividende sau dobânzi", isOn: b.persoana.cassPasivLaMinim)
+                    } header: { Text("Situația ta") } footer: { Text("Ultima opțiune: pornește-o dacă plătești CASS și pentru venituri din chirii, dividende sau dobânzi de cel puțin 6 salarii minime pe an.") }
                     salariu(b)
+                    if b.wrappedValue.profil.regim == .real { pierderi(b) }
                     if abonament.seVinde {
                         Section("Abonament") {
                             if abonament.activ { LabeledContent("Evidența Pro", value: "Activ"); Link("Gestionează abonamentul", destination: URL(string: "https://apps.apple.com/account/subscriptions")!) }
@@ -64,12 +72,28 @@ struct SetariView: View {
         }
         .onAppear {
             guard ciorna == nil, let e = depozit.evidenta else { return }
-            ciorna = e; norma = e.norme[depozit.an]?.text ?? ""; let t = e.salarii(an: depozit.an); salarii = t > .zero ? t.text : ""
+            ciorna = e; anPierdere = depozit.an - 1; norma = e.norme[depozit.an]?.text ?? ""; let t = e.salarii(an: depozit.an); salarii = t > .zero ? t.text : ""
         }
     }
     private static var versiune: String {
         let i = Bundle.main.infoDictionary
         return "\(i?["CFBundleShortVersionString"] as? String ?? "?"), build \(i?["CFBundleVersion"] as? String ?? "?")"
+    }
+
+    private func pierderi(_ b: Binding<Evidenta>) -> some View {
+        Section {
+            ForEach(b.wrappedValue.pierderi, id: \.an) { p in
+                RandSuma(titlu: "Pierdere din \(p.an)", suma: p.suma.text)
+                    .swipeActions { Button("Șterge", role: .destructive) { b.wrappedValue.pierderi.removeAll { $0.an == p.an } } }
+            }
+            Picker("Anul", selection: $anPierdere) { ForEach(1...5, id: \.self) { Text(String(depozit.an - $0)).tag(depozit.an - $0) } }
+            CampBani(titlu: "Pierdere, lei", text: $sumaPierdere)
+            Button("Adaugă pierderea", systemImage: "plus") {
+                guard let s = Bani(text: sumaPierdere), s > .zero else { return }
+                b.wrappedValue.pierderi.removeAll { $0.an == anPierdere }
+                b.wrappedValue.pierderi.append(Pierdere(an: anPierdere, suma: s)); sumaPierdere = ""
+            }.disabled((Bani(text: sumaPierdere) ?? .zero) <= .zero)
+        } header: { Text("Pierderi din anii trecuți") } footer: { Text("Din declarațiile unice depuse, ce nu ai folosit încă. Se scad 5 ani la rând, cel mult 70% din venitul net al anului.") }
     }
 
     @ViewBuilder private func salariu(_ b: Binding<Evidenta>) -> some View {

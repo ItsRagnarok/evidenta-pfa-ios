@@ -34,6 +34,7 @@ struct TaxeView: View {
                             } else if t.bazaCASS < reguli.salarii(6), e.salarii(an: d.an) >= reguli.salarii(6) {
                                 RandSuma(titlu: "Completare la CASS minimă", suma: "0,00", detaliu: "Nu o datorezi: ai avut salarii de circa \(e.salarii(an: d.an).lei) lei")
                             }
+                            if t.pierdereFolosita > .zero { RandSuma(titlu: "Pierdere scăzută din anii trecuți", suma: t.pierdereFolosita.text) }
                             RandSuma(titlu: "Impozit pe venit", suma: t.impozit.text, detaliu: "10% din \(t.venitImpozabil.text) lei" + (e.profil.regim == .real ? ", după CAS și CASS" : ""))
                         }
                         Section { NavigationLink("Declarația unică") { DeclaratieView(s: s, t: t, regim: e.profil.regim, an: d.an) } }

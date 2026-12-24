@@ -27,6 +27,10 @@ public struct SituatiePersonala: Codable, Equatable, Sendable {
     public var sistemPropriuDePensii = false
     /// CASS datorată deja la cel puțin 6 salarii pentru chirii, dividende etc.
     public var cassPasivLaMinim = false
+    /// Elev sau student până în 26 de ani: nu completează CASS până la minim (CF art. 154 alin. (1), art. 174 alin. (7)).
+    /// Opțional în fișier, ca evidențele mai vechi să se poată citi.
+    private var elev: Bool?
+    public var elevSauStudent: Bool { get { elev ?? false } set { elev = newValue } }
     public init() {}
 }
 
@@ -126,7 +130,7 @@ public enum CalculTaxe {
         r.bazaCASS = bazaTotala.ori(baza.valoare, din: total.valoare)
         r.cass = r.bazaCASS.procent(10).rotunjitLaLeu
         let minim = reguli.salarii(6)
-        if total < minim && p.salarii < minim && !p.pensionar && !p.cassPasivLaMinim {
+        if total < minim && p.salarii < minim && !p.pensionar && !p.cassPasivLaMinim && !p.elevSauStudent {
             // Scădere din minimul întreg, ca rotunjirea să nu mute totalul cu un leu.
             r.diferentaCASS = minim.procent(10).rotunjitLaLeu - total.procent(10).rotunjitLaLeu
         }

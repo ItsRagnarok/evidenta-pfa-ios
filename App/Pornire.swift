@@ -22,7 +22,7 @@ struct Pornire: View {
                 VStack(alignment: .leading, spacing: 14) {
                     switch pas {
                     case 0:
-                        titlu("Ce formă ai?", "Apare în certificatul de înregistrare.")
+                        titlu("Ce formă ai?", "Pentru cei care își țin singuri evidența: neplătitori de TVA, fără angajați.")
                         TextField("", text: $nume, prompt: Text("Numele, de exemplu Ana Marin PFA").foregroundStyle(.gray))
                             .foregroundStyle(Color.cerneala).tint(.cobalt).padding(16)
                             .background(.white, in: .rect(cornerRadius: 16)).accessibilityIdentifier("nume")
@@ -41,6 +41,7 @@ struct Pornire: View {
                         titlu("Mai ești și altceva?", "Schimbă contribuțiile minime. Poți sări peste.")
                         optiune("Angajat", "Ai salarii de cel puțin \(prag.lei) lei brut în \(String(depozit.an))", salariu) { salariu.toggle() }
                         optiune("Pensionar", "Nu datorezi CAS", persoana.pensionar) { persoana.pensionar.toggle() }
+                        optiune("Elev sau student", "Sub 26 de ani", persoana.elevSauStudent) { persoana.elevSauStudent.toggle() }
                         optiune("Sistem propriu de pensii", "De exemplu avocat sau notar", persoana.sistemPropriuDePensii) { persoana.sistemPropriuDePensii.toggle() }
                     }
                 }

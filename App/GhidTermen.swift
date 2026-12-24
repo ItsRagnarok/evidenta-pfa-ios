@@ -110,7 +110,7 @@ struct GhidTermen: View {
                 "Trimite declarația, apoi descarcă recipisa din Mesaje. Declarația e depusă doar dacă recipisa nu are erori.",
                 "Plătește suma până la termen, de exemplu pe ghiseul.ro, cu cardul, și păstrează dovada."]
         case .d301: return [
-            "Ai nevoie de semnătură electronică înregistrată la ANAF. Dacă nu ai, un contabil le poate depune o singură dată pentru tine, cu împuternicire.",
+            "Ai nevoie de semnătură electronică înregistrată la ANAF. Dacă nu ai, o iei online de la un furnizor autorizat și o înregistrezi la ANAF, o singură dată.",
             "Pentru furnizori din UE îți trebuie codul special de TVA. Îl ceri prin formularul 700, art. 317. Nu te face plătitor de TVA. Pentru furnizori din afara UE folosești CUI-ul.",
             "Descarcă formularul 301 și deschide-l în Adobe Reader, pe calculator. În browser apare o pagină goală.",
             "Completează luna și, la secțiunea 4.1, fiecare factură: numărul, suma în valută, cursul și baza în lei. TVA iese \(Praguri.cotaTVA)%.",
@@ -126,7 +126,7 @@ struct GhidTermen: View {
             "O depune membrul desemnat, în numele întreprinderii familiale.",
             "Trece venitul net pe an și partea fiecărui membru, după acordul de constituire.",
             "Fiecare membru își declară apoi partea în Declarația unică.",
-            "Aplicația nu împarte încă venitul între membri. Pentru prima depunere, verifică sumele cu un contabil."]
+            "Aplicația nu împarte încă venitul între membri. Înmulțește venitul net cu procentul fiecăruia din acord."]
         }
     }
 
