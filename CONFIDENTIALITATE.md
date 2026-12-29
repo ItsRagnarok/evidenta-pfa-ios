@@ -1,29 +1,43 @@
 # Politica de confidențialitate, Evidența PFA
 
-Actualizată la 24 decembrie 2026.
+Actualizată la 29 decembrie 2026.
 
-**Pe scurt: datele tale stau pe telefonul tău. Nu avem server și nu le vedem.**
+**Pe scurt: datele sunt ale tale. Stau pe telefonul tău și, la versiunea cu cont, criptat în contul tău, separat de al oricui altcuiva. Nu le vindem și nu le folosim pentru reclame.**
 
-## Ce se păstrează și unde
+## Ce se păstrează pe telefon
 
-Registrul, documentele atașate, profilul și setările se salvează criptat pe telefon. Pot intra în copia de siguranță iCloud sau pe calculator a telefonului, dacă o ai pornită. Cheia Oblio se păstrează în Keychain, doar pe acest telefon.
+Registrul, documentele atașate, profilul și setările se salvează pe telefon. Registrul poate intra în copia de siguranță a telefonului (iCloud sau Google), dacă o ai pornită. Pe Android intră doar dacă acea copie e criptată cu blocarea telefonului. Cheia Oblio se păstrează criptat, doar pe telefon.
+
+## Ce se păstrează în cont
+
+Dacă folosești versiunea cu cont, păstrăm:
+
+- **adresa de email**, ca să poți intra în cont;
+- **registrul, profilul și setările**, criptate cu o cheie diferită pentru fiecare cont, plus câte o copie pe zi, ultimele 60 de zile;
+- **documentele atașate**, criptate la fel, când păstrarea lor este pornită;
+- **starea abonamentului** și telefoanele de pe care ai intrat.
+
+Datele stau la Cloudflare, cu baza de date în Uniunea Europeană. Criptarea le apără dacă cineva ar ajunge la bază, dar serverul le poate deschide ca să ți le trimită. Nu le citim decât dacă ne ceri ajutorul sau ne obligă legea.
 
 ## Ce pleacă de pe telefon
 
-- **Oblio** (oblio.eu): doar dacă îți conectezi contul. Aplicația trimite emailul și cheia ta pentru autentificare și citește firmele și facturile tale.
-- **Banca Națională a României** (bnr.ro) și, dacă aceasta nu răspunde, **Banca Centrală Europeană** (ecb.europa.eu): la facturile în valută se descarcă fișierul cu cursuri. Nu trimitem nimic despre factură. Ca la orice conexiune, serverele văd adresa IP.
-- **Apple**: plata și verificarea abonamentului.
+- **Serverul Evidența PFA**: datele din cont, de mai sus.
+- **Stripe** (sau Apple, pentru aplicația din App Store): plata abonamentului. Datele cardului ajung la ei, nu la noi. Lui Stripe îi trimitem emailul contului.
+- **Oblio** (oblio.eu): doar dacă îți conectezi contul. Aplicația trimite emailul și cheia ta Oblio direct la ei și citește firmele și facturile tale.
+- **Banca Națională a României** și, dacă aceasta nu răspunde, **Banca Centrală Europeană**: la facturile în valută se descarcă fișierul cu cursuri. Nu trimitem nimic despre factură.
+- **GitHub**, doar pe Android: o dată pe zi, aplicația întreabă dacă există o versiune nouă.
+- **Google**, doar pe Android: textul din bonuri se citește pe telefon cu componenta Google ML Kit. Documentul nu pleacă, dar componenta poate trimite la Google date tehnice despre funcționarea ei, de exemplu modelul telefonului și erori.
 
-Bonurile, facturile și extrasele bancare se citesc pe telefon și nu se trimit nicăieri.
+Ca la orice conexiune, serverele văd adresa IP. Extrasele bancare se citesc doar pe telefon.
 
-## Ce nu facem
+## Cât timp
 
-Nu folosim reclame, statistici de utilizare sau urmărire. Nu vindem și nu dăm date nimănui.
+Datele rămân în cont cât există contul, inclusiv după ce se termină abonamentul, ca să le poți lua oricând. Când ștergi contul din Setări, ștergem tot: registrul, copiile zilnice, documentele și emailul. Abonamentul se oprește. Stripe păstrează facturile cât îi cere legea.
 
-## Exportul și ștergerea
+## Drepturile tale
 
-Poți exporta o copie și poți șterge toate datele oricând, din Setări. Fișierele pe care le exporți nu sunt criptate, iar păstrarea lor îți aparține.
+Poți vedea, corecta, exporta și șterge datele direct din aplicație. Te poți plânge la Autoritatea Națională de Supraveghere a Prelucrării Datelor (dataprotection.ro). Fișierele pe care le exporți nu sunt criptate, iar păstrarea lor îți aparține.
 
 ## Întrebări
 
-Scrie-ne prin pagina de asistență a aplicației din App Store.
+Scrie-ne prin pagina proiectului: https://github.com/ItsRagnarok/evidenta-pfa-ios/issues. Nu pune acolo date personale.

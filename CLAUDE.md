@@ -4,6 +4,15 @@
 2. **Fără contabil.** Aplicația nu trimite utilizatorul la un contabil și nu presupune că are unul. Dacă un caz nu e acoperit, spune clar ce lipsește și unde e regula oficială (ANAF, Codul fiscal).
 3. **Calculele se verifică din surse oficiale.** Exemplele ANAF din `ExempleANAFTests` trebuie să iasă la leu. O regulă fiscală nouă vine cu sursa ei și cu test.
 4. **Concret.** Fiecare obligație spune ce face utilizatorul, unde, cu ce sume și până când. Textele sunt în română simplă.
-5. **Datele stau pe telefon.** Fără server, reclame sau urmărire. Nimic nu intră în registru fără confirmare.
+5. **Datele sunt ale clientului.** Fiecare client are contul lui, separat complet de ceilalți; telefonul lucrează pe copia lui și fără internet. Registrul de pe telefon nu pleacă niciodată în contul altcuiva. Fără reclame sau urmărire. Nimic nu intră în registru fără confirmare.
 6. **Datele vechi se citesc mereu.** Câmpurile noi din `Evidenta` sunt opționale în fișier și au test cu o evidență veche.
-7. **Repo public.** Doar date fictive. Niciodată extrase, facturi, CUI-uri sau chei reale.
+7. **Proiecte separate.** Baza `evidenta-pfa` din Cloudflare e doar a acestei aplicații. Nu folosește și nu atinge bazele altor aplicații.
+8. **iPhone și Android dau aceleași sume.** `ComparatieTests` (Swift) scrie cazurile, `ComparatieTest` (Kotlin) le verifică la ban. Orice schimbare de calcul se face în ambele.
+9. **Repo public.** Doar date fictive. Niciodată extrase, facturi, CUI-uri sau chei reale.
+
+## Unde e fiecare lucru
+
+- `Core/`, `App/`: motorul Swift și aplicația de iPhone.
+- `Android/core`, `Android/app`: motorul Kotlin și aplicația Android.
+- `Server/`: conturi, sincronizare și abonament (Cloudflare Worker, D1, R2). Teste: `npm test` în `Server`.
+- Cheia de semnare Android și cheia de criptare a datelor nu stau în repo. Fără prima nu se mai pot face actualizări; fără a doua datele clienților nu se mai pot citi.

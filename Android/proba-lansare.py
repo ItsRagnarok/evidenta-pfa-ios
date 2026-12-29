@@ -25,7 +25,7 @@ def apasa(t, **k): n = gaseste(t, **k); adb("shell", "input", "tap", str(n[3]), 
 def scrie(t): adb("shell", "input", "text", t.replace(" ", "%s")); time.sleep(.8)
 
 # Un bon fictiv, ca PDF
-linii = ["PETROL VEST SRL", "CIF: RO1590082", "MOTORINA 280,00", "TOTAL LEI 280,00", "DATA: 17-12-2026"]
+linii = ["PETROL VEST SRL", "CIF: RO1590082", "MOTORINA 280,00", "TOTAL LEI 280,00", time.strftime("DATA: %d-%m-%Y", time.gmtime(time.time() - 86400 if time.gmtime().tm_mday > 1 else None))]
 c = "BT /F1 26 Tf 60 700 Td 44 TL " + " ".join(f"({l}) Tj T*" for l in linii) + " ET"
 o = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>", f"<</Length {len(c)}>>stream\n{c}\nendstream", "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
 p, poz = "%PDF-1.4\n", []
@@ -37,7 +37,7 @@ adb("logcat", "-c"); adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivi
 apasa("Numele, de exemplu"); scrie("Ion Test"); adb("shell", "input", "keyevent", "111"); poza("l1-start")
 apasa("Continuă"); apasa("Continuă"); apasa("Începe"); apasa("Adaugă", exact=True); apasa("Plată", exact=True)
 apasa("Alege un document"); poza("l2-alege"); apasa("bon-proba"); gaseste("Verifică datele de mai jos", s=60); gaseste("280,00"); gaseste("PETROL VEST"); poza("l3-citit")
-apasa("Factură sau bon, număr"); scrie("BON-7"); apasa("Salvează", exact=True); gaseste("-280,00")
+apasa("Factură sau bon, număr"); scrie("BON-7"); apasa("Salvează", exact=True); gaseste("cheltuieli deductibile")
 # Oprită de tot și pornită din nou: datele sunt pe telefon.
 adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); apasa("Registru", exact=True); gaseste("PETROL VEST"); poza("l4-registru")
 apasa("Termene", exact=True); gaseste("Inventar la final de an"); apasa("Taxe", exact=True); gaseste("Taxe estimate")
