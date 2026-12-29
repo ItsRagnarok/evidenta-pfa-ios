@@ -3,7 +3,7 @@ package ro.evidentapfa.app
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import androidx.core.util.AtomicFile
+import android.util.AtomicFile
 import androidx.core.util.writeBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,34 +21,45 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class ContOblio(val email: String, val cheie: String, val firma: FirmaOblio)
+data class ContOblio(val email: String, val cheie: String, val firma: FirmaOblio) {
+    fun json() = JSONObject().put("email", email).put("cheie", cheie).put("cif", firma.cif).put("firma", firma.company).toString()
+    companion object { fun dinJson(s: String) = JSONObject(s).let { ContOblio(it.getString("email"), it.getString("cheie"), FirmaOblio(it.getString("cif"), it.getString("firma"))) } }
+}
 
-/** Ține contul Oblio criptat cu o cheie din Android Keystore, care nu poate ieși din telefon. Nu intră în copii de siguranță. */
-class Seif(c: Context) {
-    private val fisier = AtomicFile(File(c.noBackupFilesDir, "oblio"))
+/** Ține un secret criptat cu o cheie din Android Keystore, care nu poate ieși din telefon. Nu intră în copii de siguranță. */
+open class Seif(c: Context, private val nume: String) {
+    private val fisier = AtomicFile(File(c.noBackupFilesDir, "$nume.sigur"))
     private fun cheie(): SecretKey {
-        (KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey("oblio", null) as? SecretKey)?.let { return it }
+        (KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(nume, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(KeyGenParameterSpec.Builder("oblio", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            init(KeyGenParameterSpec.Builder(nume, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
-    fun salveaza(c: ContOblio) {
-        val j = JSONObject().put("email", c.email).put("cheie", c.cheie).put("cif", c.firma.cif).put("firma", c.firma.company).toString()
+    open fun salveaza(text: String) {
         val a = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, cheie()) }
-        fisier.writeBytes(a.iv + a.doFinal(j.encodeToByteArray()))
+        fisier.writeBytes(a.iv + a.doFinal(text.encodeToByteArray()))
     }
-    fun citeste(): ContOblio? {
+    open fun citeste(): String? {
         if (!fisier.baseFile.exists()) return null
         val b = fisier.readFully()
         val a = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, cheie(), GCMParameterSpec(128, b, 0, 12)) }
-        val j = try { JSONObject(a.doFinal(b, 12, b.size - 12).decodeToString()) } catch (_: java.security.GeneralSecurityException) { throw EroareCuMesaj("Telefonul nu mai poate citi cheia Oblio salvată. Conectează din nou contul.") }
-        return ContOblio(j.getString("email"), j.getString("cheie"), FirmaOblio(j.getString("cif"), j.getString("firma")))
+        return try { a.doFinal(b, 12, b.size - 12).decodeToString() } catch (_: java.security.GeneralSecurityException) { throw EroareCuMesaj("Telefonul nu mai poate citi datele de conectare salvate. Conectează din nou contul.") }
     }
-    fun sterge() { fisier.delete() }
+    open fun sterge() { fisier.delete() }
 }
 
 class Raspuns(val cod: Int, val text: String)
 object Retea {
+    suspend fun octeti(url: String, metoda: String, corp: ByteArray?, tip: String, autorizare: String?): Pair<Int, ByteArray> = withContext(Dispatchers.IO) {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = metoda; c.instanceFollowRedirects = false; c.connectTimeout = 15_000; c.readTimeout = 60_000; c.useCaches = false
+            autorizare?.let { c.setRequestProperty("Authorization", it) }
+            if (corp != null) { c.doOutput = true; c.setFixedLengthStreamingMode(corp.size); c.setRequestProperty("Content-Type", tip); c.outputStream.use { it.write(corp) } }
+            val cod = c.responseCode
+            cod to ((if (cod < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0))
+        } finally { c.disconnect() }
+    }
     /** Nu urmează redirecționări: una ar putea trimite cheia la altă adresă. */
     suspend fun cere(url: String, post: String? = null, tip: String = "application/x-www-form-urlencoded", autorizare: String? = null, urmeaza: Boolean = false): Raspuns = withContext(Dispatchers.IO) {
         val c = URL(url).openConnection() as HttpURLConnection

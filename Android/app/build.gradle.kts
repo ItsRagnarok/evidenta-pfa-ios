@@ -1,11 +1,11 @@
 plugins { id("com.android.application"); kotlin("plugin.compose") }
 
-/** Valori din mediu sau din gradle.properties; lipsa lor lasă aplicația fără abonament, cu totul deschis. */
+/** Valori din mediu sau din gradle.properties; fără SERVER, aplicația merge doar pe telefon, fără cont. */
 fun valoare(nume: String) = (System.getenv(nume) ?: findProperty(nume) as String?).orEmpty()
 
 android {
     namespace = "ro.evidentapfa.app"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "ro.evidentapfa.app"
         minSdk = 28
@@ -13,8 +13,7 @@ android {
         versionCode = valoare("VERSIUNE").toIntOrNull() ?: 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "SERVER_LICENTE", "\"${valoare("SERVER_LICENTE")}\"")
-        buildConfigField("String", "CHEIE_LICENTE", "\"${valoare("CHEIE_LICENTE")}\"")
+        buildConfigField("String", "SERVER", "\"${valoare("SERVER")}\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     androidResources { localeFilters += "ro" }

@@ -1,0 +1,99 @@
+package ro.evidentapfa.app
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import ro.evidentapfa.core.*
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+class EcraneTest {
+    @get:Rule val r = createAndroidComposeRule<ComponentActivity>()
+    private fun porneste(e: Evidenta? = Demo.evidenta, inchis: Boolean = false, pregateste: (Depozit) -> Unit = {}): Depozit {
+        val d = Depozit(e, Demo.azi, null, null, oblio = Demo.oblio).also(pregateste)
+        r.setContent { Tema(inchis) { CompositionLocalProvider(LocalDepozit provides d) { Radacina() } } }
+        return d
+    }
+    private fun poza(nume: String, nod: SemanticsNodeInteraction = r.onAllNodes(isRoot()).onLast()) { r.waitForIdle(); val f = File(System.getProperty("capturi")!!, "$nume.png"); f.parentFile!!.mkdirs(); f.outputStream().use { nod.captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    private fun apasa(t: String) = r.onAllNodes(hasText(t) and hasClickAction()).onFirst().performClick()
+    private fun simbol(t: String) = r.onAllNodesWithContentDescription(t).onFirst().performClick()
+    private fun exista(t: String) = r.onAllNodes(hasText(t, substring = true) or hasContentDescription(t, substring = true)).onFirst().assertExists()
+    private fun deruleaza(t: String) = r.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(t, substring = true))
+
+    @Test fun acasa() {
+        porneste { runBlocking { it.noiOblio = ImportOblio.din(it.oblio.facturi("x", "1", Demo.azi, Demo.azi), it.evidenta!!.registru, 2026, Demo.azi) } }
+        val t = Demo.evidenta.taxe(2026)!!.total
+        exista("${t.text} lei"); exista("${(Demo.evidenta.situatie(2026).venitNet - t).text} lei"); exista("Închide luna ianuarie"); exista("Încasări noi în Oblio: 2")
+        poza("01-acasa")
+        r.onNodeWithText("Urmează").performScrollTo(); poza("02-acasa-jos")
+        r.onNodeWithText("Închide luna ianuarie").performScrollTo().performClick(); exista("Importă extrasul bancar al lunii"); poza("03-subiect")
+    }
+    @Test fun intunecat() { porneste(inchis = true); poza("04-intunecat-acasa"); apasa("Registru"); poza("05-intunecat-registru"); apasa("Termene"); poza("06-intunecat-termene"); apasa("Taxe"); poza("07-intunecat-taxe") }
+    @Test fun registruSiModificare() {
+        val d = porneste(); apasa("Registru"); exista("14.200,00"); exista("De declarat în D301"); poza("08-registru")
+        r.onAllNodesWithText("Petrol Vest SRL").onFirst().performClick(); exista("Modifică plata"); exista("140,00 lei"); poza("09-modifica")
+        r.onNode(hasSetTextAction() and hasText("280,00")).performClick().performTextReplacement("300,50"); apasa("Salvează"); r.waitForIdle()
+        assertEquals(Bani(30_050), d.evidenta!!.registru.operatiuni.first { it.document == "BON-7" }.suma); exista("Registru")
+        simbol("Acțiuni pentru Petrol Vest SRL"); apasa("Șterge"); exista("Ștergi operațiunea?"); poza("10-sterge"); r.onAllNodes(hasText("Șterge") and hasClickAction()).onLast().performClick(); r.waitForIdle()
+        assertTrue(d.evidenta!!.registru.operatiuni.none { it.document == "BON-7" })
+        simbol("Luna precedentă"); exista("Noiembrie 2026"); simbol("Acțiuni"); apasa("Închide luna"); r.onAllNodes(hasText("Închide luna") and hasClickAction()).onLast().performClick(); r.waitForIdle()
+        assertTrue(d.evidenta!!.registru.esteInchisa(2026, 11)); exista("lună închisă")
+    }
+    @Test fun adaugaIncasare() {
+        val d = porneste(); val n = d.evidenta!!.registru.operatiuni.size
+        r.onNodeWithText("Adaugă").performClick(); r.onNodeWithText("Salvează").assertIsNotEnabled()
+        r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("1.234,56"); r.onNode(hasSetTextAction() and hasText("Factură sau bon, număr")).performTextInput("MD-99"); r.onNode(hasSetTextAction() and hasText("Client")).performTextInput("Client Nou SRL"); poza("11-incasare")
+        apasa("Salvează"); r.waitForIdle()
+        assertEquals(n + 1, d.evidenta!!.registru.operatiuni.size); assertEquals(Bani(123_456), d.evidenta!!.registru.operatiuni.last().suma)
+    }
+    @Test fun adaugaPlata() {
+        val d = porneste(); r.onNodeWithText("Adaugă").performClick(); apasa("Plată")
+        r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("7200"); deruleaza("Categorie"); r.onNodeWithText("Categorie").performClick(); r.onNodeWithText("Echipament").performScrollTo().performClick(); exista("De la 5.000 lei se scade treptat"); deruleaza("Amortizare: 36 luni"); poza("12-plata")
+        r.onNodeWithContentDescription("Renunță").performClick(); exista("Renunți la modificări?"); apasa("Renunță la ele"); r.waitForIdle(); assertEquals(Demo.evidenta, d.evidenta)
+    }
+    @Test fun taxeSiDeclaratie() { porneste(); apasa("Taxe"); exista("${Demo.evidenta.taxe(2026)!!.total.text} lei"); poza("13-taxe"); deruleaza("Declarația unică"); apasa("Declarația unică"); exista("Bază CASS"); poza("14-declaratie") }
+    @Test fun termeneSiGhiduri() {
+        val d = porneste(); apasa("Termene"); poza("15-termene"); r.onNode(hasText("D301, TVA", substring = true) and hasClickAction()).performClick(); exista("TVA de plătit, 21%"); poza("16-d301")
+        apasa("Am făcut asta"); r.waitForIdle(); assertTrue(d.evidenta!!.termene(2026).any { it.fel == Termen.Fel.d301 && d.evidenta!!.esteGata(it) })
+        simbol("Înapoi"); apasa("Cum fac?"); poza("17-cum-fac"); r.onNode(hasSetTextAction()).performTextInput("strainatate"); r.waitForIdle(); exista("Cumpăr din străinătate"); r.onAllNodesWithText("Abia am început").assertCountEquals(0)
+    }
+    @Test fun inventar() { porneste(); apasa("Termene"); r.onNode(hasText("Inventar la final de an") and hasClickAction()).performClick(); apasa("Completează și fă PDF-ul"); exista("Sold în bancă"); poza("18-inventar") }
+    @Test fun setari() {
+        val d = porneste(); simbol("Setări"); poza("19-setari"); deruleaza("Salarii brute în 2026"); r.onNode(hasSetTextAction() and hasText("Salarii brute", substring = true)).performTextInput("60000"); deruleaza("Pensionar"); apasa("Pensionar"); apasa("Salvează"); r.waitForIdle()
+        assertEquals(Bani.lei(60_000), d.evidenta!!.salarii(2026)); assertTrue(d.evidenta!!.persoana.pensionar)
+    }
+    @Test fun stergeTot() { val d = porneste(); simbol("Setări"); deruleaza("Șterge toate datele"); apasa("Șterge toate datele"); r.onNode(hasText("Șterge tot") and hasClickAction()).assertIsNotEnabled(); apasa("Am înțeles că nu se mai pot recupera"); apasa("Șterge tot"); r.waitForIdle(); assertNull(d.evidenta); exista("Ce formă ai?") }
+    @Test fun pornire() {
+        val d = porneste(null); poza("20-pornire"); r.onNode(hasSetTextAction()).performTextInput("Ion Test II"); r.onNode(hasText("II") and hasClickAction()).performScrollTo().performClick(); apasa("Continuă"); apasa("Continuă"); r.onNode(hasText("Angajat") and hasClickAction()).performClick(); poza("21-pornire-3"); apasa("Începe"); r.waitForIdle()
+        assertEquals(Profil(Forma.ii, Regim.real), d.evidenta!!.profil); assertEquals(Bani.lei(24_300), d.evidenta!!.salarii(2026)); exista("0,00 lei")
+    }
+    @Test fun oblio() {
+        val d = porneste { runBlocking { it.noiOblio = ImportOblio.din(it.oblio.facturi("x", "1", Demo.azi, Demo.azi), it.evidenta!!.registru, 2026, Demo.azi) } }
+        r.onNodeWithText("Încasări noi în Oblio: 2").performScrollTo().performClick(); poza("22-oblio-conectare")
+        r.onNode(hasSetTextAction() and hasText("Emailul din Oblio")).performTextInput("a@b.ro"); r.onNode(hasSetTextAction() and hasText("Cheia secretă API")).performTextInput("gresita"); apasa("Conectează"); r.waitForIdle(); exista("Oblio nu a acceptat"); apasa("OK")
+        r.onNode(hasSetTextAction() and hasText("Cheia secretă API")).performTextReplacement("cheie"); apasa("Conectează"); r.waitForIdle(); apasa("Caută încasările din 2026"); r.waitForIdle(); poza("23-oblio"); apasa("Importă 2"); r.waitForIdle()
+        assertEquals(2, d.evidenta!!.registru.operatiuni.count { it.sursa?.startsWith("oblio:") == true })
+    }
+    @Test fun extras() {
+        val d = Depozit(Demo.evidenta, Demo.azi, null, null)
+        r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { ExtrasEcran(rememberNavController(), Demo.extras) } } }
+        exista("Recunoscute"); exista("pare să fie deja în registru"); exista("alege categoria"); poza("24-extras"); r.onNodeWithText("Atelier Lemn SRL").performClick(); r.waitForIdle(); poza("25-ce-este")
+        r.onNodeWithText("Categorie").performClick(); r.onNode(hasText("Materiale și marfă") and hasClickAction()).performClick(); apasa("Gata"); r.waitForIdle(); exista("Importă 3")
+    }
+    @Test fun norma() { porneste(Demo.evidenta.copy(profil = Profil(Forma.pfa, Regim.norma), norme = mapOf(2026 to Bani.lei(52_000)))); exista("22.550,00 lei"); exista("din plafonul de 25.000 euro"); poza("26-norma") }
+    @Test fun versiuneNoua() {
+        fun j(t: String, u: String) = """{"tag_name":"$t","html_url":"$u"}"""
+        val u = "https://github.com/ItsRagnarok/evidenta-pfa-ios/releases/tag/android-9"
+        assertEquals(u, Actualizare.maiNoua(j("android-9", u), 8)); assertNull(Actualizare.maiNoua(j("android-9", u), 9)); assertNull(Actualizare.maiNoua(j("v9", u), 1)); assertNull(Actualizare.maiNoua(j("android-9", "https://altul.ro"), 1))
+    }
+}

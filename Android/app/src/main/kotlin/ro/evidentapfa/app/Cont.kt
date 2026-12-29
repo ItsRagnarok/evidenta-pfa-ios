@@ -1,0 +1,180 @@
+package ro.evidentapfa.app
+
+import android.content.Context
+import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import android.util.AtomicFile
+import androidx.core.util.writeBytes
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import ro.evidentapfa.core.Evidenta
+import java.io.File
+import java.security.MessageDigest
+
+data class StareCont(val email: String, val accesPana: Long, val proba: Boolean, val abonament: Boolean, val seOpreste: Boolean)
+
+/**
+ * Contul utilizatorului și copia evidenței din el. Telefonul lucrează mereu pe copia lui, și fără internet;
+ * ce se schimbă pleacă în cont când se poate. Fără server configurat la compilare, aplicația rămâne doar pe telefon.
+ */
+class Cont(context: Context?, private val server: String = BuildConfig.SERVER, private val seif: Seif? = context?.let { Seif(it, "cont") }) {
+    enum class Sincron { salvat, seSalveaza, faraInternet, conflict, oprit, faraAcces }
+
+    private val meta = context?.let { AtomicFile(File(it.noBackupFilesDir, "cont.json")) }
+    /** Al cui e registrul de pe telefon. Stă lângă registru, inclusiv în copia de siguranță, ca datele unui client să nu ajungă în contul altuia. */
+    private val fisierProprietar = context?.let { AtomicFile(File(it.filesDir, "proprietar")) }
+    var proprietar: String? = null; private set
+    val pornit = server.isNotEmpty()
+    var stare by mutableStateOf<StareCont?>(null); private set
+    var sincron by mutableStateOf(Sincron.salvat); private set
+    /** Evidența din cont, când diferă și ea, și cea de pe telefon. Alege utilizatorul. */
+    var conflict by mutableStateOf<Evidenta?>(null); private set
+    /** Crește la fiecare schimbare locală; ecranul principal pornește sincronizarea după ea. */
+    var schimbari by mutableIntStateOf(0); private set
+    /** Serverul nu păstrează încă documente. */
+    var documenteOprite by mutableStateOf(false); private set
+
+    private var token: String? = null
+    private var baza = 0
+    private var murdar = false
+    private val documenteDeTrimis = mutableSetOf<Int>()
+    private val documenteStiute = mutableMapOf<Int, String>()
+    private var revizieConflict = 0
+    private val lacat = Mutex()
+
+    val conectat get() = !pornit || stare != null
+    val acces get() = !pornit || (stare?.accesPana ?: 0) > System.currentTimeMillis() / 1000
+
+    init {
+        proprietar = fisierProprietar?.takeIf { it.baseFile.exists() }?.readFully()?.decodeToString()
+        if (pornit && meta != null) try {
+            token = seif?.citeste()
+            if (meta.baseFile.exists()) JSONObject(meta.readFully().decodeToString()).let { j ->
+                baza = j.getInt("baza"); murdar = j.getBoolean("murdar"); stare = if (token != null) citesteStare(j.getJSONObject("stare")) else null
+                j.getJSONArray("deTrimis").let { a -> repeat(a.length()) { documenteDeTrimis += a.getInt(it) } }
+                j.getJSONObject("stiute").let { s -> s.keys().forEach { documenteStiute[it.toInt()] = s.getString(it) } }
+            }
+        } catch (_: Exception) { token = null; stare = null }   // se cere din nou intrarea; evidența de pe telefon rămâne
+    }
+    private fun citesteStare(j: JSONObject) = StareCont(j.getString("email"), j.getLong("accesPana"), j.getBoolean("proba"), j.getBoolean("abonament"), j.getBoolean("seOpreste"))
+    private fun tineMinte() {
+        val s = stare ?: return
+        meta?.writeBytes(JSONObject().put("baza", baza).put("murdar", murdar).put("deTrimis", JSONArray(documenteDeTrimis)).put("stiute", JSONObject(documenteStiute.mapKeys { "${it.key}" }))
+            .put("stare", JSONObject().put("email", s.email).put("accesPana", s.accesPana).put("proba", s.proba).put("abonament", s.abonament).put("seOpreste", s.seOpreste)).toString().encodeToByteArray())
+    }
+
+    class Refuz(val cod: Int, m: String, val date: JSONObject) : EroareCuMesaj(m)
+    private suspend fun brut(metoda: String, cale: String, corp: ByteArray?, tip: String = "application/json"): ByteArray {
+        val r = Retea.octeti("$server$cale", metoda, corp, tip, token?.let { "Bearer $it" })
+        if (r.first == 200) return r.second
+        val j = try { JSONObject(r.second.decodeToString()) } catch (_: Exception) { JSONObject() }
+        throw Refuz(r.first, j.optString("eroare").ifEmpty { "Serverul nu a putut răspunde acum. Încearcă mai târziu." }, j)
+    }
+    private suspend fun cere(metoda: String, cale: String, corp: JSONObject? = null) = JSONObject(brut(metoda, cale, corp?.toString()?.encodeToByteArray()).decodeToString())
+
+    fun esteAlLui(email: String) = proprietar == null || proprietar == email.trim().lowercase()
+    suspend fun trimiteCod(email: String) { cere("POST", "/cod", JSONObject().put("email", email.trim())) }
+    suspend fun intra(email: String, cod: String, areEvidenta: Boolean) {
+        // Verificarea stă aici, nu doar în ecran: registrul altui cont nu are voie să plece în contul acesta.
+        if (areEvidenta && !esteAlLui(email)) throw EroareCuMesaj("Pe telefon sunt datele contului $proprietar.")
+        val r = cere("POST", "/intra", JSONObject().put("email", email.trim()).put("cod", cod.trim()).put("dispozitiv", "${Build.MANUFACTURER} ${Build.MODEL}"))
+        token = r.getString("token").also { seif?.salveaza(it) }
+        val s = citesteStare(r.getJSONObject("cont"))
+        // La reintrarea în același cont continuăm de unde am rămas. Un registru fără proprietar, făcut înainte de conturi, devine al acestui cont.
+        if (proprietar != s.email || !areEvidenta) { baza = 0; murdar = areEvidenta; documenteDeTrimis.clear(); documenteStiute.clear() }
+        proprietar = s.email; fisierProprietar?.writeBytes(s.email.encodeToByteArray())
+        stare = s; tineMinte(); schimbari++
+    }
+
+    fun schimbat() { if (pornit && token != null) { murdar = true; tineMinte(); schimbari++ } }
+    fun documentSchimbat(id: Int) { if (pornit && token != null) { documenteDeTrimis += id; tineMinte(); schimbari++ } }
+
+    suspend fun sincronizeaza(d: Depozit) {
+        if (!pornit || token == null) return
+        lacat.withLock {
+            sincron = Sincron.seSalveaza
+            sincron = try {
+                val c = cere("GET", "/cont")
+                stare = citesteStare(c); tineMinte()
+                if (!evidenta(d, c.getInt("revizie"))) Sincron.conflict
+                else { documente(d); if (murdar || documenteDeTrimis.isNotEmpty() && !documenteOprite) if (acces) Sincron.oprit else Sincron.faraAcces else Sincron.salvat }
+            } catch (e: kotlinx.coroutines.CancellationException) { sincron = Sincron.oprit; throw e } catch (e: Refuz) {
+                when (e.cod) {
+                    401 -> { token = null; stare = null; seif?.sterge(); Sincron.oprit }
+                    402 -> Sincron.faraAcces
+                    else -> Sincron.oprit
+                }
+            } catch (_: java.io.IOException) { Sincron.faraInternet }
+        }
+    }
+
+    private suspend fun evidenta(d: Depozit, revizie: Int): Boolean {
+        if (revizie != baza || (d.evidenta == null && revizie > 0)) {
+            val r = cere("GET", "/evidenta")
+            val dinCont = r.optString("date").takeIf { !r.isNull("date") }?.let(Evidenta::dinJson)
+            val rev = r.getInt("revizie")
+            when {
+                dinCont == null -> { baza = 0; murdar = d.evidenta != null }
+                !murdar || d.evidenta == null || d.evidenta == dinCont -> { if (d.evidenta != dinCont) d.dinCont(dinCont); baza = rev; murdar = false }
+                else -> { conflict = dinCont; revizieConflict = rev; return false }
+            }
+            tineMinte()
+        }
+        val e = d.evidenta
+        if (murdar && e != null && acces) {
+            try { baza = cere("PUT", "/evidenta", JSONObject().put("baza", baza).put("date", e.json())).getInt("revizie") }
+            catch (x: Refuz) { if (x.cod == 409) return evidenta(d, x.date.optInt("revizie", -1)); throw x }
+            murdar = d.evidenta !== e   // dacă s-a schimbat între timp, mai pleacă o dată
+            tineMinte()
+        }
+        conflict = null
+        return true
+    }
+
+    private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+    private suspend fun documente(d: Depozit) {
+        val ids = d.evidenta?.registru?.operatiuni?.map { it.id }?.toSet() ?: return
+        val l = cere("GET", "/documente").getJSONArray("documente")
+        val inCont = (0 until l.length()).associate { i -> l.getJSONObject(i).let { it.getInt("id") to it.getString("amprenta") } }
+        documenteOprite = false
+        try {
+            for (id in ids - inCont.keys) if (d.document(id) != null) documenteDeTrimis += id
+            for (id in documenteDeTrimis.toList()) {
+                val f = d.document(id)
+                if (f != null && id in ids) { if (!acces) continue; val b = f.readBytes(); brut("PUT", "/documente/$id", b, "application/octet-stream"); documenteStiute[id] = sha(b) }
+                else { if (id in inCont) brut("DELETE", "/documente/$id", null); documenteStiute -= id }
+                documenteDeTrimis -= id; tineMinte()
+            }
+            for ((id, amprenta) in inCont) {
+                if (id !in ids) { if (!murdar) brut("DELETE", "/documente/$id", null); continue }
+                val local = d.document(id)
+                if (id in documenteDeTrimis || (local != null && documenteStiute[id] == amprenta)) continue
+                if (local == null || sha(local.readBytes()) != amprenta) { val b = brut("GET", "/documente/$id", null); if (sha(b) != amprenta) continue; d.documentDinCont(b, id) }
+                documenteStiute[id] = amprenta; tineMinte()
+            }
+        } catch (e: Refuz) { if (e.cod == 503) documenteOprite = true else throw e }
+    }
+
+    /** Rezolvă conflictul: rămâne evidența de pe telefon sau cea din cont. Serverul ține oricum copii zilnice, 60 de zile. */
+    suspend fun alege(d: Depozit, depeTelefon: Boolean) {
+        val c = conflict ?: return
+        if (depeTelefon) { baza = revizieConflict; murdar = true }
+        else { d.dinCont(c); d.stergeDocumentele(); documenteDeTrimis.clear(); documenteStiute.clear(); baza = revizieConflict; murdar = false }
+        conflict = null; tineMinte()
+        sincronizeaza(d)
+    }
+
+    val nesalvat get() = pornit && token != null && (murdar || documenteDeTrimis.isNotEmpty())
+    suspend fun adresaPlata(anual: Boolean): String = cere("POST", "/plata", JSONObject().put("plan", if (anual) "anual" else "lunar")).getString("adresa")
+    suspend fun adresaPortal(): String = cere("POST", "/portal", JSONObject()).getString("adresa")
+    suspend fun retrage() { cere("POST", "/retragere", JSONObject()); improspateaza() }
+    suspend fun improspateaza() { stare = citesteStare(cere("GET", "/cont")); tineMinte() }
+    suspend fun iesi() { try { cere("POST", "/iesire") } catch (_: java.io.IOException) { } ; uita() }
+    suspend fun stergeCont() { if (pornit && token != null) { cere("DELETE", "/cont"); uita() } }
+    fun uita() { token = null; stare = null; baza = 0; murdar = false; documenteDeTrimis.clear(); documenteStiute.clear(); conflict = null; seif?.sterge(); meta?.delete(); fisierProprietar?.delete(); proprietar = null; sincron = Sincron.salvat }
+}

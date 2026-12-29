@@ -153,3 +153,11 @@ test("ieșirea din cont oprește doar telefonul acela", async () => {
   await cere("POST", "/iesire", { token: a.token });
   assert.equal((await cere("GET", "/cont", { token: a.token })).cod, 401); assert.equal((await cere("GET", "/cont", { token: b.token })).cod, 200);
 });
+test("datele unui client nu se pot deschide din contul altuia, nici mutate direct în bază", async () => {
+  const a = await cont("sep1@exemplu.ro"), b = await cont("sep2@exemplu.ro");
+  await cere("PUT", "/evidenta", { token: a.token, corp: { baza: 0, date: evidenta("Secretul A") } }); await cere("PUT", "/evidenta", { token: b.token, corp: { baza: 0, date: evidenta("B") } });
+  assert.equal((await cere("GET", "/evidenta", { token: b.token })).j.date, evidenta("B"));
+  const r = await env.DB.prepare("SELECT date FROM evidente WHERE cont = ?").bind(await idCont("sep1@exemplu.ro")).first();
+  await env.DB.prepare("UPDATE evidente SET date = ? WHERE cont = ?").bind(new Uint8Array(r.date), await idCont("sep2@exemplu.ro")).run();
+  const x = await cere("GET", "/evidenta", { token: b.token }); assert.equal(x.cod, 500); assert.ok(!JSON.stringify(x.j).includes("Secretul"));
+});

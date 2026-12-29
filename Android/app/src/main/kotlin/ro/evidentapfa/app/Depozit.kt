@@ -6,13 +6,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.util.AtomicFile
+import android.util.AtomicFile
 import androidx.core.util.writeBytes
 import ro.evidentapfa.core.*
 import java.io.File
 
 /** Ține evidența în memorie și o scrie pe telefon la fiecare modificare. dosar = null: doar în memorie, pentru teste. */
-class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private val seif: Seif?, val oblio: ClientOblio = ClientOblio()) {
+class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private val seif: Seif?, val cont: Cont = Cont(null, ""), val oblio: ClientOblio = ClientOblio()) {
     var evidenta by mutableStateOf(evidenta); private set
     var eroareCitire by mutableStateOf<String?>(null); private set
     var azi by mutableStateOf(azi); private set
@@ -25,9 +25,13 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Salvează întâi pe disc; dacă scrierea eșuează, evidența din memorie rămâne cea veche. */
     fun inlocuieste(noua: Evidenta) {
         check(eroareCitire == null) { "Fișierul vechi nu poate fi citit." }
+        if (!cont.acces) throw EroareCuMesaj("Perioada gratuită sau abonamentul s-a încheiat. Datele rămân în cont; ca să adaugi sau să modifici, alege un abonament din Acasă.")
         fisier?.writeBytes(noua.json().encodeToByteArray())
         evidenta = noua
+        cont.schimbat()
     }
+    /** Evidența venită din cont: se scrie pe telefon, dar nu pleacă înapoi. */
+    fun dinCont(noua: Evidenta) { fisier?.writeBytes(noua.json().encodeToByteArray()); eroareCitire = null; evidenta = noua }
     fun modifica(f: (Evidenta) -> Evidenta) = inlocuieste(f(checkNotNull(evidenta)))
 
     // Documente atașate
@@ -35,7 +39,8 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Crește la fiecare document adăugat sau șters, ca listele să se redeseneze. */
     private var versiuneDocumente by mutableIntStateOf(0)
     fun document(id: Int): File? { versiuneDocumente; return bonuri?.let { d -> listOf("jpg", "pdf").map { File(d, "$id.$it") }.firstOrNull { it.exists() } } }
-    fun salveazaDocument(d: ByteArray, id: Int) {
+    fun salveazaDocument(d: ByteArray, id: Int) { documentDinCont(d, id); cont.documentSchimbat(id) }
+    fun documentDinCont(d: ByteArray, id: Int) {
         val dir = bonuri ?: return
         dir.mkdirs()
         val (tip, altul) = if (d.estePDF) "pdf" to "jpg" else "jpg" to "pdf"
@@ -46,9 +51,11 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic. */
     fun sterge(id: Int) {
         modifica { it.sterge(id) }
+        if (document(id) != null) cont.documentSchimbat(id)
         bonuri?.let { d -> listOf("jpg", "pdf").forEach { File(d, "$id.$it").delete() } }
         versiuneDocumente++
     }
+    fun stergeDocumentele() { bonuri?.deleteRecursively(); versiuneDocumente++ }
 
     /** Aplicația poate rămâne deschisă în fundal zile la rând. */
     fun actualizeazaZiua() {
@@ -59,8 +66,8 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     }
 
     // Oblio, verificat singur la deschidere
-    fun contOblio(): ContOblio? = seif?.citeste()
-    fun puneContOblio(c: ContOblio?) { if (c == null) seif?.sterge() else seif?.salveaza(c) }
+    fun contOblio(): ContOblio? = seif?.citeste()?.let(ContOblio::dinJson)
+    fun puneContOblio(c: ContOblio?) { if (c == null) seif?.sterge() else seif?.salveaza(c.json()) }
     /** Încasări noi găsite în Oblio, de confirmat. Nimic nu intră în registru de aici. */
     var noiOblio by mutableStateOf<ImportOblio?>(null)
     /** Facturi emise în Oblio care nu au ajuns în e-Factura. */
@@ -84,8 +91,8 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     }
     suspend fun facturiOblio(c: ContOblio, an: Int) = oblio.facturi(oblio.autentifica(c.email, c.cheie), c.firma.cif, Zi(an - 2, 1, 1), azi)
 
-    /** Golește aplicația. Dacă ceva nu se poate șterge, se oprește și registrul rămâne. */
-    fun stergeTot(context: Context?) {
+    /** Golește telefonul. Dacă ceva nu se poate șterge, se oprește și registrul rămâne. */
+    fun golesteTelefonul(context: Context?) {
         bonuri?.let { check(!it.exists() || it.deleteRecursively()) { "Documentele nu au putut fi șterse." } }
         seif?.sterge()
         fisier?.let { it.delete(); check(!it.baseFile.exists()) { "Registrul nu a putut fi șters." } }
@@ -95,7 +102,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
 
     companion object {
         fun dePeTelefon(c: Context): Depozit {
-            val d = Depozit(null, Zi.azi(), c.filesDir, Seif(c))
+            val d = Depozit(null, Zi.azi(), c.filesDir, Seif(c, "oblio"), Cont(c))
             val f = AtomicFile(File(c.filesDir, "evidenta.json"))
             if (f.baseFile.exists() || File(c.filesDir, "evidenta.json.bak").exists())
                 try { d.evidenta = Evidenta.dinJson(f.readFully().decodeToString()) } catch (e: Exception) { d.eroareCitire = e.message ?: e.javaClass.simpleName }
