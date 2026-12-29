@@ -6,13 +6,12 @@ on:
 permissions: { contents: read }
 jobs:
   proba:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: npm ci
@@ -20,8 +19,8 @@ jobs:
       - name: Biblioteci
         run: |
           mkdir -p "$RUNNER_TEMP/b" && cd "$RUNNER_TEMP/b" && npm init -y >/dev/null
-          npm i --ignore-scripts pdfjs-dist@6.5.438 tesseract.js@7.0.0 @tesseract.js-data/ron@1.0.0 @tesseract.js-data/eng@1.0.0 playwright@1.60.0
-          npm i esbuild && npx playwright install --with-deps chromium
+          npm i --ignore-scripts pdfjs-dist@6.5.438 tesseract.js@7.0.0 @tesseract.js-data/ron@1.0.0 @tesseract.js-data/eng@1.0.0 playwright@1.63.0
+          npm i esbuild@0.28.2 && node node_modules/esbuild/install.js && npx playwright install --with-deps chromium
       - name: Construiește și verifică motorul
         env: { GOOGLE_CLIENT: proba.apps.googleusercontent.com }
         run: |
