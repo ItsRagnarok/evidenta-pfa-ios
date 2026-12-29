@@ -1,0 +1,7 @@
+<resources>
+    <color name="fond">#111318</color>
+    <style name="Tema" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fond</item>
+        <item name="android:colorPrimary">@color/cobalt</item>
+    </style>
+</resources>

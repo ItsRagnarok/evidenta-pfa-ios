@@ -1,0 +1,166 @@
+package ro.evidentapfa.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable enum class Regim { real, norma }
+@Serializable enum class Forma { pfa, ii, `if` }
+@Serializable data class Profil(val forma: Forma, val regim: Regim)
+
+/** Ce există la 31 decembrie și nu se vede în registrul de încasări și plăți. Restul vine din evidență. */
+@Serializable
+data class Inventar(val banca: Bani = Bani.zero, val numerar: Bani = Bani.zero, val creante: Bani = Bani.zero, val datorii: Bani = Bani.zero, val bunuri: List<Bun> = emptyList()) {
+    @Serializable data class Bun(val id: Int, val nume: String, val valoare: Bani)
+}
+
+data class RandDocument(val text: String, val valoare: Bani, val total: Boolean = false)
+
+data class Termen(val fel: Fel, val data: Zi) {
+    enum class Fel { d204, d212, d301, d390, evidentaFiscala, inventar }
+    val cheie get() = "$fel-${data.iso}"
+    /** Luna pentru care se depune D301 sau D390: cea dinaintea termenului. */
+    val lunaDeclarata: Pair<Int, Int> get() = if (data.luna == 1) data.an - 1 to 12 else data.an to data.luna - 1
+}
+
+object Termene {
+    /** 5 zile lucrătoare de la emitere, fără ziua emiterii. */
+    fun eFactura(emisa: Zi) = emisa.plusLucratoare(5)
+
+    /** Obligațiile pentru un an de venit, pentru un neplătitor de TVA fără angajați. */
+    fun pentru(p: Profil, an: Int, /** data plății, din UE? */ achizitii: List<Pair<Zi, Boolean>> = emptyList()): List<Termen> {
+        val d212 = Zi(an + 1, 5, 25).mutatInZiLucratoare
+        val t = mutableListOf(Termen(Termen.Fel.d212, d212), Termen(Termen.Fel.evidentaFiscala, d212))
+        if (p.regim == Regim.real) {
+            t += Termen(Termen.Fel.inventar, Zi(an, 12, 31))
+            if (p.forma == Forma.`if`) t += Termen(Termen.Fel.d204, Zi(an + 1, 2, Zi.zileInLuna(an + 1, 2)).mutatInZiLucratoare)
+        }
+        for (luna in 1..12) {
+            val a = achizitii.filter { it.first.an == an && it.first.luna == luna }
+            if (a.isEmpty()) continue
+            val data = (if (luna == 12) Zi(an + 1, 1, 25) else Zi(an, luna + 1, 25)).mutatInZiLucratoare
+            t += Termen(Termen.Fel.d301, data)
+            if (a.any { it.second }) t += Termen(Termen.Fel.d390, data)
+        }
+        return t.sortedWith(compareBy({ it.data }, { it.fel.name }))
+    }
+}
+
+/** Tot ce salvează aplicația, într-un singur document. Numele câmpurilor sunt cele din aplicația de iPhone. */
+@Serializable
+data class Evidenta(
+    val versiune: Int = 1,
+    val nume: String,
+    val profil: Profil,
+    val persoana: SituatiePersonala = SituatiePersonala(),
+    /** Norma anuală ajustată, pe an de venit. */
+    val norme: Map<Int, Bani> = emptyMap(),
+    val pierderi: List<Pierdere> = emptyList(),
+    val registru: Registru = Registru(),
+    val mijloaceFixe: List<MijlocFix> = emptyList(),
+    val blocare: Boolean = false,
+    private val locuriDeMunca: List<Angajare>? = null,
+    private val salariiPeAn: Map<Int, Bani>? = null,
+    private val inventare: Map<Int, Inventar>? = null,
+    private val termeneBifate: Set<String>? = null,
+    private val cotaIF: Int? = null,
+) {
+    /** Partea ta din venitul întreprinderii familiale, în procente. La PFA și II e mereu 100. */
+    val cota get() = if (profil.forma == Forma.`if`) cotaIF ?: 100 else 100
+    fun cuCota(c: Int) = copy(cotaIF = c.coerceIn(1, 100))
+    fun venitNetPropriu(an: Int) = situatie(an).venitNet.procent(cota)
+
+    fun inventar(an: Int) = inventare?.get(an) ?: Inventar()
+    fun cuInventar(i: Inventar, an: Int) = copy(inventare = inventare.orEmpty() + (an to i))
+    fun esteGata(t: Termen) = termeneBifate?.contains(t.cheie) ?: false
+    fun bifeaza(t: Termen, gata: Boolean) = copy(termeneBifate = if (gata) termeneBifate.orEmpty() + t.cheie else termeneBifate.orEmpty() - t.cheie)
+
+    val angajari get() = locuriDeMunca.orEmpty()
+    fun cuAngajari(a: List<Angajare>) = copy(locuriDeMunca = a)
+    /** Salariile din anul dat: din locurile de muncă sau, dacă nu sunt trecute, totalul scris de mână. */
+    fun salarii(an: Int): Bani = if (angajari.isNotEmpty()) angajari.totalDe { it.total(an) }
+        else salariiPeAn?.get(an) ?: if (an <= 2026) persoana.salarii else Bani.zero
+    fun cuSalarii(b: Bani, an: Int) = copy(salariiPeAn = salariiPeAn.orEmpty() + (an to b))
+
+    fun incasare(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, esteVenit: Boolean = true, sursa: String? = null): Pair<Evidenta, Int> =
+        registru.adauga(data, document, explicatie, suma, mod, felIncasare(esteVenit), sursa = sursa).let { (r, id) -> copy(registru = r) to id }
+
+    /** Importă încasările alese. Dacă una nu se poate scrie, evidența rămâne neschimbată. */
+    fun importa(propuneri: List<PropunereImport>): Evidenta = propuneri.filter { it.sePoateAlege }.fold(this) { e, p ->
+        if (e.areSursa(p.id)) e else e.incasare(p.data, p.document, p.client, p.suma, p.mod, sursa = p.id).first
+    }
+    internal fun areSursa(s: String) = registru.operatiuni.any { it.sursa == s && !registru.esteStornata(it.id) }
+    private fun felIncasare(v: Boolean) = if (v) FelOperatiune.Venit else FelOperatiune.IncasareNeimpozabila
+
+    fun plata(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie, procent: Int = 100, autoExclusiv: Boolean = false, origine: Origine = Origine.romania, luniAmortizare: Int = 36, sursa: String? = null): Pair<Evidenta, Int> {
+        val (r, id) = registru.adauga(data, document, explicatie, suma, mod, categorie.fel(suma, procent, autoExclusiv), categorie, origine, sursa)
+        return copy(registru = r, mijloaceFixe = mijloaceFixe + amortizat(id, categorie, explicatie, suma, data, luniAmortizare)) to id
+    }
+    fun modificaIncasare(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, esteVenit: Boolean) =
+        copy(registru = registru.modifica(id, data, document, explicatie, suma, mod, felIncasare(esteVenit)), mijloaceFixe = faraMijloc(id))
+    fun modificaPlata(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie, procent: Int = 100, autoExclusiv: Boolean = false, origine: Origine = Origine.romania, luniAmortizare: Int = 36) =
+        copy(registru = registru.modifica(id, data, document, explicatie, suma, mod, categorie.fel(suma, procent, autoExclusiv), categorie, origine),
+            mijloaceFixe = faraMijloc(id) + amortizat(id, categorie, explicatie, suma, data, luniAmortizare))
+    fun sterge(id: Int) = copy(registru = registru.sterge(id), mijloaceFixe = faraMijloc(id))
+    private fun faraMijloc(id: Int) = mijloaceFixe.filter { it.operatiune != id }
+    private fun amortizat(id: Int, c: Categorie, denumire: String, suma: Bani, data: Zi, luni: Int) =
+        if (c == Categorie.echipament && suma >= Praguri.mijlocFix) listOf(MijlocFix(denumire, suma, data, maxOf(1, luni), id)) else emptyList()
+    fun storneaza(id: Int, data: Zi, motiv: String) = copy(registru = registru.storneaza(id, data, motiv).first)
+    fun inchideLuna(an: Int, luna: Int) = copy(registru = registru.inchideLuna(an, luna))
+
+    private val mijloaceActive get() = mijloaceFixe.filter { m -> m.operatiune?.let { !registru.esteStornata(it) } ?: true }
+    fun situatie(an: Int) = SituatieAnuala(registru, mijloaceActive, an)
+
+    /** null dacă nu avem regulile anului sau, la normă, lipsește norma. */
+    fun taxe(an: Int): RezultatTaxe? {
+        val reguli = ReguliFiscale.pentru(an) ?: return null
+        val p = persoana.copy(salarii = salarii(an))
+        return when (profil.regim) {
+            Regim.real -> CalculTaxe.sistemReal(venitNetPropriu(an), reguli, pierderi, p)
+            Regim.norma -> norme[an]?.let { CalculTaxe.norma(it, reguli, p) }
+        }
+    }
+    fun termene(an: Int) = Termene.pentru(profil, an, registru.cronologic(an)
+        .filter { it.origine != Origine.romania && it.storneaza == null && !registru.esteStornata(it.id) }.map { it.data to (it.origine == Origine.ue) })
+
+    /** Rândurile Registrului-inventar (cod 14-1-2/b). */
+    fun randuriInventar(an: Int): List<RandDocument> {
+        val i = inventar(an)
+        return mijloaceActive.filter { it.pusInFunctiune.an <= an }.map { RandDocument("Mijloc fix: ${it.denumire}", it.valoare) } +
+            i.bunuri.filter { it.nume.isNotEmpty() }.map { RandDocument("Obiect de inventar: ${it.nume}", it.valoare) } +
+            RandDocument("Disponibil în contul bancar la 31 decembrie", i.banca) + RandDocument("Numerar în casă la 31 decembrie", i.numerar) +
+            listOfNotNull(RandDocument("Creanțe: facturi emise și neîncasate", i.creante).takeIf { i.creante > Bani.zero }, RandDocument("Datorii: facturi primite și neplătite", i.datorii).takeIf { i.datorii > Bani.zero })
+    }
+
+    /** Rândurile Registrului de evidență fiscală (OMFP 3254/2017). La normă se completează doar veniturile. */
+    fun randuriEvidentaFiscala(an: Int): List<RandDocument> {
+        val s = situatie(an)
+        val brut = RandDocument("Venit brut din activități independente", s.venitBrut, true)
+        if (profil.regim != Regim.real) return listOf(brut)
+        val ops = registru.cronologic(an)
+        return listOf(brut) + Categorie.entries.mapNotNull { c ->
+            ops.filter { (it.categorie ?: Categorie.altele) == c }.totalDe { it.dedusDirect }.takeIf { it != Bani.zero }?.let { RandDocument(c.nume, it) }
+        } + listOfNotNull(
+            RandDocument("Protocol, în limita a 2%", s.protocolDedus).takeIf { s.protocolDedus != Bani.zero },
+            RandDocument("Amortizarea mijloacelor fixe", s.amortizare).takeIf { s.amortizare != Bani.zero },
+            RandDocument("Total cheltuieli deductibile", s.cheltuieliDeductibile, true),
+            RandDocument(if (s.venitNet < Bani.zero) "Pierdere netă anuală" else "Venit net anual", s.venitNet.abs, true))
+    }
+
+    /** Serviciile din străinătate plătite într-o lună, fără cele stornate. */
+    fun achizitiiExterne(an: Int, luna: Int, doarUE: Boolean = false) = registru.cronologic(an, luna).filter {
+        !it.fel.esteIncasare && it.origine != Origine.romania && (!doarUE || it.origine == Origine.ue) && it.storneaza == null && !registru.esteStornata(it.id)
+    }
+    /** Cât ar trebui să fie în bancă și în casă după registru, de comparat cu extrasul. */
+    fun soldDinRegistru(pana: Zi) = registru.operatiuni.filter { it.data <= pana }.fold(Total()) { t, o -> t.adauga(if (o.fel.esteIncasare) o.suma else -o.suma, o.mod) }
+
+    /** Prima lună cu operațiuni, încheiată și neînchisă încă. */
+    fun lunaDeInchis(azi: Zi): Pair<Int, Int>? = registru.operatiuni.map { it.data.an to it.data.luna }
+        .filter { (a, l) -> a * 12 + l < azi.an * 12 + azi.luna && !registru.esteInchisa(a, l) }.minByOrNull { (a, l) -> a * 12 + l }
+
+    fun json() = format.encodeToString(serializer(), this)
+
+    companion object {
+        private val format = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
+        fun dinJson(s: String): Evidenta = format.decodeFromString(serializer(), s)
+    }
+}

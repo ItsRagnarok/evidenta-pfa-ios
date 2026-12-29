@@ -1,0 +1,60 @@
+plugins { id("com.android.application"); kotlin("plugin.compose") }
+
+/** Valori din mediu sau din gradle.properties; lipsa lor lasă aplicația fără abonament, cu totul deschis. */
+fun valoare(nume: String) = (System.getenv(nume) ?: findProperty(nume) as String?).orEmpty()
+
+android {
+    namespace = "ro.evidentapfa.app"
+    compileSdk = 37
+    defaultConfig {
+        applicationId = "ro.evidentapfa.app"
+        minSdk = 28
+        targetSdk = 37
+        versionCode = valoare("VERSIUNE").toIntOrNull() ?: 1
+        versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "SERVER_LICENTE", "\"${valoare("SERVER_LICENTE")}\"")
+        buildConfigField("String", "CHEIE_LICENTE", "\"${valoare("CHEIE_LICENTE")}\"")
+    }
+    buildFeatures { compose = true; buildConfig = true }
+    androidResources { localeFilters += "ro" }
+    signingConfigs {
+        if (valoare("SEMNATURA_FISIER").isNotEmpty()) create("lansare") {
+            storeFile = file(valoare("SEMNATURA_FISIER")); storePassword = valoare("SEMNATURA_PAROLA"); keyAlias = "evidenta"; keyPassword = valoare("SEMNATURA_PAROLA")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true; isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "reguli.pro")
+            signingConfig = signingConfigs.findByName("lansare")
+        }
+    }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    testOptions { unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "3g"; it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2"); it.systemProperty("robolectric.graphicsMode", "NATIVE"); it.systemProperty("capturi", rootProject.file("capturi").path) } } }
+    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    lint { checkReleaseBuilds = false; disable += "MissingTranslation" }
+}
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+
+dependencies {
+    implementation(project(":core"))
+    val bom = platform("androidx.compose:compose-bom:2026.12.00")
+    implementation(bom)
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
+    implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.biometric:biometric:1.4.0")
+    implementation("androidx.work:work-runtime:2.12.0")
+    implementation("androidx.browser:browser:1.10.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    for (c in listOf("testImplementation", "androidTestImplementation")) {
+        c(bom); c("androidx.compose.ui:ui-test-junit4"); c("androidx.test.ext:junit:1.3.0"); c("junit:junit:4.13.2")
+    }
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}

@@ -8,3 +8,12 @@ DerivedData/
 *.mobileprovision
 .env*
 App/Info.plist
+*.jks
+*.keystore
+Android/.gradle/
+Android/.kotlin/
+Android/build/
+Android/*/build/
+Android/capturi/
+Android/local.properties
+Server/node_modules/

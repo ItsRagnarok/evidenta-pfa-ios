@@ -1,0 +1,10 @@
+<resources>
+    <string name="nume">Evidența PFA</string>
+    <string name="adauga_plata">Adaugă ca plată</string>
+    <color name="cobalt">#2337E0</color>
+    <color name="fond">#FBFBFF</color>
+    <style name="Tema" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/fond</item>
+        <item name="android:colorPrimary">@color/cobalt</item>
+    </style>
+</resources>
