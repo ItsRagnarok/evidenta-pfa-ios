@@ -51,6 +51,7 @@ import java.time.ZoneId
     fun intra() = fa { d.cont.intra(email, cod, d.evidenta != null); d.cont.sincronizeaza(d) }
     var altCont by remember { mutableStateOf(false) }
     if (altCont) Confirma("Intri cu alt cont?", "Pe telefon sunt datele contului ${d.cont.proprietar}. Ca să nu se amestece, ele se șterg de pe acest telefon și rămân în contul lor. Ce nu apucase să se salveze în cont se pierde.", "Șterge și continuă", renunta = { altCont = false }) { fa { d.cont.uita(); d.golesteTelefonul(context); d.cont.trimiteCod(email); cod = ""; trimis = true } }
+    BaraDeSusAlba()
     Surface(Modifier.fillMaxSize(), color = Cobalt, contentColor = Color.White) {
         Column(Modifier.safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) {
             Logo(Modifier.border(1.dp, Color.White.copy(alpha = .4f), RoundedCornerShape(22.dp)))
@@ -148,6 +149,7 @@ fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 100
         Column(Modifier.weight(1f)) { Text(t, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text(s) }
         Icon(if (ales) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null)
     }
+    BaraDeSusAlba()
     Surface(Modifier.fillMaxSize(), color = Cobalt, contentColor = Color.White) {
         Column(Modifier.safeDrawingPadding().padding(20.dp), Arrangement.spacedBy(18.dp)) {
             Row(Modifier.semantics { contentDescription = "Pasul ${pas + 1} din 3" }, Arrangement.spacedBy(5.dp)) { repeat(3) { Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = if (it <= pas) 1f else .3f))) } }

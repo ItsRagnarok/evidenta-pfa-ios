@@ -32,6 +32,7 @@ import ro.evidentapfa.core.*
     val s = e.situatie(d.an)
     val t = e.taxe(d.an)
     val c = LocalContext.current
+    BaraDeSusAlba()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 96.dp), Arrangement.spacedBy(20.dp)) {
         Column {
             Row(Modifier.fillMaxWidth().background(Cobalt).statusBarsPadding().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {

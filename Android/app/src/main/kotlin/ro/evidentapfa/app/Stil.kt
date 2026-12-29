@@ -176,3 +176,15 @@ class Erori {
 }
 @Composable fun Eticheta(text: String) = Text(text, Modifier.padding(top = 4.dp).clip(RoundedCornerShape(7.dp)).background(Portocaliu).padding(8.dp, 3.dp), Cerneala, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
 @Composable fun Patrat(fond: Color, marime: Dp, continut: @Composable BoxScope.() -> Unit) = Box(Modifier.size(marime).clip(RoundedCornerShape(16.dp)).background(fond), Alignment.Center) { CompositionLocalProvider(LocalContentColor provides Cerneala) { continut() } }
+
+/** Pe ecranele cu albastru sus, ceasul și bateria se scriu cu alb. */
+@Composable fun BaraDeSusAlba() {
+    val v = androidx.compose.ui.platform.LocalView.current
+    val inchis = isSystemInDarkTheme()
+    DisposableEffect(v) {
+        val b = v.context.activitate()?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, v) }
+        b?.isAppearanceLightStatusBars = false
+        onDispose { b?.isAppearanceLightStatusBars = !inchis }
+    }
+}
+tailrec fun android.content.Context.activitate(): android.app.Activity? = when (this) { is android.app.Activity -> this; is android.content.ContextWrapper -> baseContext.activitate(); else -> null }

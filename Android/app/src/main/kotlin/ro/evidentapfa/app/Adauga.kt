@@ -190,4 +190,3 @@ internal class Formular {
 }
 val ORIGINI = listOf(Origine.romania to "România", Origine.ue to "UE", Origine.afaraUE to "Afara UE")
 internal class FormularVM : androidx.lifecycle.ViewModel() { val f = Formular() }
-private tailrec fun android.content.Context.activitate(): android.app.Activity? = when (this) { is android.app.Activity -> this; is android.content.ContextWrapper -> baseContext.activitate(); else -> null }
