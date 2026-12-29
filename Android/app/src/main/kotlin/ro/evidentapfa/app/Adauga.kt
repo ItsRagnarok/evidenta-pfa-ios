@@ -77,7 +77,7 @@ internal class Formular {
     fun proceseaza(x: ByteArray) {
         f.poza = x; f.citeste = true
         lucru.launch {
-            val b = try { CititorBon.citeste(c, x) } catch (y: CancellationException) { throw y } catch (_: Exception) { BonCitit() }
+            val b = try { CititorBon.citeste(c, x) } catch (y: CancellationException) { throw y } catch (y: Exception) { android.util.Log.w("EvidentaPFA", "citirea documentului", y); BonCitit() }
             f.citeste = false; f.citit = b.total != null
             b.furnizor?.let { if (f.explicatie.isEmpty() || f.explicatie == f.explicatieAuto) { f.explicatie = it; f.explicatieAuto = it } }
             b.numar?.let { if (f.document.isEmpty() || f.document == f.documentAuto) { f.document = it; f.documentAuto = it } }

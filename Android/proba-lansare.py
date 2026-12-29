@@ -26,16 +26,16 @@ def gaseste(t, exact=False, clasa="", s=25):
         for n in acum:
             if (n[0] == t or n[1] == t if exact else t in n[0] or t in n[1]) and clasa in n[2]: return n
         time.sleep(1)
-    poza("esec"); print("PE ECRAN:", [n[0] or n[1] for n in ecran() if n[0] or n[1]]); print(adb("logcat", "-d", "-t", "80", "*:E")); sys.exit(f"Nu apare: {t}")
+    poza("esec"); print("PE ECRAN:", [n[0] or n[1] for n in ecran() if n[0] or n[1]]); print(adb("logcat", "-d", "-s", "EvidentaPFA")); print(adb("logcat", "-d", "-t", "60", "*:E")); sys.exit(f"Nu apare: {t}")
 def apasa(t, **k): n = gaseste(t, **k); adb("shell", "input", "tap", str(n[3]), str(n[4])); time.sleep(1.2)
 def scrie(t): adb("shell", "input", "text", t.replace(" ", "%s")); time.sleep(.8)
 
 # Un bon fictiv, ca PDF
 linii = ["PETROL VEST SRL", "CIF: RO1590082", "MOTORINA 280,00", "TOTAL LEI 280,00", time.strftime("DATA: %d-%m-%Y", time.gmtime(time.time() - 86400 if time.gmtime().tm_mday > 1 else None))]
 c = "BT /F1 26 Tf 60 700 Td 44 TL " + " ".join(f"({l}) Tj T*" for l in linii) + " ET"
-o = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>", f"<</Length {len(c)}>>stream\n{c}\nendstream", "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+o = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>", f"<</Length {len(c)}>>\nstream\n{c}\nendstream", "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
 p, poz = "%PDF-1.4\n", []
-for i, x in enumerate(o, 1): poz.append(len(p)); p += f"{i} 0 obj{x}endobj\n"
+for i, x in enumerate(o, 1): poz.append(len(p)); p += f"{i} 0 obj\n{x}\nendobj\n"
 xr = len(p); p += f"xref\n0 {len(o) + 1}\n0000000000 65535 f \n" + "".join(f"{x:010d} 00000 n \n" for x in poz) + f"trailer<</Size {len(o) + 1}/Root 1 0 R>>\nstartxref\n{xr}\n%%EOF"
 open("bon-proba.pdf", "w").write(p); adb("push", "bon-proba.pdf", "/sdcard/Download/bon-proba.pdf"); adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/bon-proba.pdf")
 
