@@ -22,9 +22,12 @@ struct SetariView: View {
                 if let b = Binding($ciorna) {
                     Section("Activitate") {
                         TextField("Nume", text: b.nume)
-                        Picker("Formă", selection: b.profil.forma) { Text("PFA").tag(Forma.pfa); Text("II").tag(Forma.ii); Text("IF").tag(Forma.if) }
-                        if b.wrappedValue.profil.forma == .if { Stepper("Partea ta din venit: \(b.wrappedValue.cota)%", value: b.cota, in: 1...100) }
-                        Picker("Impozitare", selection: b.profil.regim) { Text("Sistem real").tag(Regim.real); Text("Normă de venit").tag(Regim.norma) }
+                        Picker("Formă", selection: Binding { b.wrappedValue.profil.forma } set: { f in
+                            b.wrappedValue.profil.forma = f
+                            if !f.poateNorma { b.wrappedValue.profil.regim = .real }
+                        }) { ForEach(Forma.allCases, id: \.self) { Text($0.nume).tag($0) } }
+                        if b.wrappedValue.profil.forma.seImparte { Stepper("Partea ta din venit: \(b.wrappedValue.cota)%", value: b.cota, in: 1...100) }
+                        if b.wrappedValue.profil.forma.poateNorma { Picker("Impozitare", selection: b.profil.regim) { Text("Sistem real").tag(Regim.real); Text("Normă de venit").tag(Regim.norma) } }
                         if b.wrappedValue.profil.regim == .norma {
                             CampBani(titlu: "Norma pe \(String(depozit.an)), lei", text: $norma)
                             Text("Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate.").font(.footnote).foregroundStyle(.secondary)
@@ -116,7 +119,7 @@ struct SetariView: View {
     }
     private func rezumatSalariu(_ t: Bani, _ an: Int) -> String {
         guard let prag = ReguliFiscale.pentru(an)?.salarii(6) else { return "" }
-        if t == .zero { return "Dacă în \(String(an)) ai avut salarii brute de cel puțin \(prag.lei) lei, nu plătești completarea până la CASS minimă pentru PFA." }
+        if t == .zero { return "Dacă în \(String(an)) ai avut salarii brute de cel puțin \(prag.lei) lei, nu plătești completarea până la CASS minimă pentru activitate." }
         return "În \(String(an)): circa \(t.lei) lei. " + (t >= prag
             ? "Ești peste pragul de \(prag.lei) lei, deci nu plătești completarea până la CASS minimă."
             : "Ești sub pragul de \(prag.lei) lei, deci completarea până la CASS minimă rămâne. Verifică dacă ai trecut brutul.")

@@ -7,7 +7,7 @@
 
 ## Descriere
 
-Ai PFA, II sau IF și îți ții singur evidența? Aplicația asta e făcută pentru tine.
+Ai PFA, II, IF sau un cabinet și îți ții singur evidența? Aplicația asta e făcută pentru tine.
 
 Vezi oricând cât ai încasat, cât pui deoparte pentru taxe și cât îți rămâne.
 

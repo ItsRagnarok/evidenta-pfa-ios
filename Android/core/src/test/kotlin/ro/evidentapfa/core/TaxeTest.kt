@@ -79,4 +79,13 @@ class TermeneTest {
         assertTrue(Termene.pentru(Profil(Forma.`if`, Regim.real), 2026).any { it.fel == Termen.Fel.d204 })
         assertTrue(cifValid("RO 1590082")); assertFalse(cifValid("1590083")); assertFalse(cifValid("abc"))
     }
+
+    /** Un cabinet are aceleași taxe ca un PFA în sistem real; cabinetele asociate împart venitul și depun D204, ca întreprinderea familială. */
+    @Test fun profesiiLiberale() {
+        fun e(f: Forma) = Evidenta(nume = "T", profil = Profil(f, Regim.real)).incasare(Zi(2026, 3, 1), "F1", "Client", Bani.lei(120_000), Mod.banca).first
+        assertEquals(e(Forma.pfa).taxe(2026), e(Forma.cabinet).taxe(2026)); assertEquals(e(Forma.pfa).termene(2026), e(Forma.cabinet).termene(2026))
+        assertEquals(e(Forma.`if`).cuCota(40).taxe(2026), e(Forma.asociate).cuCota(40).taxe(2026)); assertTrue(e(Forma.asociate).termene(2026).any { it.fel == Termen.Fel.d204 })
+        assertEquals(listOf(Forma.cabinet, Forma.asociate), Forma.entries.filter { !it.poateNorma })
+        val c = e(Forma.asociate).cuCota(40); assertEquals(c, Evidenta.dinJson(c.json()))
+    }
 }

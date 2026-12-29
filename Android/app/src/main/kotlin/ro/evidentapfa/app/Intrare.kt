@@ -167,15 +167,13 @@ fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 100
                 when (pas) {
                     0 -> {
                         TitluAlb("Ce formă ai?", "Pentru cei care își țin singuri evidența: neplătitori de TVA, fără angajați.")
-                        CampAlb("Numele, de exemplu Ana Marin PFA", nume, KeyboardOptions(KeyboardCapitalization.Words)) { nume = it }
-                        optiune("PFA", "Persoană fizică autorizată", forma == Forma.pfa) { forma = Forma.pfa }
-                        optiune("II", "Întreprindere individuală", forma == Forma.ii) { forma = Forma.ii }
-                        optiune("IF", "Întreprindere familială. Partea ta din venit o pui apoi în Setări.", forma == Forma.`if`) { forma = Forma.`if` }
+                        CampAlb("Numele activității", nume, KeyboardOptions(KeyboardCapitalization.Words)) { nume = it }
+                        for (f in Forma.entries) optiune(f.nume, f.explicatie, forma == f) { forma = f; if (!f.poateNorma) regim = Regim.real }
                     }
                     1 -> {
                         TitluAlb("Cum ești impozitat?", "Scrie în Declarația unică depusă anul acesta.")
                         optiune("Sistem real", "Plătești în funcție de ce încasezi și ce cheltuiești. Ții registrele complete.", regim == Regim.real) { regim = Regim.real }
-                        optiune("Normă de venit", "Plătești la o sumă fixă pe an, stabilită pe județ și activitate.", regim == Regim.norma) { regim = Regim.norma }
+                        if (!forma.poateNorma) Text("Profesiile liberale sunt impozitate doar în sistem real.") else optiune("Normă de venit", "Plătești la o sumă fixă pe an, stabilită pe județ și activitate.", regim == Regim.norma) { regim = Regim.norma }
                         if (regim == Regim.norma) CampAlb("Norma ta pe ${d.an}, în lei", norma, KeyboardOptions(keyboardType = KeyboardType.Decimal)) { norma = it }
                     }
                     else -> {

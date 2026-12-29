@@ -175,4 +175,17 @@ final class EvidentaTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(e.lunaDeInchis(azi: Zi(2026, 12, 9))) == (2026, 10)); e.inchideLuna(an: 2026, luna: 10)
         XCTAssertNil(e.lunaDeInchis(azi: Zi(2026, 12, 9))); XCTAssertTrue(try XCTUnwrap(e.lunaDeInchis(azi: Zi(2027, 1, 1))) == (2026, 12))
     }
+
+    /// Un cabinet are aceleași taxe ca un PFA în sistem real; cabinetele asociate împart venitul și depun D204.
+    func testProfesiiLiberale() throws {
+        func e(_ f: Forma) throws -> Evidenta {
+            var x = Evidenta(nume: "T", profil: .init(forma: f, regim: .real)); x.cota = 40
+            try x.incasare(data: Zi(2026, 3, 1), document: "F1", explicatie: "Client", suma: .lei(120_000), mod: .banca)
+            return x
+        }
+        XCTAssertEqual(try e(.pfa).taxe(an: 2026)?.total, try e(.cabinet).taxe(an: 2026)?.total)
+        XCTAssertEqual(try e(.if).taxe(an: 2026)?.total, try e(.asociate).taxe(an: 2026)?.total)
+        XCTAssertTrue(try e(.asociate).termene(anVenit: 2026).contains { $0.fel == .d204 })
+        XCTAssertEqual(Forma.allCases.filter { !$0.poateNorma }, [.cabinet, .asociate])
+    }
 }

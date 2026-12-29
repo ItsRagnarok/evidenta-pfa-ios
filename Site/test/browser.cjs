@@ -1,0 +1,89 @@
+// Proba aplicației din browser, de la prima intrare până la ștergerea contului: node browser.cjs <adresa> <folder poze>
+const { chromium } = require("playwright"), assert = require("node:assert"), fs = require("node:fs");
+const [U, P] = process.argv.slice(2); fs.mkdirSync(P, { recursive: true });
+const poza = (p, n) => p.screenshot({ path: `${P}/${n}.png` });
+(async () => {
+  const b = await chromium.launch(), erori = []; globalThis.nav = b; globalThis.erori = erori;
+  const nou = async (o = {}) => {
+    const c = await b.newContext({ locale: "ro-RO", viewport: { width: 1280, height: 860 }, permissions: ["clipboard-read", "clipboard-write"], ...o });
+    // În locul scriptului Google: un buton care dă un bilet semnat cu cheia de probă.
+    await c.route("https://accounts.google.com/gsi/client", (r) => r.fulfill({ contentType: "text/javascript", body: `window.google={accounts:{id:{disableAutoSelect(){},initialize(o){this.o=o},renderButton(e){const b=document.createElement("button");b.textContent="Continuă cu Google";b.onclick=async()=>this.o.callback({credential:await(await fetch("/test/bilet?email="+(window.emailProba||"ana@gmail.com"))).text()});e.append(b)}}}}` }));
+    const p = await c.newPage(); p.setDefaultTimeout(12000);
+    p.on("console", (m) => { if (m.type() === "error" && !/401|409|422/.test(m.text())) erori.push(m.text()); }); p.on("pageerror", (e) => erori.push("pagina: " + e.message));
+    return p;
+  };
+  const camp = (p, n) => p.getByLabel(n, { exact: false }).first();
+  const but = (p, n) => p.getByRole("button", { name: n, exact: true });
+  const adauga = async (p, x) => {
+    await p.goto(U + "/app/#/adauga/0"); if (x.plata) await p.getByRole("radio", { name: "Plată" }).click();
+    await camp(p, "Suma, lei").fill(x.suma); await camp(p, "Factură sau bon").fill(x.doc); await camp(p, x.plata ? "Furnizor" : "Client").fill(x.nume);
+    if (x.data) await camp(p, "Data").fill(x.data); if (x.categorie) await camp(p, "Categorie").selectOption({ label: x.categorie });
+    await but(p, "Salvează").first().click(); await p.getByText(x.nume).first().waitFor();
+  };
+
+  const p = await nou();
+  await p.goto(U + "/app/"); await but(p, "Continuă cu Google").waitFor(); await poza(p, "01-intrare"); await but(p, "Continuă cu Google").click();
+  await p.getByRole("heading", { name: "Ce formă ai?" }).waitFor(); assert(await but(p, "Continuă").isDisabled());
+  await camp(p, "Numele activității").fill("Ana Marin"); await p.getByRole("button", { name: /Cabinet individual/ }).click(); await poza(p, "02-forma"); await but(p, "Continuă").click();
+  assert.equal(await p.getByRole("button", { name: /Normă de venit/ }).count(), 0, "cabinetul nu are normă"); await but(p, "Înapoi").click();
+  await p.getByRole("button", { name: /^PFA/ }).click(); await but(p, "Continuă").click(); assert.equal(await p.getByRole("button", { name: /Normă de venit/ }).count(), 1);
+  await but(p, "Continuă").click(); await but(p, "Începe").click(); await p.getByText("îți rămân după taxe").waitFor(); await poza(p, "03-gol");
+  console.log("intrare și primii pași: bine");
+
+  await adauga(p, { suma: "150.000", doc: "AM 1", nume: "Studio Nord", data: "2026-10-05" }); await poza(p, "04-registru");
+  await adauga(p, { plata: true, suma: "30000", doc: "F 22", nume: "Colaborator", data: "2026-10-08" });
+  await p.goto(U + "/app/#/acasa"); await p.getByText("îți rămân după taxe").waitFor();
+  const bani = (await p.locator(".bani").innerText()).replace(/\s+/g, " "); console.log("Acasă:", bani); assert(bani.includes("75.330,00") && bani.includes("44.670,00") && bani.includes("30.000,00")); await poza(p, "05-acasa");
+  assert.equal(await p.evaluate(() => document.cookie), "", "cheia nu se poate citi din pagină"); assert.equal(await p.evaluate(() => localStorage.length + sessionStorage.length), 0);
+
+  // „Telefonul”: același cont, altă sesiune, direct la server.
+  const api = async (m, c, t, x) => { const r = await fetch(U + "/api" + c, { method: m, headers: t ? { Authorization: "Bearer " + t } : {}, body: x && JSON.stringify(x) }); return r.json(); };
+  const tel = (await api("POST", "/google", null, { bilet: await (await fetch(U + "/test/bilet?email=ana@gmail.com")).text() })).token;
+  const telefon = async (nume, id) => { const v = await api("GET", "/evidenta", tel), e = JSON.parse(v.date), o = structuredClone(e.registru.operatiuni[0]); Object.assign(o, { id, document: "TEL " + id, explicatie: nume, suma: { valoare: 100000 } }); e.registru.operatiuni.push(o); const r = await api("PUT", "/evidenta", tel, { baza: v.revizie, date: JSON.stringify(e) }); assert(r.revizie, JSON.stringify(r)); };
+  await p.goto(U + "/app/#/adauga/0"); await camp(p, "Suma, lei").fill("200"); await camp(p, "Factură sau bon").fill("AM 2"); await camp(p, "Client").fill("Din browser"); await camp(p, "Data").fill("2026-10-20");
+  await telefon("De pe telefon", 3); await but(p, "Salvează").first().click(); await p.getByText("Din browser").first().waitFor(); assert(await p.getByText("De pe telefon").first().isVisible(), "ce s-a adăugat pe telefon rămâne");
+  const dupa = JSON.parse((await api("GET", "/evidenta", tel)).date).registru.operatiuni; assert.deepEqual(dupa.map((o) => o.id).sort(), [1, 2, 3, 4]); console.log("telefon și browser în același timp: nimic pierdut");
+
+  // Facturi: PDF cu text, apoi poză citită cu OCR.
+  const f = await nou(); await f.setContent(`<body style="font:18px Arial;padding:30px;background:#fff"><h2>FACTURA seria HX nr. 4471</h2><p>Furnizor: Hartie Exact SRL</p><p>CIF: RO12345674</p><p>Data emiterii: 12.10.2026</p><table width=100%><tr><td>Rechizite</td><td align=right>1.000,00</td></tr><tr><td>TVA 21%</td><td align=right>210,00</td></tr><tr><td><b>TOTAL DE PLATA</b></td><td align=right><b>1.210,00 lei</b></td></tr></table></body>`);
+  const pdf = await f.pdf(), png = await f.screenshot(); await f.context().close();
+  const citit = async (fisier) => { await p.goto(U + "/app/#/registru"); await p.goto(U + "/app/#/adauga/0"); await p.getByRole("radio", { name: "Plată" }).click(); const t = Date.now(); await p.locator("input[type=file]").first().setInputFiles(fisier); await p.getByText(/Document atașat/).waitFor({ timeout: 45000 }); const r = [await camp(p, "Suma, lei").inputValue(), await camp(p, "Data").inputValue(), await camp(p, "Factură sau bon").inputValue(), await camp(p, "Furnizor").inputValue()]; console.log(fisier.name, (Date.now() - t) / 1000 + " s", r); return r; };
+  const r1 = await citit({ name: "factura.pdf", mimeType: "application/pdf", buffer: pdf }); assert.equal(r1[0], "1.210,00"); assert.equal(r1[1], "2026-10-12"); assert(/4471/.test(r1[2]) && r1[3] === "Hartie Exact SRL"); await poza(p, "06-document");
+  await but(p, "Salvează").first().click(); await p.getByRole("button", { name: "Vezi documentul" }).waitFor(); assert.equal((await api("GET", "/documente", tel)).documente.length, 1);
+  const [fila] = await Promise.all([p.context().waitForEvent("page"), p.getByRole("button", { name: "Vezi documentul" }).click()]); await fila.waitForURL(/^blob:/).catch(() => {}); await fila.close();
+  const r2 = await citit({ name: "poza.png", mimeType: "image/png", buffer: png }); assert.equal(r2[0], "1.210,00"); assert.equal(r2[1], "2026-10-12"); assert(await p.getByText(/Ai deja în registru/).isVisible());
+  await p.locator("a[aria-label='Înapoi']").click(); await but(p, "Renunță la ele").click(); await p.getByText("îți rămân după taxe").waitFor();
+
+  // Extras bancar
+  await p.goto(U + "/app/#/extras"); await p.locator("input[type=file]").first().setInputFiles({ name: "extras.csv", mimeType: "text/csv", buffer: Buffer.from("Data;Partener;Detalii;Debit;Credit\n03.12.2026;ORANGE ROMANIA;abonament;55,20;\n04.12.2026;Papetaria Mea;hartie;100,00;\n05.12.2026;Client Nou SRL;factura 9;;2.500,00\n") });
+  await p.getByText("ORANGE ROMANIA").waitFor(); await poza(p, "07-extras"); await p.getByRole("checkbox", { name: /Papetaria/ }).click(); await camp(p, "Categorie").selectOption({ label: "Materiale și marfă" }); await but(p, "Gata").click();
+  await p.getByRole("checkbox", { name: /Client Nou/ }).click(); await but(p, "Importă 3").click(); await p.getByText("Mișcările sunt în registru").waitFor(); assert(await p.getByText("Client Nou SRL").first().isVisible());
+
+  // Oblio, cu cheie greșită și apoi bună
+  await p.goto(U + "/app/#/oblio"); await camp(p, "Emailul din Oblio").fill("ana@exemplu.ro"); await camp(p, "Cheia secretă").fill("gresita"); await but(p, "Conectează").click(); await p.getByText("Oblio nu a acceptat").waitFor(); await but(p, "Am înțeles").click();
+  await camp(p, "Cheia secretă").fill("buna"); await but(p, "Conectează").click(); await p.getByText("CIF 12345674").waitFor(); await but(p, "Caută încasările din 2026").click(); await p.getByText("Client din Oblio").waitFor(); await poza(p, "08-oblio"); await but(p, "Importă 1").click(); await p.getByText("Încasările sunt în registru").waitFor();
+
+  // Toate ecranele, pe calculator și pe telefon
+  const stare = await p.context().storageState(), m = await nou({ storageState: stare, viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+  for (const [n, r] of [["acasa", "acasa"], ["registru", "registru/24321"], ["adauga", "adauga/2"], ["taxe", "taxe"], ["termene", "termene"], ["declaratie", "declaratie/2026"], ["inventar", "inventar/2026"], ["cumfac", "cumfac"], ["subiect", "subiect/efactura"], ["setari", "setari"], ["abonament", "abonament"], ["sterge", "sterge"]]) for (const [q, k] of [[p, "c"], [m, "m"]]) {
+    await q.goto(`${U}/app/#/${r}`); await q.locator("main").waitFor(); await q.waitForTimeout(120); await q.screenshot({ path: `${P}/${k}-${n}.png` });
+    const x = await q.evaluate(() => ({ lat: document.documentElement.scrollWidth - innerWidth, gol: [...document.querySelectorAll("button,a,input,select")].filter((e) => !(e.textContent.trim() || e.getAttribute("aria-label") || e.closest("label")?.textContent.trim())).length })); assert(x.lat <= 0 && x.gol === 0, `${k}-${n} ${JSON.stringify(x)}`);
+  }
+  await p.goto(U + "/app/#/termene"); await p.getByText("Declarația unică și plata").first().click(); await p.getByText("Am făcut asta").click(); await p.waitForTimeout(400); await poza(p, "09-termen");
+
+  // Documentul de semnat
+  await p.goto(U + "/app/#/registru/24321"); await p.evaluate(() => { window.print = () => {}; }); await p.locator("header .meniu summary").click(); await p.getByRole("button", { name: "Registrul lunii (PDF)" }).click(); await p.waitForTimeout(200); await p.pdf({ path: `${P}/registru.pdf`, preferCSSPageSize: true });
+  // Stornare, închidere, copie
+  await p.locator(".operatiune .meniu summary").first().click(); await but(p, "Stornează").first().click(); await poza(p, "10-intrebare"); await p.locator("dialog").getByRole("button", { name: "Stornează" }).click(); await p.waitForTimeout(500);
+  await p.locator("header .meniu summary").click(); await but(p, "Închide luna").click(); await p.locator("dialog").getByRole("button", { name: "Închide luna" }).click(); await p.getByText("Corectezi doar prin stornare").waitFor();
+  await p.goto(U + "/app/#/setari"); const [d] = await Promise.all([p.waitForEvent("download"), but(p, "Descarcă o copie").click()]); JSON.parse(fs.readFileSync(await d.path(), "utf8"));
+
+  // Alt cont nu vede nimic; perioada încheiată lasă doar citirea
+  const z = await nou(); await z.addInitScript(() => { window.emailProba = "ion@gmail.com"; }); await z.goto(U + "/app/"); await but(z, "Continuă cu Google").click(); await z.getByRole("heading", { name: "Ce formă ai?" }).waitFor(); console.log("alt cont: gol");
+  for (const h of [{}, { "X-TinCont": "1", Origin: "https://rau.ro" }]) assert.equal((await fetch(U + "/web/cont", { headers: h })).status, 403);
+  await fetch(U + "/test/expira"); await p.goto(U + "/app/#/acasa"); await p.reload(); await p.getByText("Perioada gratuită s-a încheiat").waitFor(); await p.getByRole("link", { name: "Adaugă", exact: true }).click(); await p.getByRole("heading", { name: "Abonament" }).waitFor(); await poza(p, "11-incheiat");
+  // Ieșirea și ștergerea
+  await p.goto(U + "/app/#/setari"); await but(p, "Ieși din cont").click(); await p.locator("dialog").getByRole("button", { name: "Ieși" }).click(); await but(p, "Continuă cu Google").waitFor(); assert.equal((await p.context().cookies()).filter((c) => c.name.startsWith("__Host")).length, 0, "cookie-urile se șterg");
+  await but(p, "Continuă cu Google").click(); await p.getByText("îți rămân după taxe").waitFor(); await p.goto(U + "/app/#/sterge"); await p.getByText("Am înțeles că nu se mai pot").click(); await but(p, "Șterge tot").click(); await p.getByText("au fost șterse").waitFor(); assert((await api("GET", "/cont", tel)).eroare);
+  assert.deepEqual(erori, []); console.log("TOTUL BINE"); await b.close();
+})().catch(async (e) => { console.error(e, globalThis.erori); let i = 0; for (const c of nav.contexts()) for (const q of c.pages()) await q.screenshot({ path: `${P}/oprit-${i++}.png` }).catch(() => {}); process.exit(1); });

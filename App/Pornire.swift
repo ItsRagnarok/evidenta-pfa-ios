@@ -23,16 +23,18 @@ struct Pornire: View {
                     switch pas {
                     case 0:
                         titlu("Ce formă ai?", "Pentru cei care își țin singuri evidența: neplătitori de TVA, fără angajați.")
-                        TextField("", text: $nume, prompt: Text("Numele, de exemplu Ana Marin PFA").foregroundStyle(.gray))
+                        TextField("", text: $nume, prompt: Text("Numele activității").foregroundStyle(.gray))
                             .foregroundStyle(Color.cerneala).tint(.cobalt).padding(16)
                             .background(.white, in: .rect(cornerRadius: 16)).accessibilityIdentifier("nume")
-                        optiune("PFA", "Persoană fizică autorizată", forma == .pfa) { forma = .pfa }
-                        optiune("II", "Întreprindere individuală", forma == .ii) { forma = .ii }
-                        optiune("IF", "Întreprindere familială. Partea ta din venit o pui apoi în Setări.", forma == .if) { forma = .if }
+                        ForEach(Forma.allCases, id: \.self) { f in
+                            optiune(f.nume, f.explicatie, forma == f) { forma = f; if !f.poateNorma { regim = .real } }
+                        }
                     case 1:
                         titlu("Cum ești impozitat?", "Scrie în Declarația unică depusă anul acesta.")
                         optiune("Sistem real", "Plătești în funcție de ce încasezi și ce cheltuiești. Ții registrele complete.", regim == .real) { regim = .real }
-                        optiune("Normă de venit", "Plătești la o sumă fixă pe an, stabilită pe județ și activitate.", regim == .norma) { regim = .norma }
+                        if forma.poateNorma {
+                            optiune("Normă de venit", "Plătești la o sumă fixă pe an, stabilită pe județ și activitate.", regim == .norma) { regim = .norma }
+                        } else { Text("Profesiile liberale sunt impozitate doar în sistem real.") }
                         if regim == .norma {
                             TextField("", text: $norma, prompt: Text("Norma ta pe \(String(depozit.an)), în lei").foregroundStyle(.gray)).keyboardType(.decimalPad)
                                 .foregroundStyle(Color.cerneala).tint(.cobalt).padding(16).background(.white, in: .rect(cornerRadius: 16))

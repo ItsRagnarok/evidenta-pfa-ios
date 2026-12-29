@@ -1,5 +1,24 @@
 public enum Regim: String, Codable, CaseIterable, Sendable { case real, norma }
-public enum Forma: String, Codable, CaseIterable, Sendable { case pfa, ii, `if` }
+/// Formele care pot ține singure evidența, în partidă simplă (OMFP 170/2015). Societățile (SRL, SA) nu intră aici: Legea 82/1991, art. 10.
+public enum Forma: String, Codable, CaseIterable, Sendable {
+    case pfa, ii, `if`, cabinet, asociate
+    public var nume: String {
+        switch self { case .pfa: "PFA"; case .ii: "II"; case .if: "IF"; case .cabinet: "Cabinet individual"; case .asociate: "Cabinete asociate" }
+    }
+    public var explicatie: String {
+        switch self {
+        case .pfa: "Persoană fizică autorizată"
+        case .ii: "Întreprindere individuală"
+        case .if: "Întreprindere familială. Partea ta din venit o pui apoi în Setări."
+        case .cabinet: "Profesie liberală: medic, avocat, psiholog, arhitect, notar sau altă profesie reglementată"
+        case .asociate: "Asociere fără personalitate juridică. Partea ta din venit o pui apoi în Setări."
+        }
+    }
+    /// Venitul se împarte între membri, iar asocierea depune D204.
+    public var seImparte: Bool { self == .if || self == .asociate }
+    /// Profesiile liberale nu pot fi impozitate la normă de venit (Codul fiscal, art. 69).
+    public var poateNorma: Bool { self != .cabinet && self != .asociate }
+}
 
 public struct Profil: Codable, Equatable, Sendable {
     public var forma: Forma, regim: Regim
@@ -27,7 +46,7 @@ public enum Termene {
         var t = [Termen(fel: .d212, data: d212), Termen(fel: .evidentaFiscala, data: d212)]
         if p.regim == .real {
             t.append(Termen(fel: .inventar, data: Zi(an, 12, 31)))
-            if p.forma == .if { t.append(Termen(fel: .d204, data: Zi(an + 1, 2, Zi.zileInLuna(an + 1, 2)).mutatInZiLucratoare)) }
+            if p.forma.seImparte { t.append(Termen(fel: .d204, data: Zi(an + 1, 2, Zi.zileInLuna(an + 1, 2)).mutatInZiLucratoare)) }
         }
         for luna in 1...12 {
             let a = achizitii.filter { $0.data.an == an && $0.data.luna == luna }

@@ -58,9 +58,9 @@ import ro.evidentapfa.core.*
         } }
         grup("Activitate", if (x.profil.regim == Regim.norma) "Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate." else null) {
             CampText("Nume", x.nume) { x = x.copy(nume = it) }
-            Alegere("Formă", x.profil.forma, listOf(Forma.pfa to "PFA", Forma.ii to "II", Forma.`if` to "IF")) { x = x.copy(profil = x.profil.copy(forma = it)) }
-            if (x.profil.forma == Forma.`if`) Pas("Partea ta din venit: ${x.cota}%", x.cota, 1..100) { x = x.cuCota(it) }
-            Alegere("Impozitare", x.profil.regim, listOf(Regim.real to "Sistem real", Regim.norma to "Normă de venit")) { x = x.copy(profil = x.profil.copy(regim = it)) }
+            Alegere("Formă", x.profil.forma, Forma.entries.map { it to it.nume }) { x = x.copy(profil = Profil(it, if (it.poateNorma) x.profil.regim else Regim.real)) }
+            if (x.profil.forma.seImparte) Pas("Partea ta din venit: ${x.cota}%", x.cota, 1..100) { x = x.cuCota(it) }
+            if (x.profil.forma.poateNorma) Alegere("Impozitare", x.profil.regim, listOf(Regim.real to "Sistem real", Regim.norma to "Normă de venit")) { x = x.copy(profil = x.profil.copy(regim = it)) }
             if (x.profil.regim == Regim.norma) CampBani("Norma pe $an, lei", norma) { norma = it }
         }
         grup("Situația ta", "Ultima opțiune: pornește-o dacă plătești CASS și pentru venituri din chirii, dividende sau dobânzi de cel puțin 6 salarii minime pe an.") {
@@ -82,7 +82,7 @@ import ro.evidentapfa.core.*
         }
         val total = if (x.angajari.isEmpty()) Bani.citeste(salarii) ?: Bani.zero else x.salarii(an)
         grup(if (x.angajari.isEmpty()) "Salariu" else null, ReguliFiscale.pentru(an)?.salarii(6)?.let { prag ->
-            if (total == Bani.zero) "Dacă în $an ai avut salarii brute de cel puțin ${prag.lei} lei, nu plătești completarea până la CASS minimă pentru PFA."
+            if (total == Bani.zero) "Dacă în $an ai avut salarii brute de cel puțin ${prag.lei} lei, nu plătești completarea până la CASS minimă pentru activitate."
             else "În $an: circa ${total.lei} lei. " + if (total >= prag) "Ești peste pragul de ${prag.lei} lei, deci nu plătești completarea până la CASS minimă." else "Ești sub pragul de ${prag.lei} lei, deci completarea până la CASS minimă rămâne. Verifică dacă ai trecut brutul."
         }) {
             if (x.angajari.isEmpty()) CampBani("Salarii brute în $an, lei", salarii) { salarii = it }

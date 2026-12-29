@@ -1,0 +1,38 @@
+name: Aplicația din browser
+on:
+  push: { branches: [main], paths: [Android/core/**, Android/web/**, Site/**, Server/**, .github/workflows/web.yml] }
+  pull_request: { paths: [Android/core/**, Android/web/**, Site/**, Server/**] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  proba:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: npm ci
+        working-directory: Server
+      - name: Biblioteci
+        run: |
+          mkdir -p "$RUNNER_TEMP/b" && cd "$RUNNER_TEMP/b" && npm init -y >/dev/null
+          npm i --ignore-scripts pdfjs-dist@6.5.438 tesseract.js@7.0.0 @tesseract.js-data/ron@1.0.0 @tesseract.js-data/eng@1.0.0 playwright@1.60.0
+          npm i esbuild && npx playwright install --with-deps chromium
+      - name: Construiește și verifică motorul
+        env: { GOOGLE_CLIENT: proba.apps.googleusercontent.com }
+        run: |
+          export BIBLIOTECI="$RUNNER_TEMP/b/node_modules" ESBUILD="$RUNNER_TEMP/b/node_modules/.bin/esbuild"; mkdir site
+          FIRMA="Probă. Contact: contact@exemplu.ro." VERSIUNE=1 node Site/pagini.js site
+          Android/web/construieste.sh "$PWD/site"
+          node Android/web/test/motor.mjs "$PWD/Android/web/build/compileSync/js/main/productionExecutable/kotlin/EvidentaPFA-web.mjs"
+      - name: Proba în browser
+        run: |
+          node Site/test/local.js site 8790 > local.log 2>&1 & sleep 6
+          NODE_PATH="$RUNNER_TEMP/b/node_modules" node Site/test/browser.cjs http://localhost:8790 poze || { cat local.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: poze-web, path: poze, retention-days: 7 }

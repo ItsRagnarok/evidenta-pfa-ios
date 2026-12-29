@@ -24,16 +24,6 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import ro.evidentapfa.core.*
 
-val Termen.Fel.titlu get() = when (this) {
-    Termen.Fel.d212 -> "Declarația unică și plata"; Termen.Fel.inventar -> "Inventar la final de an"; Termen.Fel.evidentaFiscala -> "Registrul de evidență fiscală"
-    Termen.Fel.d301 -> "D301, TVA pentru servicii externe"; Termen.Fel.d390 -> "D390, achiziții din UE"; Termen.Fel.d204 -> "D204, împărțirea venitului în IF"
-}
-private val Termen.Fel.scurt get() = when (this) { Termen.Fel.d212 -> "Declarația unică"; Termen.Fel.inventar -> "Inventar"; Termen.Fel.evidentaFiscala -> "Evidență fiscală"; Termen.Fel.d301 -> "D301"; Termen.Fel.d390 -> "D390"; Termen.Fel.d204 -> "D204" }
-private val Termen.Fel.detaliu get() = when (this) {
-    Termen.Fel.d212 -> "Depui în SPV și plătești CAS, CASS și impozitul"; Termen.Fel.inventar -> "Confirmă soldurile și bunurile activității"; Termen.Fel.evidentaFiscala -> "Completat până la Declarația unică"
-    Termen.Fel.d301 -> "Ai plătit un furnizor din străinătate"; Termen.Fel.d390 -> "Ai plătit un furnizor din UE"; Termen.Fel.d204 -> "O depune întreprinderea familială"
-}
-
 @Composable fun RandTermen(t: Termen, azi: Zi, gata: Boolean, m: Modifier = Modifier, apasa: () -> Unit) {
     val zile = t.data.numar - azi.numar
     Row(m.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = apasa).padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -69,21 +59,13 @@ private val Termen.Fel.detaliu get() = when (this) {
     val t = remember(cheie) { d.termeneViitoare(e).firstOrNull { it.cheie == cheie } } ?: return
     val c = LocalContext.current
     val erori = rememberErori()
-    val an = if (t.fel == Termen.Fel.inventar) t.data.an else t.data.an - 1
+    val an = t.anulVenitului
     val (la, ll) = t.lunaDeclarata
-    val luna = "${Zi.luni[ll - 1]} $la"
     Ecran(t.fel.scurt, { nav.inapoi() }) {
         grup {
             Column(Modifier.padding(16.dp, 8.dp), Arrangement.spacedBy(6.dp)) {
                 Text("Până pe ${t.data.text}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(when (t.fel) {
-                    Termen.Fel.inventar -> "Scrii ce are activitatea ta la 31 decembrie: bani, bunuri, facturi neîncasate și neplătite. Semnezi documentul și îl păstrezi. Nu se trimite la ANAF."
-                    Termen.Fel.evidentaFiscala -> "Un tabel cu totalul veniturilor și al cheltuielilor pe an. Aplicația îl face singură. Îl păstrezi, nu se trimite la ANAF."
-                    Termen.Fel.d212 -> "Declari cât ai câștigat și plătești impozitul, CAS și CASS. Se depune gratuit, online, din contul tău SPV."
-                    Termen.Fel.d301 -> "Declari și plătești TVA pentru serviciile cumpărate din străinătate în $luna."
-                    Termen.Fel.d390 -> "Raportezi firmele din UE de la care ai cumpărat servicii în $luna. Nu plătești nimic pentru ea, merge împreună cu D301."
-                    Termen.Fel.d204 -> "Declari venitul întreprinderii familiale și cum se împarte între membri."
-                })
+                Text(t.explicatie)
             }
             Comutator("Am făcut asta", e.esteGata(t)) { g -> erori.incearca { d.modifica { it.bifeaza(t, g) } } }
         }
@@ -105,45 +87,12 @@ private val Termen.Fel.detaliu get() = when (this) {
             }
             Termen.Fel.d204 -> grup("Sumele tale") { RandSuma("Venitul net al întreprinderii", e.situatie(an).venitNet.text); RandSuma("Partea ta, ${e.cota}%", e.venitNetPropriu(an).text, tare = true) }
         }
-        grup("Ce faci, pas cu pas") { Pasi(pasi(t.fel, e, an)) }
-        val linkuri = when (t.fel) {
-            Termen.Fel.inventar, Termen.Fel.evidentaFiscala -> emptyList()
-            Termen.Fel.d212 -> listOf(CumFac.spv, LinkGhid("Plata pe ghiseul.ro", "https://www.ghiseul.ro"))
-            Termen.Fel.d301 -> listOf(CumFac.formular("301"), CumFac.formular("700"), CumFac.spv); Termen.Fel.d390 -> listOf(CumFac.formular("390"), CumFac.spv); Termen.Fel.d204 -> listOf(CumFac.spv)
-        }
-        if (linkuri.isNotEmpty()) grup("Unde") { Linkuri(linkuri, erori) }
-        when (t.fel) {
-            Termen.Fel.d301, Termen.Fel.d390 -> item { Nota("Dacă furnizorul a pus deja TVA pe factură, obligația ta rămâne, după regula generală din ghidul ANAF. Trece-ți codul special în contul de client, ca următoarele facturi să vină fără TVA, și cere-i furnizorului să le corecteze pe cele vechi. Dacă nu acceptă, întreabă ANAF cum procedezi, înainte de termen.") }
-            Termen.Fel.d212 -> item { Nota("Sumele sunt estimări. Formularul pentru $an se publică la începutul lui ${an + 1} și poate arăta puțin diferit.") }
-            else -> Unit
-        }
+        grup("Ce faci, pas cu pas") { Pasi(t.pasi(e)) }
+        if (t.linkuri.isNotEmpty()) grup("Unde") { Linkuri(t.linkuri, erori) }
+        t.nota?.let { item { Nota(it) } }
     }
 }
 @Composable private fun Linkuri(l: List<LinkGhid>, erori: Erori) { val c = LocalContext.current; for (x in l) RandText(x.titlu, Icons.Outlined.OpenInBrowser) { erori.incearca { Export.pagina(c, x.adresa) } } }
-
-private fun pasi(f: Termen.Fel, e: Evidenta, an: Int): List<String> = when (f) {
-    Termen.Fel.inventar -> listOf(
-        "Pe 31 decembrie sau imediat după, descarcă extrasul de cont al activității și notează soldul.", "Notează banii în numerar ai activității, dacă ai.",
-        "Fă lista bunurilor cumpărate pe activitate și încă folosite, de exemplu imprimanta sau telefonul. Bunurile personale nu intră.", "Notează facturile emise și neîncasate, apoi pe cele primite și neplătite.",
-        "Completează sumele mai sus și fă PDF-ul. Conține decizia, procesul-verbal și Registrul-inventar.", "Printează-l, semnează-l și păstrează-l cu extrasul de cont, cel puțin 5 ani.")
-    Termen.Fel.evidentaFiscala -> listOf("Verifică în Registru că ai trecut toate încasările și plățile din $an.", "Fă PDF-ul de mai sus, înainte să depui Declarația unică.", "Compară totalurile cu Declarația unică. Trebuie să fie aceleași.", "Păstrează-l pe hârtie sau electronic. Îl arăți doar dacă ți-l cere ANAF.")
-    Termen.Fel.d212 -> listOfNotNull(
-        "Dacă nu ai cont SPV, fă-l pe CNP, pe anaf.ro, la Spațiul Privat Virtual. Nu îl lăsa pe ultima zi.", "Intră în SPV și alege „Depunere declarație unică și alte formulare SPV-PF”.",
-        "Alege venituri din activități independente${if (e.profil.regim == Regim.real) ", sistem real" else ", normă de venit"} și copiază valorile din „Valorile pentru formular”.",
-        if (ReguliFiscale.pentru(an)?.let { e.salarii(an) >= it.salarii(6) } == true) "La CASS, bifează că ai avut venituri din salarii de cel puțin 6 salarii minime. Altfel ți se cere și completarea până la minim." else null,
-        "Compară totalul calculat de formular cu cel din aplicație. Dacă diferă cu mai mult de câțiva lei, nu trimite până nu afli de ce.",
-        "Trimite declarația, apoi descarcă recipisa din Mesaje. Declarația e depusă doar dacă recipisa nu are erori.", "Plătește suma până la termen, de exemplu pe ghiseul.ro, cu cardul, și păstrează dovada.")
-    Termen.Fel.d301 -> listOf(
-        "Ai nevoie de semnătură electronică înregistrată la ANAF. Dacă nu ai, o iei online de la un furnizor autorizat și o înregistrezi la ANAF, o singură dată.",
-        "Pentru furnizori din UE îți trebuie codul special de TVA. Îl ceri prin formularul 700, art. 317. Nu te face plătitor de TVA. Pentru furnizori din afara UE folosești CUI-ul.",
-        "Descarcă formularul 301 și deschide-l în Adobe Reader, pe calculator. În browser apare o pagină goală.",
-        "Completează luna și, la secțiunea 4.1, fiecare factură: numărul, suma în valută, cursul și baza în lei. TVA iese ${Praguri.cotaTVA}%.",
-        "Apasă pe validare, semnează PDF-ul și trimite-l prin SPV sau e-guvernare.ro.", "Descarcă recipisa și verifică să nu aibă erori.",
-        "Plătește TVA în contul de TVA al administrației tale financiare, nu în contul unic. IBAN-ul e pe anaf.ro, la conturi de trezorerie.")
-    Termen.Fel.d390 -> listOf("Depune-o odată cu D301, pentru aceeași lună, pe codul special de TVA.", "Descarcă formularul 390 și deschide-l în Adobe Reader.",
-        "Adaugă fiecare furnizor din UE: țara, codul lui de TVA de pe factură și suma în lei, la tipul „S”, servicii cumpărate.", "Validează, semnează și trimite-o prin SPV sau e-guvernare.ro. Păstrează recipisa.")
-    Termen.Fel.d204 -> listOf("O depune membrul desemnat, în numele întreprinderii familiale.", "Trece venitul net pe an și partea fiecărui membru, după acordul de constituire.", "Fiecare membru își declară apoi partea în Declarația unică.", "Pune procentul tău în Setări. Aplicația calculează apoi taxele doar pentru partea ta.")
-}
 
 @Composable fun CumFacEcran(nav: NavHostController) {
     val real = LocalDepozit.current.evidenta?.profil?.regim != Regim.norma
@@ -161,7 +110,7 @@ private fun pasi(f: Termen.Fel, e: Evidenta, an: Int): List<String> = when (f) {
     Ecran(s.titlu, { nav.inapoi() }) {
         grup("Când") { Text(s.cand, Modifier.padding(16.dp, 8.dp)) }
         grup("Ce faci") { Pasi(s.pasi) }
-        if (s.atentie != null) grup("Atenție") { Text(s.atentie, Modifier.padding(16.dp, 8.dp)) }
+        s.atentie?.let { x -> grup("Atenție") { Text(x, Modifier.padding(16.dp, 8.dp)) } }
         if (s.linkuri.isNotEmpty()) grup("Unde") { Linkuri(s.linkuri, erori) }
         item { Nota("Sursa: ${s.sursa}.") }
     }

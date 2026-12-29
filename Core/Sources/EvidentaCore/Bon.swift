@@ -63,6 +63,9 @@ public struct BonCitit: Equatable, Sendable {
                     l = String(l.prefix(mari[i].distance(from: mari[i].startIndex, to: r.lowerBound)))
                 }
             }
+            for e in ["FURNIZOR", "VANZATOR", "PRESTATOR", "EMITENT"] where mari[i].drop(while: \.isWhitespace).hasPrefix(e) {
+                l = String(l.drop(while: \.isWhitespace).dropFirst(e.count))
+            }
             l = l.taiat
             return l.filter(\.isLetter).count >= 4 ? l : nil
         }

@@ -20,3 +20,8 @@ Server/node_modules/
 Android/telefon/
 Android/rezultat.txt
 Android/bon-proba.pdf
+.wrangler/
+Server/.wrangler/
+site/
+poze/
+local.log

@@ -65,6 +65,7 @@ data class BonCitit(
                 var l = linii[i]
                 // Pe același rând poate începe coloana clientului.
                 for (semn in listOf("BILL TO", "BILLED TO", "CLIENT", "CUMPARATOR", "BENEFICIAR")) { val p = mari[i].indexOf(semn); if (p >= 0) l = l.take(p) }
+                for (e in listOf("FURNIZOR", "VANZATOR", "PRESTATOR", "EMITENT")) if (mari[i].trimStart().startsWith(e)) l = l.trimStart().drop(e.length)
                 l = l.dropWhile { !it.isLetterOrDigit() }.dropLastWhile { it.isWhitespace() || it == ',' || it == ':' }
                 return l.takeIf { t -> t.count { it.isLetter() } >= 4 }
             }

@@ -1,10 +1,11 @@
 # ȚinCont
 
-Aplicații native pentru iPhone și Android, pentru cei care își țin singuri evidența: PFA, II și IF, neplătitori de TVA, fără angajați. Calculează și taxele, în sistem real sau la normă de venit.
+Aplicații native pentru iPhone și Android, pentru cei care își țin singuri evidența: PFA, II, IF și cabinete ale profesiilor liberale, neplătitori de TVA, fără angajați. Calculează și taxele, în sistem real sau la normă de venit.
 
 - `Core/`: motorul de calcul în Swift pur (bani, taxe 2025–2027, registru de încasări și plăți, termene, reguli de import).
 - `App/`: aplicația de iPhone, SwiftUI (iOS 26+). Proiectul Xcode se generează cu XcodeGen din `project.yml`.
 - `Android/`: aplicația Android (Android 9+), Kotlin și Jetpack Compose. Motorul ei dă aceleași sume la ban, verificat automat.
+- `Android/web/`: aplicația din browser (tincont.electrofield.ro/app), cu exact motorul din `Android/core`, compilat pentru browser. Se construiește cu `construieste.sh`; proba completă e în `Site/test/`.
 - `Site/`: pagina de prezentare, termenii și confidențialitatea; tot ea trece aplicația spre server, la `/api/`. `pagini.js` scrie paginile, `incarca.py` urcă paginile și APK-urile. La fiecare versiune nouă de Android se urcă ambele APK-uri și `versiune.json`.
 - `Server/`: conturile clienților, sincronizarea și abonamentul. Fiecare cont e separat și criptat cu cheia lui.
 

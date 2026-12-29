@@ -19,7 +19,7 @@ public struct Evidenta: Codable, Sendable {
 
     /// Partea ta din venitul întreprinderii familiale, în procente. La PFA și II e mereu 100.
     public var cota: Int {
-        get { profil.forma == .if ? cotaIF ?? 100 : 100 }
+        get { profil.forma.seImparte ? cotaIF ?? 100 : 100 }
         set { cotaIF = min(100, max(1, newValue)) }
     }
     public func venitNetPropriu(an: Int) -> Bani { situatie(an: an).venitNet.procent(Int64(cota)) }

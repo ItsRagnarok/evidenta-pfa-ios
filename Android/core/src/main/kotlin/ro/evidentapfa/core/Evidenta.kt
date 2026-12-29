@@ -4,7 +4,17 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable enum class Regim { real, norma }
-@Serializable enum class Forma { pfa, ii, `if` }
+/** Formele care pot ține singure evidența, în partidă simplă (OMFP 170/2015). Societățile (SRL, SA) nu intră aici: Legea 82/1991, art. 10. */
+@Serializable enum class Forma(val nume: String, val explicatie: String) {
+    pfa("PFA", "Persoană fizică autorizată"), ii("II", "Întreprindere individuală"),
+    `if`("IF", "Întreprindere familială. Partea ta din venit o pui apoi în Setări."),
+    cabinet("Cabinet individual", "Profesie liberală: medic, avocat, psiholog, arhitect, notar sau altă profesie reglementată"),
+    asociate("Cabinete asociate", "Asociere fără personalitate juridică. Partea ta din venit o pui apoi în Setări.");
+    /** Venitul se împarte între membri, iar asocierea depune D204. */
+    val seImparte get() = this == `if` || this == asociate
+    /** Profesiile liberale nu pot fi impozitate la normă de venit (Codul fiscal, art. 69). */
+    val poateNorma get() = this != cabinet && this != asociate
+}
 @Serializable data class Profil(val forma: Forma, val regim: Regim)
 
 /** Ce există la 31 decembrie și nu se vede în registrul de încasări și plăți. Restul vine din evidență. */
@@ -32,7 +42,7 @@ object Termene {
         val t = mutableListOf(Termen(Termen.Fel.d212, d212), Termen(Termen.Fel.evidentaFiscala, d212))
         if (p.regim == Regim.real) {
             t += Termen(Termen.Fel.inventar, Zi(an, 12, 31))
-            if (p.forma == Forma.`if`) t += Termen(Termen.Fel.d204, Zi(an + 1, 2, Zi.zileInLuna(an + 1, 2)).mutatInZiLucratoare)
+            if (p.forma.seImparte) t += Termen(Termen.Fel.d204, Zi(an + 1, 2, Zi.zileInLuna(an + 1, 2)).mutatInZiLucratoare)
         }
         for (luna in 1..12) {
             val a = achizitii.filter { it.first.an == an && it.first.luna == luna }
@@ -64,8 +74,8 @@ data class Evidenta(
     private val termeneBifate: Set<String>? = null,
     private val cotaIF: Int? = null,
 ) {
-    /** Partea ta din venitul întreprinderii familiale, în procente. La PFA și II e mereu 100. */
-    val cota get() = if (profil.forma == Forma.`if`) cotaIF ?: 100 else 100
+    /** Partea ta din venitul întreprinderii familiale sau al asocierii, în procente. La celelalte e mereu 100. */
+    val cota get() = if (profil.forma.seImparte) cotaIF ?: 100 else 100
     fun cuCota(c: Int) = copy(cotaIF = c.coerceIn(1, 100))
     fun venitNetPropriu(an: Int) = situatie(an).venitNet.procent(cota)
 

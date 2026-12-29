@@ -136,4 +136,5 @@ class OblioTest {
         // Emisă vineri 18 decembrie; 25 și 26 sunt sărbători legale: termenul e luni, 28 decembrie.
         assertEquals(listOf("FCT 1" to Zi(2026, 12, 28)), n.map { it.document to it.termen })
     }
+    @Test fun etichetaFurnizor() = assertEquals("Hartie Exact SRL", BonCitit.dinLinii(listOf("FACTURA seria HX nr. 4471", "Furnizor: Hartie Exact SRL", "TOTAL DE PLATA 1.210,00 lei")).furnizor)
 }

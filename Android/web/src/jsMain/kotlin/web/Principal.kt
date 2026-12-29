@@ -1,0 +1,117 @@
+package web
+
+import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.launch
+import org.w3c.dom.*
+import ro.evidentapfa.core.*
+
+private class Fila(val ruta: String, val nume: String, val simbol: String)
+private val file = listOf(Fila("acasa", "Acasă", "home"), Fila("registru", "Registru", "list"), Fila("taxe", "Taxe", "percent"), Fila("termene", "Termene", "calendar_month"))
+
+private var ruta = ""
+private var ecran: Ecran? = null
+private var plecarePermisa = false
+fun du(r: String) { window.location.hash = "/$r" }
+/** Pleacă fără să mai întrebe, după ce s-a salvat. */
+fun gataEcran(r: String) { plecarePermisa = true; if (r == ruta) { plecarePermisa = false; ecran = ecranul(r); deseneaza() } else du(r) }
+/** Pornește de la capăt ecranul curent, de exemplu după ieșirea din cont. */
+fun uitaEcranul() { ecran = null; plecarePermisa = false }
+
+private fun ecranul(r: String): Ecran {
+    val p = r.split("/")
+    val id = p.getOrNull(1)
+    return when (p[0]) {
+        "registru" -> RegistruEcran(id?.toIntOrNull()); "taxe" -> TaxeEcran(); "termene" -> TermeneEcran()
+        "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> SetariEcran(); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "abonament" -> AbonamentEcran()
+        "termen" -> GhidTermen(id.orEmpty()); "inventar" -> InventarEcran(id?.toIntOrNull() ?: S.azi.an); "declaratie" -> DeclaratieEcran(id?.toIntOrNull() ?: S.an)
+        "cumfac" -> CumFacEcran(); "subiect" -> SubiectEcran(id.orEmpty())
+        else -> AcasaEcran()
+    }
+}
+private fun citesteRuta() {
+    val r = window.location.hash.removePrefix("#/").ifEmpty { "acasa" }
+    if (r == ruta && ecran != null) return
+    if (ecran?.schimbat == true && !plecarePermisa) {
+        val tinta = r
+        window.location.hash = "/$ruta"
+        confirma("Renunți la modificări?", "Ce ai completat nu se salvează.", "Renunță la ele") { gataEcran(tinta) }
+        deseneaza(); return
+    }
+    plecarePermisa = false
+    ruta = r; ecran = null
+    if (S.evidenta != null) window.scrollTo(0.0, 0.0)
+    deseneaza()
+}
+
+fun Fel.pagina() {
+    when {
+        !S.pornita -> div("pornire") { logo(); if (S.eroare != null) { t("p", null, S.eroare!!); buton("Încearcă din nou", plin = true) { S.eroare = null; porneste() } } else t("p", null, "Se deschide evidența ta…") }
+        S.cont == null -> intrare()
+        S.eroareCitire != null -> div("pornire") { gol("error_outline", "Evidența nu poate fi citită", "Datele tale sunt neatinse în cont. ${S.eroareCitire}") }
+        S.evidenta == null -> pornire()
+        else -> principal()
+    }
+    if (S.lucreaza) div("lucru", "role" to "progressbar", "aria-label" to "Se lucrează")
+    div("mesaj", "role" to "status", "aria-live" to "polite") { S.mesaj?.let { +it } }
+    if (S.pornita) S.eroare?.let { x -> fereastra(Dialog(null, x, inchide = "Am înțeles"), "eroare") { S.eroare = null } } ?: S.dialog?.let { x -> fereastra(x, "dialog${x.hashCode()}") { S.dialog = null } }
+}
+fun Fel.logo() = e("svg", "logo", "viewBox" to "0 0 1024 1024", "role" to "img", "aria-label" to "ȚinCont") {
+    e("rect", null, "width" to "1024", "height" to "1024", "rx" to "230", "fill" to "#2337e0")
+    e("path", null, "d" to "M272 190H752Q792 190 792 230V366H608V684L560 634L512 684L464 634L416 684V366H232V230Q232 190 272 190Z", "fill" to "#fff"); e("path", null, "d" to "M452 746H588L540 866H436Z", "fill" to "#ff9447")
+}
+private fun Fel.fereastra(d: Dialog, cheie: String, inchide: () -> Unit) = e("dialog", if (d.continut != null) "lat" else null, cheie = cheie) {
+    nod.aparut = { if (!it.hasAttribute("open")) it.asDynamic().showModal() }
+    la("cancel") { it.preventDefault(); inchide() }
+    if (d.titlu != null) t("h2", null, d.titlu)
+    if (d.text != null) t("p", null, d.text)
+    d.continut?.invoke(this)
+    div("butoane") {
+        buton(d.inchide, plin = d.buton == null) { inchide() }
+        if (d.buton != null) e("button", if (d.periculos) "buton rosu" else "buton plin", "type" to "button") { +d.buton; apasa { inchide(); d.da() } }
+    }
+}
+
+private fun Fel.principal() {
+    val e = ecran ?: ecranul(ruta).also { ecran = it }
+    val laFile = file.any { it.ruta == ruta.substringBefore("/") }
+    div("cadru" + if (laFile) "" else " adanc") {
+        e("nav", "lateral", "aria-label" to "Meniu") {
+            e("a", "marca", "href" to "#/acasa") { logo(); t("span", null, "ȚinCont") }
+            e("a", "adauga", "href" to if (S.acces) "#/adauga/0" else "#/abonament") { simbol("add"); t("span", null, "Adaugă") }
+            div("file") { for (f in file) e("a", null, "href" to "#/${f.ruta}", "aria-current" to if (ruta.substringBefore("/") == f.ruta) "page" else null) { simbol(f.simbol); t("span", null, f.nume) } }
+            div("jos") {
+                e("a", null, "href" to "#/cumfac", "aria-current" to if (ruta == "cumfac") "page" else null) { simbol("help_outline"); t("span", null, "Cum fac?") }
+                e("a", null, "href" to "#/setari", "aria-current" to if (ruta == "setari") "page" else null) { simbol("settings"); t("span", null, "Setări") }
+                t("small", null, S.cont!!.email)
+            }
+        }
+        e("main", if (e is AcasaEcran) "acasa" else null) {
+            if (e !is AcasaEcran) e("header") {
+                e.inapoi?.let { r -> e("a", "rotund", "href" to "#/$r", "aria-label" to "Înapoi", "title" to "Înapoi") { simbol("arrow_back") } }
+                t("h1", null, e.titlu)
+                div("actiuni") { with(e) { actiuni() } }
+            }
+            div("continut", cheie = ruta) { with(e) { continut() } }
+        }
+    }
+}
+
+fun porneste() {
+    S.lucru.launch {
+        try { S.improspateaza() } catch (e: Throwable) { if (e !is Refuz || e.cod != 401) { console.error(e); S.eroare = e.mesaj; deseneaza(); return@launch } }
+        S.pornita = true; deseneaza()
+        S.verificaOblio()
+    }
+}
+fun main() {
+    if (jsTypeOf(js("globalThis.document")) == "undefined") return   // în teste rulează doar motorul
+    citesteRuta()
+    window.addEventListener("hashchange", { citesteRuta() })
+    window.addEventListener("beforeunload", { if (ecran?.schimbat == true && S.cont != null) { it.preventDefault(); it.asDynamic().returnValue = "" } })
+    // La întoarcerea în filă poate exista ceva nou de pe telefon sau un abonament abia plătit.
+    document.addEventListener("visibilitychange", {
+        if (document.asDynamic().visibilityState == "visible" && S.pornita && S.cont != null && !S.lucreaza) S.lucru.launch { try { S.improspateaza(); deseneaza(); S.verificaOblio() } catch (_: Throwable) { deseneaza() } }
+    })
+    porneste(); deseneaza()
+}

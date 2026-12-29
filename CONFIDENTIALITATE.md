@@ -19,6 +19,10 @@ Dacă folosești versiunea cu cont, păstrăm:
 
 Datele stau la Cloudflare, cu baza de date în Uniunea Europeană. Criptarea le apără dacă cineva ar ajunge la bază, dar serverul le poate deschide ca să ți le trimită. Nu le citim decât dacă ne ceri ajutorul sau ne obligă legea.
 
+## În browser
+
+Versiunea din browser nu salvează evidența pe calculator: o ia din contul tău cât e pagina deschisă. Un cookie necesar te ține conectat 30 de zile. Dacă legi Oblio, cheia lui stă doar în browserul tău, într-un cookie pe care pagina nu îl poate citi, și trece criptat prin serverul nostru fără să fie păstrată. Ambele se șterg când ieși din cont.
+
 ## Ce pleacă de pe telefon
 
 - **Serverul ȚinCont**: datele din cont, de mai sus.
@@ -29,7 +33,7 @@ Datele stau la Cloudflare, cu baza de date în Uniunea Europeană. Criptarea le 
 - **Site-ul ȚinCont**, doar pe Android: o dată pe zi, aplicația întreabă dacă există o versiune nouă, fără date despre tine.
 - **Google**, doar pe Android: textul din bonuri se citește pe telefon cu componenta Google ML Kit. Documentul nu pleacă, dar componenta poate trimite la Google date tehnice despre funcționarea ei, de exemplu modelul telefonului și erori.
 
-Ca la orice conexiune, serverele văd adresa IP. Extrasele bancare se citesc doar pe telefon.
+Ca la orice conexiune, serverele văd adresa IP. Extrasele bancare se citesc doar pe telefon sau în browser.
 
 ## Cât timp
 

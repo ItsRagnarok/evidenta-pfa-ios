@@ -40,7 +40,7 @@ struct GhidTermen: View {
         case .d212: "Declari cât ai câștigat și plătești impozitul, CAS și CASS. Se depune gratuit, online, din contul tău SPV."
         case .d301: "Declari și plătești TVA pentru serviciile cumpărate din străinătate în \(luna)."
         case .d390: "Raportezi firmele din UE de la care ai cumpărat servicii în \(luna). Nu plătești nimic pentru ea, merge împreună cu D301."
-        case .d204: "Declari venitul întreprinderii familiale și cum se împarte între membri."
+        case .d204: "Declari venitul întreprinderii familiale sau al asocierii și cum se împarte între membri."
         }
     }
     private var luna: String { let l = termen.lunaDeclarata; return "\(Zi.luni[l.luna - 1]) \(l.an)" }
@@ -122,8 +122,8 @@ struct GhidTermen: View {
             "Adaugă fiecare furnizor din UE: țara, codul lui de TVA de pe factură și suma în lei, la tipul „S”, servicii cumpărate.",
             "Validează, semnează și trimite-o prin SPV sau e-guvernare.ro. Păstrează recipisa."]
         case .d204: return [
-            "O depune membrul desemnat, în numele întreprinderii familiale.",
-            "Trece venitul net pe an și partea fiecărui membru, după acordul de constituire.",
+            "O depune membrul desemnat, în numele întreprinderii familiale sau al asocierii.",
+            "Trece venitul net pe an și partea fiecărui membru, după acordul de constituire sau contractul de asociere.",
             "Fiecare membru își declară apoi partea în Declarația unică.",
             "Pune procentul tău în Setări. Aplicația calculează apoi taxele doar pentru partea ta."]
         }

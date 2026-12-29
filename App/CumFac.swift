@@ -1,7 +1,7 @@
 import SwiftUI
 import EvidentaCore
 
-/// O situație din viața unui PFA, II sau IF, explicată: când, ce faci, la ce să fii atent, de unde știm.
+/// O situație din viața unei activități independente, explicată: când, ce faci, la ce să fii atent, de unde știm.
 struct Subiect: Identifiable, Hashable {
     let id: String, titlu: String, simbol: String, cand: String, pasi: [String]
     var atentie: String?
@@ -52,7 +52,7 @@ enum CumFac {
                 atentie: "Obligația e a ta, chiar dacă folosești un program. Pentru întârziere se dau amenzi.",
                 sursa: "OUG 120/2021, modificată prin OUG 138/2024 și OUG 89/2025", linkuri: [spv]),
             Subiect(id: "numerar", titlu: "Încasez sau plătesc numerar", simbol: "banknote", cand: "La fiecare încasare sau plată cash.", pasi: [
-                "De la o firmă sau de la alt PFA poți încasa cel mult 5.000 lei pe zi.",
+                "De la o firmă, un PFA sau un cabinet poți încasa cel mult 5.000 lei pe zi.",
                 "Unui furnizor îi poți plăti cel mult 5.000 lei pe zi, iar tuturor la un loc cel mult 10.000 lei pe zi.",
                 "Restul îl plătești prin bancă sau cu cardul.",
                 "Dă chitanță sau bon și trece suma în registru ca „Numerar”."],
@@ -106,7 +106,7 @@ enum CumFac {
         ]),
         GrupaGhid(titlu: "Situații speciale", subiecte: [
             Subiect(id: "tva", titlu: "Mă apropii de plafonul de TVA", simbol: "gauge.with.needle", cand: "Cel târziu în ziua în care facturile din an trec de 395.000 lei.", pasi: [
-                "Urmărește „Prag TVA” din Taxe. Aplicația socotește încasările, dar plafonul se calculează după facturile emise.",
+                "Urmărește „Prag TVA” din Taxe. Aplicația socotește încasările, dar plafonul se calculează după facturile emise. Serviciile medicale scutite de TVA nu intră în el.",
                 "În ziua depășirii depui formularul 700 în SPV și ceri înregistrarea în scopuri de TVA.",
                 "Factura care trece plafonul se emite deja cu TVA, pe toată suma.",
                 "De atunci depui deconturi de TVA. Aplicația nu le face încă, deci îți trebuie un program care le are."],
@@ -120,10 +120,10 @@ enum CumFac {
                 "Dacă iese mai mult de plată, plătești imediat diferența. Dobânzile cresc cu fiecare zi."],
                 sursa: "OMFP 170/2015; Codul de procedură fiscală, art. 105"),
             Subiect(id: "inchid", titlu: "Fac pauză sau închid activitatea", simbol: "pause.circle", cand: "Înainte să te oprești.", pasi: [
-                "Pauză: ceri suspendarea la Registrul Comerțului. PFA-ul rămâne înregistrat.",
+                "Pauză: ceri suspendarea la Registrul Comerțului sau, la profesii liberale, la ordinul tău profesional. Activitatea rămâne înregistrată.",
                 "Închidere: încasezi și plătești ce e în curs, apoi verifici în SPV să nu ai datorii.",
                 "Faci inventarul de închidere.",
-                "Ceri radierea la Registrul Comerțului. Nu se plătește taxă.",
+                "Ceri radierea la Registrul Comerțului, fără taxă. La profesii liberale, o ceri la ordinul tău profesional și apoi anunți ANAF.",
                 "Depui Declarația unică pentru anul respectiv. Cel mai sigur e în 30 de zile de la radiere, și oricum până pe 25 mai anul următor.",
                 "Păstrezi actele și după închidere."],
                 atentie: "Banii încasați după închidere, pentru facturi mai vechi, sunt tot venit și se declară.",
