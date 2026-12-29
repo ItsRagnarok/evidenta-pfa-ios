@@ -40,7 +40,7 @@ xr = len(p); p += f"xref\n0 {len(o) + 1}\n0000000000 65535 f \n" + "".join(f"{x:
 open("bon-proba.pdf", "w").write(p); adb("push", "bon-proba.pdf", "/sdcard/Download/bon-proba.pdf"); adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/bon-proba.pdf")
 
 adb("logcat", "-c"); adb("shell", "am", "start", "-W", "-n", f"{APP}/ro.evidentapfa.app.MainActivity")
-apasa("Numele, de exemplu"); scrie("Ion Test"); adb("shell", "input", "keyevent", "111"); poza("l1-start")
+apasa("Numele activității"); scrie("Ion Test"); adb("shell", "input", "keyevent", "111"); poza("l1-start")
 apasa("Continuă"); apasa("Continuă"); apasa("Începe"); apasa("Adaugă", exact=True); apasa("Plată", exact=True)
 apasa("Alege un document"); poza("l2-alege"); apasa("bon-proba.pdf", exact=True); gaseste("Verifică datele de mai jos", s=60); gaseste("280,00"); gaseste("PETROL VEST"); poza("l3-citit")
 apasa("Factură sau bon, număr"); scrie("BON-7"); apasa("Salvează", exact=True); gaseste("cheltuieli deductibile")
