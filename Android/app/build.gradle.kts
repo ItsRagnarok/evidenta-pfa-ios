@@ -7,12 +7,15 @@ android {
     namespace = "ro.evidentapfa.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
-        applicationId = "ro.evidentapfa.app"
+        applicationId = "ro.tincont.app"
         minSdk = 28
         targetSdk = 37
         versionCode = valoare("VERSIUNE").toIntOrNull() ?: 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Numele aplicației înregistrate la Google și dacă serverul poate trimite coduri pe email.
+        buildConfigField("String", "GOOGLE_CLIENT", "\"${valoare("GOOGLE_CLIENT")}\"")
+        buildConfigField("boolean", "COD_EMAIL", "${valoare("COD_EMAIL").isNotEmpty()}")
         buildConfigField("String", "SERVER", "\"${valoare("SERVER")}\"")
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -50,6 +53,9 @@ dependencies {
     implementation("androidx.biometric:biometric:1.4.0")
     implementation("androidx.work:work-runtime:2.12.0")
     implementation("androidx.browser:browser:1.10.0")
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     for (c in listOf("testImplementation", "androidTestImplementation")) {

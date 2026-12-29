@@ -5,3 +5,6 @@
 # Verificat de proba-lansare.py, care citește un PDF în varianta de lansare.
 -keep class com.google.mlkit.** { *; }
 -keep class com.google.android.gms.internal.mlkit_** { *; }
+
+# Intrarea cu Google: furnizorul se caută după nume.
+-keep class androidx.credentials.playservices.** { *; }

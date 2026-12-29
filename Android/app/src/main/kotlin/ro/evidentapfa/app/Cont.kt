@@ -79,12 +79,18 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
 
     fun esteAlLui(email: String) = proprietar == null || proprietar == email.trim().lowercase()
     suspend fun trimiteCod(email: String) { cere("POST", "/cod", JSONObject().put("email", email.trim())) }
-    suspend fun intra(email: String, cod: String, areEvidenta: Boolean) {
+    private val dispozitiv get() = "${Build.MANUFACTURER} ${Build.MODEL}"
+    suspend fun intra(email: String, cod: String, areEvidenta: Boolean) = intra("/intra", email, areEvidenta, JSONObject().put("email", email.trim()).put("cod", cod.trim()))
+    suspend fun intraGoogle(email: String, bilet: String, areEvidenta: Boolean) = intra("/google", email, areEvidenta, JSONObject().put("bilet", bilet))
+    private suspend fun intra(cale: String, email: String, areEvidenta: Boolean, corp: JSONObject) {
         // Verificarea stă aici, nu doar în ecran: registrul altui cont nu are voie să plece în contul acesta.
-        if (areEvidenta && !esteAlLui(email)) throw EroareCuMesaj("Pe telefon sunt datele contului $proprietar.")
-        val r = cere("POST", "/intra", JSONObject().put("email", email.trim()).put("cod", cod.trim()).put("dispozitiv", "${Build.MANUFACTURER} ${Build.MODEL}"))
-        token = r.getString("token").also { seif?.salveaza(it) }
+        fun alAltuia(): Nothing = throw EroareCuMesaj("Pe telefon sunt datele contului $proprietar.")
+        if (areEvidenta && !esteAlLui(email)) alAltuia()
+        val r = cere("POST", cale, corp.put("dispozitiv", dispozitiv))
         val s = citesteStare(r.getJSONObject("cont"))
+        // La Google, adresa contului poate fi alta decât cea de acum a omului; contează cea spusă de server.
+        if (areEvidenta && !esteAlLui(s.email)) alAltuia()
+        token = r.getString("token").also { seif?.salveaza(it) }
         // La reintrarea în același cont continuăm de unde am rămas. Un registru fără proprietar, făcut înainte de conturi, devine al acestui cont.
         if (proprietar != s.email || !areEvidenta) { baza = 0; murdar = areEvidenta; documenteDeTrimis.clear(); documenteStiute.clear() }
         proprietar = s.email; fisierProprietar?.writeBytes(s.email.encodeToByteArray())

@@ -1,4 +1,4 @@
-# Politica de confidențialitate, Evidența PFA
+# Politica de confidențialitate, ȚinCont
 
 Actualizată la 29 decembrie 2026.
 
@@ -12,7 +12,7 @@ Registrul, documentele atașate, profilul și setările se salvează pe telefon.
 
 Dacă folosești versiunea cu cont, păstrăm:
 
-- **adresa de email**, ca să poți intra în cont;
+- **adresa de email** și, dacă intri cu Google, codul contului tău Google, ca să te recunoaștem;
 - **registrul, profilul și setările**, criptate cu o cheie diferită pentru fiecare cont, plus câte o copie pe zi, ultimele 60 de zile;
 - **documentele atașate**, criptate la fel, când păstrarea lor este pornită;
 - **starea abonamentului** și telefoanele de pe care ai intrat.
@@ -21,8 +21,9 @@ Datele stau la Cloudflare, cu baza de date în Uniunea Europeană. Criptarea le 
 
 ## Ce pleacă de pe telefon
 
-- **Serverul Evidența PFA**: datele din cont, de mai sus.
+- **Serverul ȚinCont**: datele din cont, de mai sus.
 - **Stripe** (sau Apple, pentru aplicația din App Store): plata abonamentului. Datele cardului ajung la ei, nu la noi. Lui Stripe îi trimitem emailul contului.
+- **Google**, dacă alegi „Continuă cu Google”: Google ne confirmă adresa ta de email. Nu primim parola și nu cerem acces la Gmail, Drive sau alte date.
 - **Oblio** (oblio.eu): doar dacă îți conectezi contul. Aplicația trimite emailul și cheia ta Oblio direct la ei și citește firmele și facturile tale.
 - **Banca Națională a României** și, dacă aceasta nu răspunde, **Banca Centrală Europeană**: la facturile în valută se descarcă fișierul cu cursuri. Nu trimitem nimic despre factură.
 - **GitHub**, doar pe Android: o dată pe zi, aplicația întreabă dacă există o versiune nouă.

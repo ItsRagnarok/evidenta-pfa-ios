@@ -113,11 +113,11 @@ class MainActivity : FragmentActivity() {
                 cere = false
                 mesaj = if (cod == BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL || cod == BiometricPrompt.ERROR_NO_BIOMETRICS) "Setează un cod de blocare pe telefon ca să poți debloca." else "Nu s-a deblocat. Încearcă din nou."
             }
-        }).authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Evidența PFA").setSubtitle("Deblochezi evidența").setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL).build())
+        }).authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("ȚinCont").setSubtitle("Deblochezi evidența").setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL).build())
     }
     private fun primeste(i: Intent?) {
         i ?: return
-        if (i.data?.scheme == "evidentapfa") return   // întoarcerea de la plată: onResume citește starea contului
+        if (i.data?.scheme == "tincont") return   // întoarcerea de la plată: onResume citește starea contului
         val u: Uri = when (i.action) { Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java); Intent.ACTION_VIEW -> i.data; else -> null } ?: return
         // Doar fișiere oferite de altă aplicație; o cale directă ar putea arăta spre datele noastre.
         if (u.scheme != "content" || u.authority?.startsWith(packageName) == true) { eroareDocument = "Documentul nu poate fi deschis."; return }

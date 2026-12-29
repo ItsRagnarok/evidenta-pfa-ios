@@ -1,4 +1,4 @@
-// Serverul Evidența PFA: conturi, copia evidenței fiecărui client și abonamentul Stripe.
+// Serverul ȚinCont: conturi, copia evidenței fiecărui client și abonamentul Stripe.
 // Fiecare cerere vede doar datele contului din token. Evidența stă criptată în bază, cu o cheie diferită pentru fiecare cont.
 
 const ORA = 3600, ZI = 86400;
@@ -62,6 +62,58 @@ async function octeti(cerere, maxim) {
 
 // Contul
 const areAcces = (c) => Math.max(c.proba_pana, c.platit_pana) > acum();
+// Intrarea cu Google
+const dinB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const dinJWT = (s) => JSON.parse(new TextDecoder().decode(dinB64(s)));
+let cheiGoogle = { pana: 0, chei: [] };
+async function cheieGoogle(kid) {
+  if (cheiGoogle.pana < acum() || !cheiGoogle.chei.some((k) => k.kid === kid)) {
+    const r = await fetch("https://www.googleapis.com/oauth2/v3/certs", { method: "GET" });
+    if (!r.ok) throw new Eroare(502, "Google nu răspunde acum. Încearcă din nou.");
+    cheiGoogle = { pana: acum() + ORA, chei: (await r.json()).keys };
+  }
+  return cheiGoogle.chei.find((k) => k.kid === kid && k.kty === "RSA");
+}
+/** Verifică biletul dat de Google telefonului: semnătura, că e pentru aplicația noastră și că nu a expirat. */
+async function verificaGoogle(env, bilet) {
+  const nu = () => new Eroare(403, "Google nu a confirmat contul. Încearcă din nou.");
+  if (!env.GOOGLE_CLIENT) throw new Eroare(503, "Intrarea cu Google nu este pornită încă.");
+  const p = String(bilet ?? "").split(".");
+  if (p.length !== 3 || String(bilet).length > 8000) throw nu();
+  let cap, d;
+  try { cap = dinJWT(p[0]); d = dinJWT(p[1]); } catch { throw nu(); }
+  if (cap.alg !== "RS256") throw nu();
+  const k = await cheieGoogle(cap.kid);
+  if (!k) throw nu();
+  const c = await crypto.subtle.importKey("jwk", { kty: k.kty, n: k.n, e: k.e }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  let semnat = false;
+  try { semnat = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", c, dinB64(p[2]), text.encode(`${p[0]}.${p[1]}`)); } catch {}
+  if (!semnat || d.aud !== env.GOOGLE_CLIENT || !["https://accounts.google.com", "accounts.google.com"].includes(d.iss) || !(d.exp > acum()) || !d.sub || d.email_verified !== true) throw nu();
+  return d;
+}
+async function intraGoogle(cerere, env) {
+  const x = await corp(cerere);
+  await limiteaza(env, `intra-ip:${await sha(cerere.headers.get("CF-Connecting-IP") ?? "")}`, 60, ORA);
+  const g = await verificaGoogle(env, x.bilet), email = emailCurat(g.email), t = acum();
+  // Un bilet se folosește o singură dată.
+  try { await limiteaza(env, `bilet:${await sha(x.bilet)}`, 1, ORA); } catch { throw new Eroare(403, "Biletul Google a fost deja folosit. Încearcă din nou."); }
+  let c = await env.DB.prepare("SELECT * FROM conturi WHERE google = ?").bind(g.sub).first();
+  if (!c) {
+    // Doar pentru Gmail și Google Workspace putem fi siguri că adresa e și acum a acestui om; altfel nu legăm un cont existent.
+    const sigur = email.endsWith("@gmail.com") || !!g.hd;
+    await env.DB.prepare("INSERT INTO conturi (id, email, creat, proba_pana, google) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING").bind(crypto.randomUUID(), email, t, t + Number(env.PROBA_ORE) * ORA, g.sub).run();
+    if (sigur) await env.DB.prepare("UPDATE conturi SET google = ? WHERE email = ? AND google IS NULL").bind(g.sub, email).run();
+    c = await env.DB.prepare("SELECT * FROM conturi WHERE google = ?").bind(g.sub).first();
+    if (!c) throw new Eroare(409, "Există deja un cont cu acest email, făcut altfel. Intră cum ai intrat prima dată.");
+  }
+  return sesiuneNoua(env, c, x.dispozitiv);
+}
+async function sesiuneNoua(env, cont, dispozitiv) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32))), t = acum();
+  await env.DB.prepare("INSERT INTO sesiuni (amprenta, cont, dispozitiv, creata, folosita) VALUES (?, ?, ?, ?, ?)").bind(await sha(token), cont.id, String(dispozitiv ?? "Telefon").slice(0, 60), t, t).run();
+  return json({ token, cont: vedere(cont, await revizia(env, cont.id)) });
+}
+
 const vedere = (c, revizie) => ({ email: c.email, accesPana: Math.max(c.proba_pana, c.platit_pana), proba: c.platit_pana <= acum(), abonament: c.platit_pana > acum(), seOpreste: !!c.se_opreste, revizie });
 const revizia = async (env, id) => (await env.DB.prepare("SELECT revizie FROM evidente WHERE cont = ?").bind(id).first())?.revizie ?? 0;
 
@@ -89,8 +141,8 @@ async function trimiteCod(cerere, env) {
     .bind(email, await hmac(env.CHEIE_DATE, `${email}:${cod}`), acum() + 600).run();
   try {
     await env.EMAIL.send({
-      from: { email: env.EXPEDITOR, name: "Evidența PFA" }, to: email, subject: `${cod} este codul tău Evidența PFA`,
-      text: `Codul tău de intrare în Evidența PFA este ${cod}.\n\nEste bun 10 minute. Nu îl da nimănui: noi nu îl cerem niciodată.\nDacă nu ai cerut tu codul, ignoră mesajul.`,
+      from: { email: env.EXPEDITOR, name: "ȚinCont" }, to: email, subject: `${cod} este codul tău ȚinCont`,
+      text: `Codul tău de intrare în ȚinCont este ${cod}.\n\nEste bun 10 minute. Nu îl da nimănui: noi nu îl cerem niciodată.\nDacă nu ai cerut tu codul, ignoră mesajul.`,
     });
   } catch (e) { console.error("email", e?.code ?? e?.message); throw new Eroare(502, "Nu am putut trimite emailul. Verifică adresa sau încearcă mai târziu."); }
   return json({ ok: true });
@@ -107,9 +159,7 @@ async function intra(cerere, env) {
   const t = acum(), id = crypto.randomUUID();
   await env.DB.prepare("INSERT INTO conturi (id, email, creat, proba_pana) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING").bind(id, email, t, t + Number(env.PROBA_ORE) * ORA).run();
   const cont = await env.DB.prepare("SELECT * FROM conturi WHERE email = ?").bind(email).first();
-  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
-  await env.DB.prepare("INSERT INTO sesiuni (amprenta, cont, dispozitiv, creata, folosita) VALUES (?, ?, ?, ?, ?)").bind(await sha(token), cont.id, String(x.dispozitiv ?? "Telefon").slice(0, 60), t, t).run();
-  return json({ token, cont: vedere(cont, await revizia(env, cont.id)) });
+  return sesiuneNoua(env, cont, x.dispozitiv);
 }
 
 // Evidența
@@ -137,46 +187,54 @@ async function scrieEvidenta(cerere, env, c) {
   return json({ revizie: baza + 1 });
 }
 
-// Documentele atașate
+// Documentele atașate. Cu R2 pornit stau acolo; până atunci, în bucăți, în aceeași bază gratuită, cu limite mai mici.
+const BUCATA = 1_500_000;
+const depozit = (env) => env.DOCUMENTE ? {
+  maxim: 31_000_000, total: 3_000_000_000,
+  pune: (c, id, b) => env.DOCUMENTE.put(`${c}/${id}`, b),
+  ia: async (c, id) => { const o = await env.DOCUMENTE.get(`${c}/${id}`); return o && o.arrayBuffer(); },
+  sterge: (c, id) => env.DOCUMENTE.delete(`${c}/${id}`),
+  stergeTot: async (c) => { let l; do { l = await env.DOCUMENTE.list({ prefix: `${c}/` }); if (l.objects.length) await env.DOCUMENTE.delete(l.objects.map((o) => o.key)); } while (l.truncated); },
+} : {
+  maxim: 5_000_000, total: 40_000_000,
+  pune: (c, id, b) => env.DB.batch([env.DB.prepare("DELETE FROM bucati WHERE cont = ? AND id = ?").bind(c, id),
+    ...Array.from({ length: Math.ceil(b.length / BUCATA) }, (_, n) => env.DB.prepare("INSERT INTO bucati (cont, id, n, date) VALUES (?, ?, ?, ?)").bind(c, id, n, b.slice(n * BUCATA, (n + 1) * BUCATA)))]),
+  ia: async (c, id) => { const { results: r } = await env.DB.prepare("SELECT date FROM bucati WHERE cont = ? AND id = ? ORDER BY n").bind(c, id).all(); return r.length ? new Blob(r.map((x) => new Uint8Array(x.date))).arrayBuffer() : null; },
+  sterge: (c, id) => env.DB.prepare("DELETE FROM bucati WHERE cont = ? AND id = ?").bind(c, id).run(),
+  stergeTot: (c) => env.DB.prepare("DELETE FROM bucati WHERE cont = ?").bind(c).run(),
+};
 async function documente(cerere, env, c, id) {
   if (cerere.method === "GET" && id === null) return json({ documente: (await env.DB.prepare("SELECT id, tip, marime, amprenta FROM documente WHERE cont = ?").bind(c.id).all()).results });
   if (id === null) throw new Eroare(405, "Cerere greșită.");
-  if (!env.DOCUMENTE) throw new Eroare(503, "Păstrarea documentelor nu este pornită încă.");
-  const cheie = `${c.id}/${id}`;
+  const d = depozit(env);
   if (cerere.method === "GET") {
-    const o = await env.DOCUMENTE.get(cheie);
+    const o = await d.ia(c.id, id);
     if (!o) throw new Eroare(404, "Documentul nu există.");
-    return new Response(await decripteaza(env, c.id, await o.arrayBuffer()), { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
+    return new Response(await decripteaza(env, c.id, o), { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
   }
   if (cerere.method === "DELETE") {
-    await env.DOCUMENTE.delete(cheie);
+    await d.sterge(c.id, id);
     await env.DB.prepare("DELETE FROM documente WHERE cont = ? AND id = ?").bind(c.id, id).run();
     return json({ ok: true });
   }
   if (cerere.method !== "PUT") throw new Eroare(405, "Cerere greșită.");
   if (!areAcces(c)) throw new Eroare(402, "Perioada gratuită sau abonamentul s-a încheiat. Datele tale rămân în cont.");
-  const b = new Uint8Array(await octeti(cerere, 31_000_000));
+  const b = new Uint8Array(await octeti(cerere, d.maxim));
   const tip = b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 ? "pdf" : b[0] === 0xff && b[1] === 0xd8 ? "jpg" : null;
   if (!tip) throw new Eroare(415, "Se pot păstra doar PDF-uri și poze.");
   const { s } = await env.DB.prepare("SELECT COALESCE(SUM(marime), 0) AS s FROM documente WHERE cont = ? AND id != ?").bind(c.id, id).first();
-  if (s + b.length > 3_000_000_000) throw new Eroare(413, "Ai atins limita de 3 GB pentru documente.");
+  if (s + b.length > d.total) throw new Eroare(413, `Ai atins limita de ${d.total / 1_000_000} MB pentru documente în cont.`);
   const amprenta = await sha(b);
-  await env.DOCUMENTE.put(cheie, await cripteaza(env, c.id, b));
+  await d.pune(c.id, id, await cripteaza(env, c.id, b));
   await env.DB.prepare("INSERT INTO documente (cont, id, tip, marime, amprenta) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (cont, id) DO UPDATE SET tip = ?3, marime = ?4, amprenta = ?5").bind(c.id, id, tip, b.length, amprenta).run();
   return json({ amprenta });
 }
-async function stergeDocumentele(env, cont) {
-  if (!env.DOCUMENTE) return;
-  let l;
-  do { l = await env.DOCUMENTE.list({ prefix: `${cont}/` }); if (l.objects.length) await env.DOCUMENTE.delete(l.objects.map((o) => o.key)); } while (l.truncated);
-}
-
 // Stripe
 async function stripe(env, metoda, cale, campuri = {}) {
   if (!env.STRIPE_CHEIE) throw new Eroare(503, "Plata nu este pornită încă.");
   const p = new URLSearchParams(campuri).toString();
   const r = await fetch(`https://api.stripe.com/v1/${cale}${metoda === "GET" && p ? `?${p}` : ""}`, {
-    method: metoda, headers: { Authorization: `Bearer ${env.STRIPE_CHEIE}`, "Content-Type": "application/x-www-form-urlencoded" }, body: metoda === "POST" ? p : undefined,
+    method: metoda, headers: { Authorization: `Bearer ${env.STRIPE_CHEIE}`, "Stripe-Version": "2025-09-30.clover", "Content-Type": "application/x-www-form-urlencoded" }, body: metoda === "POST" ? p : undefined,
   });
   const x = await r.json();
   if (!r.ok) { console.error("stripe", cale.split("/")[0], r.status, x.error?.code); throw new Eroare(502, "Stripe nu a putut răspunde acum. Încearcă mai târziu."); }
@@ -200,8 +258,9 @@ async function plata(cerere, env, c, baza) {
   const pret = (await corp(cerere)).plan === "lunar" ? env.PRET_LUNAR : env.PRET_ANUAL;
   const s = await stripe(env, "POST", "checkout/sessions", {
     mode: "subscription", locale: "ro", "line_items[0][price]": pret, "line_items[0][quantity]": "1",
-    client_reference_id: c.id, "subscription_data[metadata][cont]": c.id, "subscription_data[description]": "Evidența PFA",
+    client_reference_id: c.id, "subscription_data[metadata][cont]": c.id, "subscription_data[description]": "ȚinCont",
     ...(c.client_stripe ? { customer: c.client_stripe } : { customer_email: c.email }),
+    "branding_settings[display_name]": "ȚinCont", "branding_settings[button_color]": "#2337e0",
     billing_address_collection: "required", allow_promotion_codes: "true",
     success_url: `${baza}/gata`, cancel_url: `${baza}/gata?anulat=1`,
   });
@@ -237,21 +296,22 @@ async function anuntStripe(cerere, env) {
 async function stergeCont(env, c) {
   // Întâi abonamentul: dacă nu se poate opri, contul rămâne, ca omul să nu plătească pentru ceva șters.
   if (c.abonament && c.platit_pana > acum()) await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(c.abonament)}`);
-  await stergeDocumentele(env, c.id);
+  await depozit(env).stergeTot(c.id);
   await env.DB.batch(["istoric", "evidente", "documente", "sesiuni"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE cont = ?`).bind(c.id)).concat(env.DB.prepare("DELETE FROM conturi WHERE id = ?").bind(c.id)));
   return json({ ok: true });
 }
 
-const pagina = (titlu, mesaj) => new Response(`<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${titlu}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#2337e0;color:#fff;font:18px system-ui;text-align:center}main{padding:32px;max-width:420px}h1{font-size:32px}a{display:block;margin-top:28px;padding:16px;border-radius:16px;background:#fff;color:#11132b;font-weight:700;text-decoration:none}</style><main><h1>${titlu}</h1><p>${mesaj}</p><a href="evidentapfa://gata">Înapoi în aplicație</a></main></html>`,
+const pagina = (titlu, mesaj) => new Response(`<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${titlu}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#2337e0;color:#fff;font:18px system-ui;text-align:center}main{padding:32px;max-width:420px}h1{font-size:32px}a{display:block;margin-top:28px;padding:16px;border-radius:16px;background:#fff;color:#11132b;font-weight:700;text-decoration:none}</style><main><h1>${titlu}</h1><p>${mesaj}</p><a href="tincont://gata">Înapoi în aplicație</a></main></html>`,
   { headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "Referrer-Policy": "no-referrer" } });
 
 async function raspunde(cerere, env) {
   const u = new URL(cerere.url), ruta = `${cerere.method} ${u.pathname}`;
   switch (ruta) {
-    case "GET /": return json({ serviciu: "Evidența PFA" });
+    case "GET /": return json({ serviciu: "ȚinCont" });
     case "GET /gata": return u.searchParams.has("anulat") ? pagina("Plata nu s-a făcut", "Nu s-a luat niciun ban. Poți încerca din nou din aplicație.") : pagina("Mulțumim!", "Abonamentul se activează singur în câteva secunde.");
     case "POST /cod": return trimiteCod(cerere, env);
     case "POST /intra": return intra(cerere, env);
+    case "POST /google": return intraGoogle(cerere, env);
     case "POST /stripe": return anuntStripe(cerere, env);
   }
   const c = await autentifica(cerere, env);

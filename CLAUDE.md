@@ -1,4 +1,4 @@
-# Evidența PFA: reguli de produs
+# ȚinCont: reguli de produs
 
 1. **Pentru cine e.** Strict pentru cei care pot și au voie legal să își țină singuri evidența: PFA, II și IF, în partidă simplă sau la normă de venit. Nu pentru SRL sau alte firme cu contabilitate în partidă dublă.
 2. **Fără contabil.** Aplicația nu trimite utilizatorul la un contabil și nu presupune că are unul. Dacă un caz nu e acoperit, spune clar ce lipsește și unde e regula oficială (ANAF, Codul fiscal).
@@ -15,4 +15,5 @@
 - `Core/`, `App/`: motorul Swift și aplicația de iPhone.
 - `Android/core`, `Android/app`: motorul Kotlin și aplicația Android.
 - `Server/`: conturi, sincronizare și abonament (Cloudflare Worker, D1, R2). Teste: `npm test` în `Server`.
+- Numele vechi, „Evidența PFA”, a rămas în locurile tehnice care nu se pot schimba fără pierderi: repo, bundle id-ul de iPhone, baza și serverul `evidenta-pfa`.
 - Cheia de semnare Android și cheia de criptare a datelor nu stau în repo. Fără prima nu se mai pot face actualizări; fără a doua datele clienților nu se mai pot citi.

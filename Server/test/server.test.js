@@ -1,6 +1,6 @@
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, generateKeyPairSync, createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import server from "../src/index.js";
@@ -11,7 +11,9 @@ const emailuri = [], st = { abonamente: {}, cereri: [], plati: [] };
 const acum = () => Math.floor(Date.now() / 1000);
 const evidenta = (n) => JSON.stringify({ versiune: 1, nume: n });
 
+const google = generateKeyPairSync("rsa", { modulusLength: 2048 }), strain = generateKeyPairSync("rsa", { modulusLength: 2048 });
 globalThis.fetch = async (url, o) => {
+  if (url === "https://www.googleapis.com/oauth2/v3/certs") return Response.json({ keys: [{ ...google.publicKey.export({ format: "jwk" }), kid: "k1", alg: "RS256", use: "sig" }] });
   const u = new URL(url), corp = Object.fromEntries(new URLSearchParams(o.body ?? u.search));
   assert.equal(u.hostname, "api.stripe.com");
   st.cereri.push({ m: o.method, cale: u.pathname.slice(4), corp });
@@ -29,7 +31,7 @@ globalThis.fetch = async (url, o) => {
 before(async () => {
   mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"], r2Buckets: ["DOCUMENTE"] });
   const b = await mf.getBindings();
-  env = { DB: b.DB, DOCUMENTE: b.DOCUMENTE, EMAIL: { send: async (m) => { emailuri.push(m); } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
+  env = { DB: b.DB, DOCUMENTE: b.DOCUMENTE, EMAIL: { send: async (m) => { emailuri.push(m); } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: "client-nostru", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
   for (const s of readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
 });
 after(() => mf.dispose());
@@ -160,4 +162,41 @@ test("datele unui client nu se pot deschide din contul altuia, nici mutate direc
   const r = await env.DB.prepare("SELECT date FROM evidente WHERE cont = ?").bind(await idCont("sep1@exemplu.ro")).first();
   await env.DB.prepare("UPDATE evidente SET date = ? WHERE cont = ?").bind(new Uint8Array(r.date), await idCont("sep2@exemplu.ro")).run();
   const x = await cere("GET", "/evidenta", { token: b.token }); assert.equal(x.cod, 500); assert.ok(!JSON.stringify(x.j).includes("Secretul"));
+});
+
+const b64 = (x) => Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).toString("base64url");
+let nr = 0;
+function bilet(d = {}, { cheie = google.privateKey, cap = {} } = {}) {
+  const c = `${b64({ alg: "RS256", kid: "k1", ...cap })}.${b64({ iss: "https://accounts.google.com", aud: "client-nostru", exp: acum() + 3600, email_verified: true, sub: "g1", email: "ana.google@gmail.com", jti: nr++, ...d })}`;
+  return `${c}.${createSign("RSA-SHA256").update(c).sign(cheie).toString("base64url")}`;
+}
+const cuGoogle = (b) => cere("POST", "/google", { corp: { bilet: b, dispozitiv: "Test" } });
+
+test("intrarea cu Google face cont, apoi găsește același cont", async () => {
+  const b = bilet(), a = await cuGoogle(b); assert.equal(a.cod, 200); assert.equal(a.j.cont.email, "ana.google@gmail.com"); assert.equal(a.j.cont.proba, true);
+  await cere("PUT", "/evidenta", { token: a.j.token, corp: { baza: 0, date: evidenta("Ana") } });
+  assert.equal((await cuGoogle(b)).cod, 403, "biletul nu se refolosește");
+  const c = await cuGoogle(bilet({ email: "alt.nume@gmail.com" })); assert.equal((await cere("GET", "/evidenta", { token: c.j.token })).j.date, evidenta("Ana"), "contul urmează omul, nu adresa");
+});
+test("biletele Google false sunt refuzate", async () => {
+  const f = [bilet({}, { cheie: strain.privateKey }), bilet({ aud: "alta-aplicatie" }), bilet({ iss: "https://rau.ro" }), bilet({ exp: acum() - 1 }), bilet({ email_verified: false }), bilet({ sub: undefined }), bilet({}, { cap: { kid: "k2" } }),
+    bilet({}, { cap: { alg: "none" } }), bilet({}, { cap: { alg: "HS256" } }), "", "a.b.c", bilet().replace(/\.[^.]*$/, "."), bilet().replace(/\.[^.]+\./, `.${b64({ sub: "g1", aud: "client-nostru" })}.`)];
+  for (const [n, b] of f.entries()) assert.equal((await cuGoogle(b)).cod, 403, `biletul ${n}`);
+});
+test("Google leagă un cont existent doar când adresa e sigur a omului", async () => {
+  const v = await cont("mihai@gmail.com"); await cere("PUT", "/evidenta", { token: v.token, corp: { baza: 0, date: evidenta("Mihai") } });
+  const g = await cuGoogle(bilet({ sub: "g2", email: "Mihai@gmail.com" })); assert.equal((await cere("GET", "/evidenta", { token: g.j.token })).j.date, evidenta("Mihai"));
+  await cont("ion@firma.ro"); assert.equal((await cuGoogle(bilet({ sub: "g3", email: "ion@firma.ro" }))).cod, 409); assert.equal((await cuGoogle(bilet({ sub: "g4", email: "ion@firma.ro", hd: "firma.ro" }))).cod, 200);
+  assert.equal((await cuGoogle(bilet({ sub: "g5", email: "mihai@gmail.com" }))).cod, 409, "alt om nu preia un cont deja legat");
+});
+test("fără R2, documentele stau în bază, separate și întregi", async () => {
+  const r2 = env.DOCUMENTE; env.DOCUMENTE = undefined;
+  try {
+    const a = await cont("doc.a@exemplu.ro"), b = await cont("doc.b@exemplu.ro"), mare = Buffer.concat([Buffer.from("%PDF"), Buffer.alloc(3_200_000, 9)]);
+    assert.equal((await cere("PUT", "/documente/5", { token: a.token, brut: mare })).cod, 200); assert.deepEqual(Buffer.from((await cere("GET", "/documente/5", { token: a.token })).b), mare);
+    assert.equal((await cere("GET", "/documente/5", { token: b.token })).cod, 404); await cere("DELETE", "/documente/5", { token: b.token });
+    assert.equal((await cere("PUT", "/documente/5", { token: a.token, brut: "%PDF mic" })).cod, 200); assert.equal(Buffer.from((await cere("GET", "/documente/5", { token: a.token })).b).toString(), "%PDF mic");
+    assert.equal((await cere("PUT", "/documente/6", { token: a.token, brut: Buffer.concat([Buffer.from("%PDF"), Buffer.alloc(5_000_000)]) })).cod, 413);
+    await cere("DELETE", "/cont", { token: a.token }); assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM bucati").first()).n, 0);
+  } finally { env.DOCUMENTE = r2; }
 });

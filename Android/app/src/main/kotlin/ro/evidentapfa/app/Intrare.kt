@@ -37,35 +37,45 @@ import java.time.ZoneId
 }
 @Composable private fun TitluAlb(t: String, s: String) = Column(Modifier.padding(bottom = 6.dp), Arrangement.spacedBy(8.dp)) { Text(t, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold); Text(s) }
 
-/** Intrarea în cont, cu un cod primit pe email. Fără parolă, deci nimeni nu își pierde datele pentru că a uitat-o. */
-@Composable fun Intrare() {
+/** Intrarea în cont, cu Google sau cu un cod primit pe email. Fără parolă, deci nimeni nu își pierde datele pentru că a uitat-o. */
+@Composable fun Intrare(cuGoogle: Boolean = IntrareGoogle.pornita, cuCod: Boolean = BuildConfig.COD_EMAIL) {
     val d = LocalDepozit.current
     var email by rememberSaveable { mutableStateOf("") }
     var cod by rememberSaveable { mutableStateOf("") }
     var trimis by rememberSaveable { mutableStateOf(false) }
     var lucreaza by remember { mutableStateOf(false) }
+    /** Ce facem după ce omul acceptă să șteargă de pe telefon datele altui cont. */
+    var altCont by remember { mutableStateOf<(suspend () -> Unit)?>(null) }
     val erori = rememberErori()
     val c = rememberCoroutineScope()
     val context = LocalContext.current
     fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
     fun intra() = fa { d.cont.intra(email, cod, d.evidenta != null); d.cont.sincronizeaza(d) }
-    var altCont by remember { mutableStateOf(false) }
-    if (altCont) Confirma("Intri cu alt cont?", "Pe telefon sunt datele contului ${d.cont.proprietar}. Ca să nu se amestece, ele se șterg de pe acest telefon și rămân în contul lor. Ce nu apucase să se salveze în cont se pierde.", "Șterge și continuă", renunta = { altCont = false }) { fa { d.cont.uita(); d.golesteTelefonul(context); d.cont.trimiteCod(email); cod = ""; trimis = true } }
+    suspend fun trimite() { d.cont.trimiteCod(email); cod = ""; trimis = true }
+    altCont?.let { f -> Confirma("Intri cu alt cont?", "Pe telefon sunt datele contului ${d.cont.proprietar}. Ca să nu se amestece, ele se șterg de pe acest telefon și rămân în contul lor. Ce nu apucase să se salveze în cont se pierde.", "Șterge și continuă", renunta = { altCont = null }) { fa { d.cont.uita(); d.golesteTelefonul(context); f() } } }
     BaraDeSusAlba()
     Surface(Modifier.fillMaxSize(), color = Cobalt, contentColor = Color.White) {
         Column(Modifier.safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) {
             Logo(Modifier.border(1.dp, Color.White.copy(alpha = .4f), RoundedCornerShape(22.dp)))
             if (!trimis) {
-                TitluAlb("Evidența PFA", "Îți ții singur evidența, iar aplicația îți spune ce ai de făcut. Scrie emailul ca să intri sau să îți faci cont.")
-                CampAlb("Emailul tău", email, KeyboardOptions(keyboardType = KeyboardType.Email)) { email = it }
-                ButonAlb("Trimite-mi codul", '@' in email, lucreaza) { if (d.evidenta != null && !d.cont.esteAlLui(email)) altCont = true else fa { d.cont.trimiteCod(email); cod = ""; trimis = true } }
+                TitluAlb("ȚinCont", "Îți ții singur evidența, iar aplicația îți spune ce ai de făcut.")
+                if (cuGoogle) ButonAlb("Continuă cu Google", true, lucreaza) { fa {
+                    val (adresa, bilet) = IntrareGoogle.cere(context) ?: return@fa
+                    suspend fun gata() { d.cont.intraGoogle(adresa, bilet, d.evidenta != null); d.cont.sincronizeaza(d) }
+                    if (d.evidenta != null && !d.cont.esteAlLui(adresa)) altCont = { gata() } else gata()
+                } }
+                if (cuCod || !cuGoogle) {
+                    if (cuGoogle) Text("sau cu un cod pe email", Modifier.align(Alignment.CenterHorizontally))
+                    CampAlb("Emailul tău", email, KeyboardOptions(keyboardType = KeyboardType.Email)) { email = it }
+                    ButonAlb("Trimite-mi codul", '@' in email, lucreaza && !cuGoogle) { if (d.evidenta != null && !d.cont.esteAlLui(email)) altCont = { trimite() } else fa { trimite() } }
+                }
                 Text("Prima dată o încerci gratuit, fără card. Datele se păstrează criptat în contul tău și le găsești pe orice telefon.", style = MaterialTheme.typography.bodyMedium)
                 TextButton({ erori.incearca { Export.pagina(context, CONFIDENTIALITATE) } }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White), contentPadding = PaddingValues(0.dp)) { Text("Politica de confidențialitate") }
             } else {
                 TitluAlb("Scrie codul", "L-am trimis la ${email.trim()}. Este bun 10 minute. Dacă nu îl vezi, caută și în Spam.")
                 CampAlb("Codul din email", cod, KeyboardOptions(keyboardType = KeyboardType.NumberPassword)) { n -> cod = n.filter { it.isDigit() }.take(6); if (cod.length == 6 && !lucreaza) intra() }
                 ButonAlb("Intră", cod.length == 6, lucreaza, f = ::intra)
-                Row { for ((t, f) in listOf<Pair<String, () -> Unit>>("Trimite alt cod" to { fa { d.cont.trimiteCod(email); cod = "" } }, "Schimbă emailul" to { trimis = false }))
+                Row { for ((t, f) in listOf<Pair<String, () -> Unit>>("Trimite alt cod" to { fa { trimite() } }, "Schimbă emailul" to { trimis = false }))
                     TextButton(f, enabled = !lucreaza, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text(t) } }
             }
         }
@@ -99,7 +109,7 @@ const val CONFIDENTIALITATE = "https://github.com/ItsRagnarok/evidenta-pfa-ios/b
     Ecran("Abonament", { nav.inapoi() }) {
         if (s == null) return@Ecran
         if (s.abonament) {
-            grup(subsol = if (s.seOpreste) "Abonamentul nu se mai reînnoiește. Până atunci ai acces la tot." else "Se reînnoiește singur. Îl oprești oricând.") { RandSuma("Evidența PFA", "Activ", "Până pe ${ziua(s.accesPana)}", tare = true) }
+            grup(subsol = if (s.seOpreste) "Abonamentul nu se mai reînnoiește. Până atunci ai acces la tot." else "Se reînnoiește singur. Îl oprești oricând.") { RandSuma("ȚinCont", "Activ", "Până pe ${ziua(s.accesPana)}", tare = true) }
             grup {
                 RandText("Gestionează abonamentul", Icons.Outlined.CreditCard, "Cardul, facturile și oprirea, pe pagina Stripe", activ = !lucreaza) { fa { Export.pagina(context, d.cont.adresaPortal()) } }
                 RandText("Retrage-te din contract", Icons.AutoMirrored.Outlined.Undo, "În primele 14 zile, cu banii înapoi", activ = !lucreaza) { retrage = true }
@@ -124,7 +134,7 @@ const val CONFIDENTIALITATE = "https://github.com/ItsRagnarok/evidenta-pfa-ios/b
         item { TextButton({ fa { d.cont.improspateaza() } }, enabled = !lucreaza) { Text("Am plătit, verifică din nou") } }
     }
 }
-object Preturi { const val LUNA = "29 lei"; const val AN = "249 lei"; const val AN_DETALIU = "20,75 lei pe lună, cu 99 lei mai puțin" }
+object Preturi { const val LUNA = "29,99 lei"; const val AN = "249,99 lei"; const val AN_DETALIU = "20,83 lei pe lună, cu 109,89 lei mai puțin" }
 fun ziua(s: Long) = Zi.din(Instant.ofEpochSecond(s).atZone(ZoneId.systemDefault()).toLocalDate()).text
 fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 1000).coerceAtLeast(0) / 60; return if (m >= 2 * 1440) "încă ${m / 1440} zile" else if (m >= 120) "încă ${m / 60} ore" else "încă $m minute" }
 

@@ -1,5 +1,5 @@
 <resources>
-    <string name="nume">Evidența PFA</string>
+    <string name="nume">ȚinCont</string>
     <string name="adauga_plata">Adaugă ca plată</string>
     <color name="cobalt">#2337E0</color>
     <color name="fond">#FBFBFF</color>

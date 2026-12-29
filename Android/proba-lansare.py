@@ -1,7 +1,7 @@
 """Folosește varianta de lansare ca un om: apasă pe ecran, scrie, atașează un PDF și verifică ce apare."""
 import re, subprocess, sys, time
 
-APP = "ro.evidentapfa.app"
+APP = "ro.tincont.app"
 def adb(*a, binar=False):
     r = subprocess.run(["adb", *a], capture_output=True, timeout=60)
     return r.stdout if binar else r.stdout.decode(errors="replace")
@@ -21,7 +21,7 @@ def gaseste(t, exact=False, clasa="", s=25):
         # Pe emulator se poate bloca ecranul principal al sistemului; dacă se blochează aplicația noastră, proba pică.
         blocat = next((n[0] for n in acum if "isn't responding" in n[0] or "isn&apos;t responding" in n[0]), None)
         if blocat:
-            if "Eviden" in blocat: poza("esec"); sys.exit(f"Aplicația s-a blocat: {blocat}")
+            if "inCont" in blocat: poza("esec"); sys.exit(f"Aplicația s-a blocat: {blocat}")
             n = next(n for n in acum if n[0] == "Wait"); adb("shell", "input", "tap", str(n[3]), str(n[4])); time.sleep(2); continue
         for n in acum:
             if (n[0] == t or n[1] == t if exact else t in n[0] or t in n[1]) and clasa in n[2]: return n
@@ -39,13 +39,13 @@ for i, x in enumerate(o, 1): poz.append(len(p)); p += f"{i} 0 obj\n{x}\nendobj\n
 xr = len(p); p += f"xref\n0 {len(o) + 1}\n0000000000 65535 f \n" + "".join(f"{x:010d} 00000 n \n" for x in poz) + f"trailer<</Size {len(o) + 1}/Root 1 0 R>>\nstartxref\n{xr}\n%%EOF"
 open("bon-proba.pdf", "w").write(p); adb("push", "bon-proba.pdf", "/sdcard/Download/bon-proba.pdf"); adb("shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Download/bon-proba.pdf")
 
-adb("logcat", "-c"); adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+adb("logcat", "-c"); adb("shell", "am", "start", "-W", "-n", f"{APP}/ro.evidentapfa.app.MainActivity")
 apasa("Numele, de exemplu"); scrie("Ion Test"); adb("shell", "input", "keyevent", "111"); poza("l1-start")
 apasa("Continuă"); apasa("Continuă"); apasa("Începe"); apasa("Adaugă", exact=True); apasa("Plată", exact=True)
 apasa("Alege un document"); poza("l2-alege"); apasa("bon-proba.pdf", exact=True); gaseste("Verifică datele de mai jos", s=60); gaseste("280,00"); gaseste("PETROL VEST"); poza("l3-citit")
 apasa("Factură sau bon, număr"); scrie("BON-7"); apasa("Salvează", exact=True); gaseste("cheltuieli deductibile")
 # Oprită de tot și pornită din nou: datele sunt pe telefon.
-adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity"); apasa("Registru", exact=True); gaseste("PETROL VEST"); poza("l4-registru")
+adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-W", "-n", f"{APP}/ro.evidentapfa.app.MainActivity"); apasa("Registru", exact=True); gaseste("PETROL VEST"); poza("l4-registru")
 apasa("Termene", exact=True); gaseste("Inventar la final de an"); apasa("Taxe", exact=True); gaseste("Taxe estimate")
 if "FATAL EXCEPTION" in adb("logcat", "-d", "*:E"): sys.exit("A căzut:\n" + adb("logcat", "-d", "*:E")[-4000:])
 print("LANSARE OK")

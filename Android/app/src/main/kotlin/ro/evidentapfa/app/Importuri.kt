@@ -54,7 +54,7 @@ import java.nio.charset.Charset
                 Box(Modifier.padding(16.dp, 8.dp)) { ButonMare("Conectează", email.isNotBlank() && cheie.isNotBlank(), lucreaza) { fa { val f = d.oblio.firme(d.oblio.autentifica(email.trim(), cheie.trim())); if (f.size == 1) tine(f[0]) else firme = f } } }
             }
             grup("Cum e protejată cheia") {
-                RandText("Se păstrează criptat, doar pe acest telefon", Icons.Outlined.PhonelinkLock); RandText("Pleacă numai către oblio.eu, nu și în contul tău Evidența PFA", Icons.Outlined.Shield); RandText("Aplicația doar citește facturile, nu le modifică", Icons.Outlined.Visibility)
+                RandText("Se păstrează criptat, doar pe acest telefon", Icons.Outlined.PhonelinkLock); RandText("Pleacă numai către oblio.eu, nu și în contul tău ȚinCont", Icons.Outlined.Shield); RandText("Aplicația doar citește facturile, nu le modifică", Icons.Outlined.Visibility)
             }
             item { Nota("Cheia Oblio dă acces la tot contul, Oblio nu oferă una doar pentru citire. Dacă pierzi telefonul, resetează parola Oblio și cheia se schimbă.") }
             return@Ecran

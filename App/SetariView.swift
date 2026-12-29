@@ -40,8 +40,8 @@ struct SetariView: View {
                     if b.wrappedValue.profil.regim == .real { pierderi(b) }
                     if abonament.seVinde {
                         Section("Abonament") {
-                            if abonament.activ { LabeledContent("Evidența Pro", value: "Activ"); Link("Gestionează abonamentul", destination: URL(string: "https://apps.apple.com/account/subscriptions")!) }
-                            else { Button("Vezi Evidența Pro") { oferta = true } }
+                            if abonament.activ { LabeledContent("ȚinCont Pro", value: "Activ"); Link("Gestionează abonamentul", destination: URL(string: "https://apps.apple.com/account/subscriptions")!) }
+                            else { Button("Vezi ȚinCont Pro") { oferta = true } }
                         }
                     }
                     Section("Siguranță") { Toggle("Blochează cu Face ID", isOn: b.blocare) }
@@ -51,7 +51,7 @@ struct SetariView: View {
                     } header: { Text("Copie de siguranță") } footer: { Text("Copia conține registrul și setările, fără pozele bonurilor. Păstreaz-o într-un loc sigur, pentru că nu este criptată.") }
                     Section {
                         NavigationLink { StergeTotView() } label: { Text("Șterge toate datele").foregroundStyle(.red) }
-                    } footer: { Text("Evidența PFA, versiunea \(Self.versiune)").accessibilityIdentifier("versiune") }
+                    } footer: { Text("ȚinCont, versiunea \(Self.versiune)").accessibilityIdentifier("versiune") }
                 }
             }
             .navigationTitle("Setări").navigationBarTitleDisplayMode(.inline)

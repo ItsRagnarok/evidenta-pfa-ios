@@ -1,4 +1,4 @@
-# Evidența PFA
+# ȚinCont
 
 Aplicații native pentru iPhone și Android, pentru cei care își țin singuri evidența: PFA, II și IF, neplătitori de TVA, fără angajați. Calculează și taxele, în sistem real sau la normă de venit.
 

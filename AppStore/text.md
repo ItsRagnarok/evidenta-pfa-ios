@@ -1,6 +1,6 @@
 # Texte pentru App Store
 
-**Nume (30):** Evidența PFA
+**Nume (30):** ȚinCont
 **Subtitlu (30):** Îți ții singur evidența
 **Categorie:** Finanțe
 **Cuvinte cheie (100):** pfa,contabilitate,taxe,impozit,cass,cas,registru,declaratia unica,d212,oblio,bon,extras,ii

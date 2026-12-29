@@ -35,7 +35,7 @@ import ro.evidentapfa.core.*
     val alege = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) try { restaurata = Evidenta.dinJson(c.citesteOcteti(u).decodeToString()) } catch (_: Exception) { erori.text = "Fișierul nu este o copie validă." } }
     restaurata?.let { r -> Confirma("Înlocuiești evidența?", "Copia are ${r.registru.operatiuni.size} operațiuni. Evidența actuală are ${e.registru.operatiuni.size} și se pierde dacă nu ai exportat-o.", "Înlocuiește", renunta = { restaurata = null }) { if (erori.incearca { d.inlocuieste(r) }) nav.popBackStack() } }
     if (iesi) Confirma("Ieși din cont?", if (d.cont.nesalvat) "Ultimele modificări nu au ajuns încă în cont. Conectează-te la internet înainte, altfel se pierd." else "Datele se șterg de pe acest telefon și rămân în contul tău. Le găsești când intri din nou.", "Ieși", renunta = { iesi = false }) {
-        lucru.launch { erori.incearca { d.cont.sincronizeaza(d); if (d.cont.nesalvat && !d.cont.documenteOprite && d.cont.acces) throw EroareCuMesaj("Modificările nu au ajuns în cont. Verifică internetul și încearcă din nou."); if (d.cont.documenteOprite && e.registru.operatiuni.any { d.document(it.id) != null }) throw EroareCuMesaj("Documentele atașate sunt doar pe acest telefon, deci nu te scot din cont ca să nu le pierzi."); d.cont.iesi(); d.golesteTelefonul(c) } }
+        lucru.launch { erori.incearca { d.cont.sincronizeaza(d); if (d.cont.nesalvat && !d.cont.documenteOprite && d.cont.acces) throw EroareCuMesaj("Modificările nu au ajuns în cont. Verifică internetul și încearcă din nou."); if (d.cont.documenteOprite && e.registru.operatiuni.any { d.document(it.id) != null }) throw EroareCuMesaj("Documentele atașate sunt doar pe acest telefon, deci nu te scot din cont ca să nu le pierzi."); d.cont.iesi(); IntrareGoogle.uita(c); d.golesteTelefonul(c) } }
     }
     fun salveaza() = erori.incearca {
         if (salarii.isNotEmpty() && Bani.citeste(salarii) == null) throw EroareCuMesaj("Suma salariilor nu este corectă.")
@@ -100,7 +100,7 @@ import ro.evidentapfa.core.*
             RandText("Exportă o copie", Icons.Outlined.Upload) { erori.incearca { Export.trimite(c, Export.copie(c, e, d.azi)) } }
             RandText("Restaurează dintr-o copie", Icons.Outlined.Restore) { iesire(); alege.launch(arrayOf("*/*")) }
         }
-        grup(subsol = "Evidența PFA, versiunea ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}") { RandText(if (d.cont.pornit) "Șterge contul și toate datele" else "Șterge toate datele", Icons.Outlined.DeleteForever, rosu = true) { nav.du("sterge") } }
+        grup(subsol = "ȚinCont, versiunea ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}") { RandText(if (d.cont.pornit) "Șterge contul și toate datele" else "Șterge toate datele", Icons.Outlined.DeleteForever, rosu = true) { nav.du("sterge") } }
     }
 }
 
@@ -121,7 +121,7 @@ import ro.evidentapfa.core.*
         grup(subsol = "Copia are registrul și setările, fără documentele atașate. Actele contabile trebuie păstrate mai mulți ani, chiar dacă nu mai folosești aplicația.") { RandText("Exportă întâi o copie", Icons.Outlined.Upload) { erori.incearca { Export.trimite(c, Export.copie(c, e, d.azi)) } } }
         grup(subsol = "Facturile din contul tău Oblio nu sunt atinse.") {
             Comutator("Am înțeles că nu se mai pot recupera", inteles) { inteles = it }
-            RandText("Șterge tot", Icons.Outlined.DeleteForever, rosu = true, activ = inteles && !lucreaza) { lucreaza = true; lucru.launch { erori.incearca { d.cont.stergeCont(); d.golesteTelefonul(c) }; lucreaza = false } }
+            RandText("Șterge tot", Icons.Outlined.DeleteForever, rosu = true, activ = inteles && !lucreaza) { lucreaza = true; lucru.launch { erori.incearca { d.cont.stergeCont(); IntrareGoogle.uita(c); d.golesteTelefonul(c) }; lucreaza = false } }
         }
     }
 }

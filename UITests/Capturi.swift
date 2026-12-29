@@ -235,10 +235,10 @@ final class Capturi: XCTestCase {
         let a = porneste("-demo", "-abonament")
         XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap()
         a.buttons["Acțiuni"].tap(); XCTAssertTrue(a.buttons["Importă extrasul bancar"].waitForExistence(timeout: 5)); a.buttons["Importă extrasul bancar"].tap()
-        XCTAssertTrue(a.staticTexts["Evidența Pro"].waitForExistence(timeout: 15))
+        XCTAssertTrue(a.staticTexts["ȚinCont Pro"].waitForExistence(timeout: 15))
         XCTAssertTrue(a.buttons["Încearcă din nou"].waitForExistence(timeout: 60)); captura("44-oferta")
         XCTAssertFalse(a.buttons["Alege fișierul"].exists)
-        a.buttons["Închide"].tap(); XCTAssertTrue(a.staticTexts["Evidența Pro"].waitForNonExistence(timeout: 5))
+        a.buttons["Închide"].tap(); XCTAssertTrue(a.staticTexts["ȚinCont Pro"].waitForNonExistence(timeout: 5))
     }
 
     /// Registrul și meniul lui trebuie să răspundă repede. XCTest așteaptă până la 2 minute o aplicație blocată,

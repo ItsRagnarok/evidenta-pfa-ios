@@ -32,9 +32,10 @@ object Atasament {
     private fun necitibil(): Nothing = throw EroareCuMesaj("Documentul nu poate fi deschis. Alege un PDF fără parolă sau o poză, de cel mult 30 MB.")
     fun pregateste(c: Context, d: ByteArray): ByteArray = try {
         if (d.estePDF) { if (cuPDF(c, d) { it.pageCount } < 1) necitibil(); d }
-        else imagine(d).let { b -> ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray() }
+        else imagine(d).let { b -> ByteArrayOutputStream().also { b.scaledLa(2_200).compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray() }
     } catch (_: Exception) { necitibil() }
 
+    private fun Bitmap.scaledLa(m: Int): Bitmap { val k = m.toFloat() / maxOf(width, height); return if (k >= 1) this else Bitmap.createScaledBitmap(this, (width * k).toInt().coerceAtLeast(1), (height * k).toInt().coerceAtLeast(1), true) }
     /** ImageDecoder întoarce poza în poziția în care a fost făcută. */
     fun imagine(d: ByteArray): Bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(d))) { x, info, _ ->
         x.allocator = ImageDecoder.ALLOCATOR_SOFTWARE

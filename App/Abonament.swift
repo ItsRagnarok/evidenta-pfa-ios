@@ -70,7 +70,7 @@ struct OfertaView: View {
     private var prezentare: some View {
         VStack(alignment: .leading, spacing: 14) {
             Image("Logo").resizable().frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.5))).accessibilityHidden(true)
-            Text("Evidența Pro").font(.largeTitle.weight(.heavy))
+            Text("ȚinCont Pro").font(.largeTitle.weight(.heavy))
             rand("Încasările vin singure din Oblio", "arrow.down.circle")
             rand("Extrasul bancar, pus pe categorii", "building.columns")
             rand("Bonuri și facturi PDF citite automat", "doc.text.viewfinder")

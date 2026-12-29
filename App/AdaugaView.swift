@@ -56,7 +56,7 @@ struct AdaugaView: View {
                         PhotosPicker(selection: $aleasa, matching: .images) { Label("Alege o poză", systemImage: "photo") }
                         if citeste { HStack { ProgressView(); Text("Citesc documentul…") } }
                         else if poza != nil { Label(citit ? "Document atașat. Verifică datele de mai jos." : abonament.acces ? "Document atașat. Nu am putut citi suma, scrie-o tu." : "Document atașat. Scrie datele de mai jos.", systemImage: "paperclip") }
-                        if poza != nil && !abonament.acces { Button("Citește-l automat, cu Evidența Pro", systemImage: "wand.and.stars") { oferta = true } }
+                        if poza != nil && !abonament.acces { Button("Citește-l automat, cu ȚinCont Pro", systemImage: "wand.and.stars") { oferta = true } }
                         else if let veche, depozit.pozaBon(veche.id) != nil { Label("Are document atașat. Dacă alegi altul, îl înlocuiește.", systemImage: "paperclip") }
                     }
                 }
