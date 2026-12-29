@@ -81,7 +81,7 @@ import java.time.ZoneId
         }
     }
 }
-const val CONFIDENTIALITATE = "https://github.com/ItsRagnarok/evidenta-pfa-ios/blob/main/CONFIDENTIALITATE.md"
+const val CONFIDENTIALITATE = "https://tincont.electrofield.ro/confidentialitate"
 
 /** Evidența s-a schimbat pe două telefoane fără internet: alege omul, nu aplicația. */
 @Composable fun ConflictDialog() {
