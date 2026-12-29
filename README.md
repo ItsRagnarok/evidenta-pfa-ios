@@ -5,6 +5,7 @@ Aplicații native pentru iPhone și Android, pentru cei care își țin singuri 
 - `Core/`: motorul de calcul în Swift pur (bani, taxe 2025–2027, registru de încasări și plăți, termene, reguli de import).
 - `App/`: aplicația de iPhone, SwiftUI (iOS 26+). Proiectul Xcode se generează cu XcodeGen din `project.yml`.
 - `Android/`: aplicația Android (Android 9+), Kotlin și Jetpack Compose. Motorul ei dă aceleași sume la ban, verificat automat.
+- `Site/`: pagina de prezentare, termenii și confidențialitatea; tot ea trece aplicația spre server, la `/api/`.
 - `Server/`: conturile clienților, sincronizarea și abonamentul. Fiecare cont e separat și criptat cu cheia lui.
 
 Pe iPhone datele stau deocamdată doar pe telefon; pe Android se păstrează și în contul clientului. Importul din Oblio merge direct la oblio.eu, doar pentru citire, iar cheia API se păstrează criptat, doar pe telefon. Documentele se citesc pe telefon; pentru facturile în valută se descarcă doar cursul BNR.
