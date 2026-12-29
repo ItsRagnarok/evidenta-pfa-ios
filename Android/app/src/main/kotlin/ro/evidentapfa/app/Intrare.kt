@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -100,7 +101,7 @@ const val CONFIDENTIALITATE = "https://github.com/ItsRagnarok/evidenta-pfa-ios/b
             grup(subsol = if (s.seOpreste) "Abonamentul nu se mai reînnoiește. Până atunci ai acces la tot." else "Se reînnoiește singur. Îl oprești oricând.") { RandSuma("Evidența PFA", "Activ", "Până pe ${ziua(s.accesPana)}", tare = true) }
             grup {
                 RandText("Gestionează abonamentul", Icons.Outlined.CreditCard, "Cardul, facturile și oprirea, pe pagina Stripe", activ = !lucreaza) { fa { Export.pagina(context, d.cont.adresaPortal()) } }
-                RandText("Retrage-te din contract", Icons.Outlined.Undo, "În primele 14 zile, cu banii înapoi", activ = !lucreaza) { retrage = true }
+                RandText("Retrage-te din contract", Icons.AutoMirrored.Outlined.Undo, "În primele 14 zile, cu banii înapoi", activ = !lucreaza) { retrage = true }
             }
             return@Ecran
         }

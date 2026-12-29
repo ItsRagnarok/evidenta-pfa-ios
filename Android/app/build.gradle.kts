@@ -26,7 +26,9 @@ android {
         release {
             isMinifyEnabled = true; isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "reguli.pro")
-            signingConfig = signingConfigs.findByName("lansare")
+            // Fără cheia de lansare, semnătura de test: bună doar pentru probe pe emulator.
+            signingConfig = signingConfigs.findByName("lansare") ?: signingConfigs.getByName("debug")
+            if (valoare("TOATE_PROCESOARELE").isEmpty()) ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
