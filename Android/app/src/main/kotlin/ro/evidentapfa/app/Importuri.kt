@@ -44,7 +44,7 @@ import java.nio.charset.Charset
     if (deconecteaza) Confirma("Deconectezi Oblio?", "Cheia se șterge de pe telefon. Încasările importate rămân în registru.", "Deconectează", renunta = { deconecteaza = false }) { erori.incearca { d.puneContOblio(null); d.noiOblio = null; cont = null; rezultat = null; alese = emptySet() } }
 
     Ecran("Import din Oblio", { nav.inapoi() }, actiuni = {
-        rezultat?.let { r -> TextButton({ if (erori.incearca { d.modifica { e -> e.importa(r.propuneri.filter { it.id in alese }) } }) { d.noiOblio = null; nav.popBackStack() } }, enabled = alese.isNotEmpty() && !lucreaza) { Text("Importă ${alese.size}") } }
+        rezultat?.takeIf { cont != null }?.let { r -> TextButton({ if (erori.incearca { d.modifica { e -> e.importa(r.propuneri.filter { it.id in alese }) } }) { d.noiOblio = null; nav.popBackStack() } }, enabled = alese.isNotEmpty() && !lucreaza) { Text("Importă ${alese.size}") } }
     }) {
         val x = cont
         if (x == null && firme.isEmpty()) {

@@ -161,7 +161,7 @@ fun NavHostController.inapoi() { if (gata) popBackStack() }
     // Documentul primit se deschide imediat ce nu mai e altă adăugare în curs.
     LaunchedEffect(d.primit, laFile) { if (d.primit != null && laFile) nav.navigate("adauga/0") }
     Scaffold(contentWindowInsets = WindowInsets(0), floatingActionButton = {
-        if (laFile && ruta != "termene") ExtendedFloatingActionButton({ Text("Adaugă") }, { Icon(Icons.Outlined.Add, null) }, { nav.du(if (d.cont.acces) "adauga/0" else "abonament") }, containerColor = Cobalt, contentColor = Color.White)
+        if (laFile && ruta != "termene") ExtendedFloatingActionButton({ Text("Adaugă") }, { Icon(Icons.Outlined.Add, "Adaugă") }, { nav.du(if (d.cont.acces) "adauga/0" else "abonament") }, containerColor = Cobalt, contentColor = Color.White)
     }, bottomBar = {
         if (laFile) NavigationBar { for (f in file) NavigationBarItem(ruta == f.ruta, { nav.navigate(f.ruta) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } }, { Icon(f.simbol, null) }, label = { Text(f.nume) }) }
     }) { p ->

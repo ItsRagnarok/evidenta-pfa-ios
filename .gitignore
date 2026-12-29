@@ -17,3 +17,5 @@ Android/*/build/
 Android/capturi/
 Android/local.properties
 Server/node_modules/
+Android/telefon/
+Android/rezultat.txt

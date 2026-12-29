@@ -51,13 +51,13 @@ class EcraneTest {
     }
     @Test fun adaugaIncasare() {
         val d = porneste(); val n = d.evidenta!!.registru.operatiuni.size
-        r.onNodeWithText("Adaugă").performClick(); r.onNodeWithText("Salvează").assertIsNotEnabled()
+        simbol("Adaugă"); r.onNodeWithText("Salvează").assertIsNotEnabled()
         r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("1.234,56"); r.onNode(hasSetTextAction() and hasText("Factură sau bon, număr")).performTextInput("MD-99"); r.onNode(hasSetTextAction() and hasText("Client")).performTextInput("Client Nou SRL"); poza("11-incasare")
         apasa("Salvează"); r.waitForIdle()
         assertEquals(n + 1, d.evidenta!!.registru.operatiuni.size); assertEquals(Bani(123_456), d.evidenta!!.registru.operatiuni.last().suma)
     }
     @Test fun adaugaPlata() {
-        val d = porneste(); r.onNodeWithText("Adaugă").performClick(); apasa("Plată")
+        val d = porneste(); simbol("Adaugă"); apasa("Plată")
         r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("7200"); deruleaza("Categorie"); r.onNodeWithText("Categorie").performClick(); r.onNodeWithText("Echipament").performScrollTo().performClick(); exista("De la 5.000 lei se scade treptat"); deruleaza("Amortizare: 36 luni"); poza("12-plata")
         r.onNodeWithContentDescription("Renunță").performClick(); exista("Renunți la modificări?"); apasa("Renunță la ele"); r.waitForIdle(); assertEquals(Demo.evidenta, d.evidenta)
     }
@@ -90,6 +90,12 @@ class EcraneTest {
         exista("Recunoscute"); exista("pare să fie deja în registru"); exista("alege categoria"); poza("24-extras"); r.onNodeWithText("Atelier Lemn SRL").performClick(); r.waitForIdle(); poza("25-ce-este")
         r.onNodeWithText("Categorie").performClick(); r.onNode(hasText("Materiale și marfă") and hasClickAction()).performClick(); apasa("Gata"); r.waitForIdle(); exista("Importă 3")
     }
+    private fun cuCont(s: StareCont?, e: Evidenta? = Demo.evidenta): Depozit { val d = Depozit(e, Demo.azi, null, null, Cont(null, "http://127.0.0.1:1").apply { stare = s }); r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { Radacina() } } }; return d }
+    private val acum get() = System.currentTimeMillis() / 1000
+    @Test fun intrare() { cuCont(null, null); poza("27-intrare"); r.onNodeWithText("Trimite-mi codul").assertIsNotEnabled(); r.onNode(hasSetTextAction()).performTextInput("ana@exemplu.ro"); r.onNodeWithText("Trimite-mi codul").assertIsEnabled() }
+    @Test fun perioadaGratuita() { cuCont(StareCont("ana@exemplu.ro", acum + 20 * 3600 + 60, true, false, false)); exista("Perioada gratuită: încă 20 ore"); r.onNodeWithText("Perioada gratuită: încă 20 ore").performScrollTo().performClick(); exista("249 lei"); exista("29 lei"); poza("28-abonament"); simbol("Înapoi"); simbol("Setări"); exista("ana@exemplu.ro"); poza("29-setari-cont") }
+    @Test fun dupaPerioadaGratuita() { val d = cuCont(StareCont("ana@exemplu.ro", acum - 60, true, false, false)); exista("Perioada gratuită s-a încheiat"); simbol("Adaugă"); exista("Continuă la plată"); assertThrows(EroareCuMesaj::class.java) { d.modifica { it } } }
+    @Test fun abonat() { cuCont(StareCont("ana@exemplu.ro", acum + 30 * 86400, false, true, false)); simbol("Setări"); apasa("Abonament"); exista("Retrage-te din contract"); poza("30-abonat") }
     @Test fun norma() { porneste(Demo.evidenta.copy(profil = Profil(Forma.pfa, Regim.norma), norme = mapOf(2026 to Bani.lei(52_000)))); exista("22.550,00 lei"); exista("din plafonul de 25.000 euro"); poza("26-norma") }
     @Test fun versiuneNoua() {
         fun j(t: String, u: String) = """{"tag_name":"$t","html_url":"$u"}"""

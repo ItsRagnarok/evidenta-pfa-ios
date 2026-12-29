@@ -13,6 +13,7 @@ createServer(async (q, r) => {
   const bucati = []; for await (const x of q) bucati.push(x);
   const corp = Buffer.concat(bucati), u = new URL(q.url, "http://localhost");
   let a;
+  if (u.pathname === "/cod") await env.DB.prepare("DELETE FROM limite").run(); // testele cer multe coduri de pe aceeași adresă
   if (u.pathname === "/test/email") a = Response.json(email);
   else if (u.pathname === "/test/expira") { await env.DB.prepare("UPDATE conturi SET proba_pana = 1 WHERE email = ?").bind(u.searchParams.get("email")).run(); a = new Response("ok"); }
   else if (u.pathname === "/test/iesiri") { await env.DB.prepare("DELETE FROM sesiuni").run(); a = new Response("ok"); }

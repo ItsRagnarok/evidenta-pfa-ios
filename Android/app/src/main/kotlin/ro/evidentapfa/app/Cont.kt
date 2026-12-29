@@ -30,7 +30,7 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     private val fisierProprietar = context?.let { AtomicFile(File(it.filesDir, "proprietar")) }
     var proprietar: String? = null; private set
     val pornit = server.isNotEmpty()
-    var stare by mutableStateOf<StareCont?>(null); private set
+    var stare by mutableStateOf<StareCont?>(null); internal set
     var sincron by mutableStateOf(Sincron.salvat); private set
     /** Evidența din cont, când diferă și ea, și cea de pe telefon. Alege utilizatorul. */
     var conflict by mutableStateOf<Evidenta?>(null); private set
