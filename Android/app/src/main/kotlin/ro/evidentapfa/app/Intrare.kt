@@ -58,7 +58,7 @@ import java.time.ZoneId
                 TitluAlb("Evidența PFA", "Îți ții singur evidența, iar aplicația îți spune ce ai de făcut. Scrie emailul ca să intri sau să îți faci cont.")
                 CampAlb("Emailul tău", email, KeyboardOptions(keyboardType = KeyboardType.Email)) { email = it }
                 ButonAlb("Trimite-mi codul", '@' in email, lucreaza) { if (d.evidenta != null && !d.cont.esteAlLui(email)) altCont = true else fa { d.cont.trimiteCod(email); cod = ""; trimis = true } }
-                Text("Prima dată ai 24 de ore gratuite, fără card. Datele se păstrează criptat în contul tău și le găsești pe orice telefon.", style = MaterialTheme.typography.bodyMedium)
+                Text("Prima dată o încerci gratuit, fără card. Datele se păstrează criptat în contul tău și le găsești pe orice telefon.", style = MaterialTheme.typography.bodyMedium)
                 TextButton({ erori.incearca { Export.pagina(context, CONFIDENTIALITATE) } }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White), contentPadding = PaddingValues(0.dp)) { Text("Politica de confidențialitate") }
             } else {
                 TitluAlb("Scrie codul", "L-am trimis la ${email.trim()}. Este bun 10 minute. Dacă nu îl vezi, caută și în Spam.")

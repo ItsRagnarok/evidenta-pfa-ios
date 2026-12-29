@@ -1,11 +1,13 @@
 # Evidența PFA
 
-Aplicație nativă iOS pentru cei care își țin singuri evidența: PFA, II și IF, neplătitori de TVA, fără angajați. Calculează și taxele, în sistem real sau la normă de venit.
+Aplicații native pentru iPhone și Android, pentru cei care își țin singuri evidența: PFA, II și IF, neplătitori de TVA, fără angajați. Calculează și taxele, în sistem real sau la normă de venit.
 
 - `Core/`: motorul de calcul în Swift pur (bani, taxe 2025–2027, registru de încasări și plăți, termene, reguli de import).
-- `App/`: aplicația SwiftUI (iOS 26+). Proiectul Xcode se generează cu XcodeGen din `project.yml`.
+- `App/`: aplicația de iPhone, SwiftUI (iOS 26+). Proiectul Xcode se generează cu XcodeGen din `project.yml`.
+- `Android/`: aplicația Android (Android 9+), Kotlin și Jetpack Compose. Motorul ei dă aceleași sume la ban, verificat automat.
+- `Server/`: conturile clienților, sincronizarea și abonamentul. Fiecare cont e separat și criptat cu cheia lui.
 
-Datele stau criptate pe telefon, fără server propriu. Importul din Oblio merge direct la oblio.eu, doar pentru citire, iar cheia API se păstrează în Keychain. Documentele se citesc pe telefon; pentru facturile în valută se descarcă doar cursul BNR.
+Pe iPhone datele stau deocamdată doar pe telefon; pe Android se păstrează și în contul clientului. Importul din Oblio merge direct la oblio.eu, doar pentru citire, iar cheia API se păstrează criptat, doar pe telefon. Documentele se citesc pe telefon; pentru facturile în valută se descarcă doar cursul BNR.
 
 Calculele de taxe sunt verificate automat cu exemplele publicate de ANAF în ghidurile pentru activități independente.
 
@@ -13,6 +15,14 @@ Teste:
 
 ```bash
 swift test --package-path Core
+```
+
+```bash
+cd Server && npm ci && npm test
+```
+
+```bash
+cd Android && ./gradlew test
 ```
 
 Instrument de evidență. Sumele sunt estimări, nu consultanță fiscală sau contabilă. Datele din teste sunt fictive.

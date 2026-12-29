@@ -31,7 +31,7 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     var proprietar: String? = null; private set
     val pornit = server.isNotEmpty()
     var stare by mutableStateOf<StareCont?>(null); internal set
-    var sincron by mutableStateOf(Sincron.salvat); private set
+    var sincron by mutableStateOf(Sincron.seSalveaza); private set   // până la prima verificare nu spunem că totul e salvat
     /** Evidența din cont, când diferă și ea, și cea de pe telefon. Alege utilizatorul. */
     var conflict by mutableStateOf<Evidenta?>(null); private set
     /** Crește la fiecare schimbare locală; ecranul principal pornește sincronizarea după ea. */
@@ -176,5 +176,5 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     suspend fun improspateaza() { stare = citesteStare(cere("GET", "/cont")); tineMinte() }
     suspend fun iesi() { try { cere("POST", "/iesire") } catch (_: java.io.IOException) { } ; uita() }
     suspend fun stergeCont() { if (pornit && token != null) { cere("DELETE", "/cont"); uita() } }
-    fun uita() { token = null; stare = null; baza = 0; murdar = false; documenteDeTrimis.clear(); documenteStiute.clear(); conflict = null; seif?.sterge(); meta?.delete(); fisierProprietar?.delete(); proprietar = null; sincron = Sincron.salvat }
+    fun uita() { token = null; stare = null; baza = 0; murdar = false; documenteDeTrimis.clear(); documenteStiute.clear(); conflict = null; seif?.sterge(); meta?.delete(); fisierProprietar?.delete(); proprietar = null; sincron = Sincron.seSalveaza }
 }
