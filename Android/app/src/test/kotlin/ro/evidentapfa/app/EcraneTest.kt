@@ -99,8 +99,7 @@ class EcraneTest {
     @Test fun abonat() { cuCont(StareCont("ana@exemplu.ro", acum + 30 * 86400, false, true, false)); simbol("Setări"); apasa("Abonament"); exista("Retrage-te din contract"); poza("30-abonat") }
     @Test fun norma() { porneste(Demo.evidenta.copy(profil = Profil(Forma.pfa, Regim.norma), norme = mapOf(2026 to Bani.lei(52_000)))); exista("22.550,00 lei"); exista("din plafonul de 25.000 euro"); poza("26-norma") }
     @Test fun versiuneNoua() {
-        fun j(t: String, u: String) = """{"tag_name":"$t","html_url":"$u"}"""
-        val u = "https://github.com/ItsRagnarok/evidenta-pfa-ios/releases/tag/android-9"
-        assertEquals(u, Actualizare.maiNoua(j("android-9", u), 8)); assertNull(Actualizare.maiNoua(j("android-9", u), 9)); assertNull(Actualizare.maiNoua(j("v9", u), 1)); assertNull(Actualizare.maiNoua(j("android-9", "https://altul.ro"), 1))
+        val u = "https://tincont.electrofield.ro/descarca"; fun v(n: Int, p: String) = """{"versiune":$n,"pagina":"$p"}"""
+        assertEquals(u, Actualizare.maiNoua(v(9, u), 8)); assertNull(Actualizare.maiNoua(v(9, u), 9)); assertNull(Actualizare.maiNoua("{}", 1)); assertNull(Actualizare.maiNoua(v(9, "https://altundeva.ro/x"), 1))
     }
 }

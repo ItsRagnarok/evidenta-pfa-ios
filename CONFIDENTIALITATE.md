@@ -26,7 +26,7 @@ Datele stau la Cloudflare, cu baza de date în Uniunea Europeană. Criptarea le 
 - **Google**, dacă alegi „Continuă cu Google”: Google ne confirmă adresa ta de email. Nu primim parola și nu cerem acces la Gmail, Drive sau alte date.
 - **Oblio** (oblio.eu): doar dacă îți conectezi contul. Aplicația trimite emailul și cheia ta Oblio direct la ei și citește firmele și facturile tale.
 - **Banca Națională a României** și, dacă aceasta nu răspunde, **Banca Centrală Europeană**: la facturile în valută se descarcă fișierul cu cursuri. Nu trimitem nimic despre factură.
-- **GitHub**, doar pe Android: o dată pe zi, aplicația întreabă dacă există o versiune nouă.
+- **Site-ul ȚinCont**, doar pe Android: o dată pe zi, aplicația întreabă dacă există o versiune nouă, fără date despre tine.
 - **Google**, doar pe Android: textul din bonuri se citește pe telefon cu componenta Google ML Kit. Documentul nu pleacă, dar componenta poate trimite la Google date tehnice despre funcționarea ei, de exemplu modelul telefonului și erori.
 
 Ca la orice conexiune, serverele văd adresa IP. Extrasele bancare se citesc doar pe telefon.

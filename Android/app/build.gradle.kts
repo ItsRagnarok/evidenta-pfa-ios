@@ -31,7 +31,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "reguli.pro")
             // Fără cheia de lansare, semnătura de test: bună doar pentru probe pe emulator.
             signingConfig = signingConfigs.findByName("lansare") ?: signingConfigs.getByName("debug")
-            if (valoare("TOATE_PROCESOARELE").isEmpty()) ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            val procesor = valoare("PROCESOR") // „x86_64” pentru emulatoarele de pe calculator
+            if (valoare("TOATE_PROCESOARELE").isEmpty()) ndk { abiFilters += if (procesor.isEmpty()) listOf("arm64-v8a", "armeabi-v7a") else listOf(procesor) }
         }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
