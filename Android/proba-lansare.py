@@ -17,7 +17,13 @@ def ecran():
 def gaseste(t, exact=False, clasa="", s=25):
     fin = time.time() + s
     while time.time() < fin:
-        for n in ecran():
+        acum = ecran()
+        # Pe emulator se poate bloca ecranul principal al sistemului; dacă se blochează aplicația noastră, proba pică.
+        blocat = next((n[0] for n in acum if "isn't responding" in n[0] or "isn&apos;t responding" in n[0]), None)
+        if blocat:
+            if "Eviden" in blocat: poza("esec"); sys.exit(f"Aplicația s-a blocat: {blocat}")
+            n = next(n for n in acum if n[0] == "Wait"); adb("shell", "input", "tap", str(n[3]), str(n[4])); time.sleep(2); continue
+        for n in acum:
             if (n[0] == t or n[1] == t if exact else t in n[0] or t in n[1]) and clasa in n[2]: return n
         time.sleep(1)
     poza("esec"); print("PE ECRAN:", [n[0] or n[1] for n in ecran() if n[0] or n[1]]); print(adb("logcat", "-d", "-t", "80", "*:E")); sys.exit(f"Nu apare: {t}")
