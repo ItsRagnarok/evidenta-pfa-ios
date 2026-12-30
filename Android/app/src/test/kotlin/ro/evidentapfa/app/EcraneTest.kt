@@ -143,10 +143,24 @@ private fun stareCont(stare: String, pana: Long, seOpreste: Boolean = false, anu
             r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { Radacina() } } }
             astept("50,82 lei"); poza("37a-panou-gol"); apasa("Clienți, 2"); astept("maria@exemplu.ro"); r.onAllNodesWithText("Fără card 0").assertCountEquals(0); r.onAllNodesWithText("Ce formă ai?").assertCountEquals(0); poza("37-administrare"); apasa("maria@exemplu.ro"); astept("249,99 lei, pe an"); poza("38-client")
             apasa("Oprește reînnoirea"); exista("Nu se mai iau bani."); r.onAllNodes(hasText("Oprește reînnoirea") and hasClickAction()).onLast().performClick(); r.waitUntil(10_000) { cereri.any { it.startsWith("POST /admin/actiune") && "opreste" in it && "a-1" in it } }
-            r.waitForIdle(); simbol("Înapoi"); astept("Fac și evidența mea"); apasa("Fac și evidența mea"); astept("Ce formă ai?")
+            r.waitForIdle(); simbol("Înapoi"); astept("Fac și evidența mea"); apasa("Fac și evidența mea"); astept("Care e CUI-ul tău?")
         } finally { s.stop(0) }
     }
     private val PANOU by lazy { ProcessBuilder("node", "--input-type=module", "-e", "import('./src/panou.js').then(({panou,exemplu})=>{const t=1798648785;console.log(JSON.stringify({...panou(exemplu(t),t,30,{activ:'Abonat',proba:'În cele 24 de ore',picata:'Plată picată',gratuit:'Acces gratuit',nou:'Fără card',incheiat:'Închis'}),exemplu:true,filtre:[],conturi:[],total:0}))})").directory(File("../../Server")).start().inputStream.bufferedReader().readText() }
+    @Test fun pornireDupaCUI() {
+        val cereri = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val s = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply { createContext("/") { x -> val corp = x.requestBody.readBytes().decodeToString(); cereri += corp
+            val b = (if ("10000008" in corp) """{"cui":"10000008","denumire":"EXEMPLU SRL","nume":"Exemplu Srl","forma":null,"regCom":"J2020000001057","adresa":"JUD. BIHOR","caen":"6210","deLa":"2020-01-01","potrivit":false,"mesaj":"Acest CUI este al unei firme. ȚinCont este pentru PFA, II, IF și cabinete, nu pentru SRL."}"""
+                else """{"cui":"12345674","denumire":"MARIN ANA CABINET MEDICAL","nume":"Marin Ana Cabinet Medical","forma":"cabinet","regCom":"","adresa":"JUD. BIHOR, MUN. ORADEA, STR. EXEMPLU, NR.1","caen":"8621","deLa":"2024-05-01","potrivit":true}""").encodeToByteArray(); x.sendResponseHeaders(200, b.size.toLong()); x.responseBody.use { it.write(b) } }; start() }
+        try {
+            fun astept(t: String) = r.waitUntil(10_000) { r.onAllNodes(hasText(t, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            val d = Depozit(null, Demo.azi, null, null, Cont(null, "http://127.0.0.1:${s.address.port}").apply { stare = StareCont("ana@exemplu.ro", acum + 86_400, false, true, false, "activ") })
+            r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { Radacina() } } }
+            exista("Care e CUI-ul tău?"); r.onNodeWithText("Caută").assertIsNotEnabled(); poza("40-cui"); r.onNode(hasSetTextAction()).performTextInput("10000008"); apasa("Caută"); astept("nu pentru SRL"); r.onNodeWithText("Da, continuă").assertIsNotEnabled(); poza("40a-srl"); apasa("Alt CUI")
+            r.onNode(hasSetTextAction()).performTextInput("12345674"); apasa("Caută"); astept("Marin Ana Cabinet Medical"); exista("JUD. BIHOR, MUN. ORADEA"); poza("40b-gasit"); apasa("Da, continuă"); exista("doar în sistem real"); apasa("Continuă"); apasa("Începe"); r.waitUntil(10_000) { d.evidenta != null }
+            val e = d.evidenta!!; assertEquals("Marin Ana Cabinet Medical", e.nume); assertEquals(Forma.cabinet, e.profil.forma); assertEquals("12345674", e.firma!!.cui); assertEquals("MARIN ANA CABINET MEDICAL, CUI 12345674, JUD. BIHOR, MUN. ORADEA, STR. EXEMPLU, NR.1", e.antet); assertEquals(e, Evidenta.dinJson(e.json()))
+        } finally { s.stop(0) }
+    }
     @Test fun panouPlin() {
         val s = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply { createContext("/") { x -> val b = (if ("exemplu=1" in x.requestURI.query) PANOU else PANOU.replace(",\"exemplu\":true", "")).encodeToByteArray(); x.sendResponseHeaders(200, b.size.toLong()); x.responseBody.use { it.write(b) } }; start() }
         try {

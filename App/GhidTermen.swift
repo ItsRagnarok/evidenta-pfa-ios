@@ -231,17 +231,17 @@ enum DocumentPDF {
     static func inventar(_ e: Evidenta, an: Int) -> URL? {
         let r = e.randuriInventar(an: an), zi = "31.12.\(an)"
         return scrie("inventar-\(an)") { p in
-            p.titlu("Decizie de inventariere", e.nume)
+            p.titlu("Decizie de inventariere", e.antet)
             p.text("Data: \(zi)")
             p.text("Subsemnatul/Subsemnata, titular al \(e.nume), decid inventarierea elementelor de natura activelor și datoriilor activității la data de \(zi), potrivit OMFP nr. 170/2015 și OMFP nr. 2.861/2009.")
             p.text("Inventarierea se face de către titular, prin numărare și prin verificarea extrasului de cont și a facturilor.")
             p.semnatura()
-            p.titlu("Proces-verbal privind rezultatele inventarierii", e.nume)
+            p.titlu("Proces-verbal privind rezultatele inventarierii", e.antet)
             p.text("Inventarierea dispusă prin decizia din \(zi) a fost făcută de titular la data de \(zi).")
             p.text("Elementele constatate sunt cele din Registrul-inventar alăturat. Plusuri, minusuri sau bunuri depreciate: ______________________________")
             p.semnatura()
             p.paginaNoua()
-            p.titlu("Registrul-inventar", "\(e.nume), la data de \(zi). Cod 14-1-2/b")
+            p.titlu("Registrul-inventar", "\(e.antet), la data de \(zi). Cod 14-1-2/b")
             p.tabel(["Nr. crt.", "Denumirea elementelor inventariate", "Valoarea de inventar (lei)"], r)
             p.semnatura()
         }
@@ -251,7 +251,7 @@ enum DocumentPDF {
         let ops = e.registru.cronologic(an: an, luna: luna), t = e.registru.totaluri(an: an, luna: luna)
         guard !ops.isEmpty else { return nil }
         return scrie("registru-\(an)-\(luna < 10 ? "0" : "")\(luna)", lat: true) { p in
-            p.titlu("Registrul-jurnal de încasări și plăți", "\(e.nume), \(Zi.luni[luna - 1]) \(an). Cod 14-1-1/b")
+            p.titlu("Registrul-jurnal de încasări și plăți", "\(e.antet), \(Zi.luni[luna - 1]) \(an). Cod 14-1-1/b")
             var r = ops.enumerated().map { n, o in
                 var s = ["", "", "", ""]
                 s[(o.fel.esteIncasare ? 0 : 2) + (o.mod == .numerar ? 0 : 1)] = o.suma.text
@@ -264,7 +264,7 @@ enum DocumentPDF {
     }
     static func evidentaFiscala(_ e: Evidenta, an: Int, azi: Zi) -> URL? {
         scrie("evidenta-fiscala-\(an)") { p in
-            p.titlu("Registrul de evidență fiscală", "\(e.nume), anul \(an)")
+            p.titlu("Registrul de evidență fiscală", "\(e.antet), anul \(an)")
             p.text("Venituri din activități independente, \(e.profil.regim == .real ? "sistem real" : "normă de venit"). Sursa: \(e.nume).")
             p.tabel(["Nr. crt.", "Elemente de calcul pentru stabilirea venitului net anual/pierderii nete anuale", "Valoare (lei)"], e.randuriEvidentaFiscala(an: an))
             p.text("Întocmit la \(azi.text).")

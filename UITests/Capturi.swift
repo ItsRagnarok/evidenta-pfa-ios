@@ -340,7 +340,7 @@ final class Capturi: XCTestCase {
         // Fără niciun client, panoul se poate vedea cu date de exemplu.
         for _ in 0..<3 { a.swipeDown() }; a.buttons["Panou"].tap(); let x = a.buttons["Vezi cu date de exemplu"]
         if x.waitForExistence(timeout: 5) { x.tap(); XCTAssertTrue(a.buttons["Arată datele mele"].waitForExistence(timeout: 20)); sleep(2); captura("38c-exemplu"); a.swipeUp(); sleep(1); captura("38d-exemplu-jos"); for _ in 0..<3 { a.swipeDown() }; a.buttons["Arată datele mele"].tap(); XCTAssertTrue(x.waitForExistence(timeout: 20)) }
-        let e = a.buttons["Fac și evidența mea"]; for _ in 0..<8 where !(e.exists && e.isHittable) { a.swipeUp() }; e.tap(); XCTAssertTrue(a.textFields["nume"].waitForExistence(timeout: 10))
+        let e = a.buttons["Fac și evidența mea"]; for _ in 0..<8 where !(e.exists && e.isHittable) { a.swipeUp() }; e.tap(); XCTAssertTrue(a.textFields["cui"].waitForExistence(timeout: 10))
     }
 
     /// Contul, cu serverul adevărat pornit lângă simulator: intrare, salvare, telefon golit, datele revin, ștergerea contului.
@@ -375,7 +375,11 @@ final class Capturi: XCTestCase {
         }
         XCTAssertTrue(a.navigationBars["Încearcă gratuit"].waitForExistence(timeout: 20)); XCTAssertFalse(a.textFields["nume"].exists); captura("30a-card-intai"); a.buttons["plan-luna"].tap(); XCTAssertTrue(text(a, "0 lei").exists)
         plateste(a, "Începe cele 24 de ore gratuite", refuza: true)
-        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); n.tap(); n.typeText("Cabinet Test")
+        // CUI-ul aduce singur datele; apoi completarea de mână, cum fac cei fără CUI la îndemână.
+        let u = a.textFields["cui"]; XCTAssertTrue(u.waitForExistence(timeout: 20)); captura("30d-cui"); u.tap(); u.typeText("10000008"); a.buttons["Caută"].tap()
+        XCTAssertTrue(text(a, "nu pentru SRL").waitForExistence(timeout: 20)); XCTAssertTrue(a.buttons["Oprește abonamentul"].exists); captura("30f-srl"); a.buttons["Alt CUI"].tap(); u.tap(); u.typeText("12345674"); a.buttons["Caută"].tap()
+        XCTAssertTrue(a.staticTexts["Marin Ana PFA"].waitForExistence(timeout: 20)); captura("30e-gasit"); a.buttons["Completez singur"].tap()
+        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); XCTAssertEqual(n.value as? String, "Marin Ana PFA"); n.tap(); n.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "Cabinet Test")
         let c = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cabinet individual'")).firstMatch
         if !c.isHittable { a.swipeUp() }
         c.tap(); a.buttons["Continuă"].tap(); XCTAssertTrue(text(a, "doar în sistem real").waitForExistence(timeout: 5)); a.buttons["Continuă"].tap(); a.buttons["Începe"].tap()

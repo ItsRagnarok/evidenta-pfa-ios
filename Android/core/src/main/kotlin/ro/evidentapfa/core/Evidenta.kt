@@ -73,7 +73,12 @@ data class Evidenta(
     private val inventare: Map<Int, Inventar>? = null,
     private val termeneBifate: Set<String>? = null,
     private val cotaIF: Int? = null,
+    val firma: Firma? = null,
 ) {
+    /** Datele de la ANAF peste ce era scris de mână. Regimul rămâne cel ales, dacă forma îl permite. */
+    fun cuFirma(g: FirmaGasita) = copy(nume = g.nume, profil = (g.forma ?: profil.forma).let { Profil(it, if (it.poateNorma) profil.regim else Regim.real) }, firma = g.firma)
+    /** Cine ține registrul, pentru antetul documentelor tipărite. */
+    val antet get() = firma?.let { listOf(it.denumire, "CUI ${it.cui}", it.adresa).filter(String::isNotEmpty).joinToString(", ") } ?: nume
     /** Partea ta din venitul întreprinderii familiale sau al asocierii, în procente. La celelalte e mereu 100. */
     val cota get() = if (profil.forma.seImparte) cotaIF ?: 100 else 100
     fun cuCota(c: Int) = copy(cotaIF = c.coerceIn(1, 100))

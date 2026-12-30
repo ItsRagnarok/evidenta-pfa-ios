@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash, createHmac, generateKeyPairSync, createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
+import { cuiValid, dinAnaf, formaDin, numeFrumos } from "../src/firma.js";
 import server from "../src/index.js";
 
 // Baza și depozitul de documente sunt cele reale din Cloudflare, rulate local. Emailul și Stripe sunt false.
@@ -368,4 +369,24 @@ test("panoul cu date de exemplu nu amestecă nimic adevărat și sumele se potri
     assert.equal(t.exemplu, true); assert.deepEqual(t.conturi, []); assert.ok(!JSON.stringify(t).includes("@")); for (const x of t.grafice) assert.ok(suma(x.cheie) > 0 && !("gol" in x), `${p} ${x.cheie}`);
     assert.equal(Number(a("incasari").total.replace(/[^\d]/g, "")), suma("incasari")); assert.equal(Number(a("noi").total), suma("noi")); assert.equal(suma("stari"), a("drum").puncte[0].valoare); const d = a("drum").puncte.map((y) => y.valoare); assert.ok(d[0] >= d[1] && d[1] >= d[2]); assert.match(a("incasari").detaliu, /dinainte$/);
   }
+});
+
+const anaf = (g, x = {}) => ({ date_generale: { cui: 12345674, denumire: "MARIN ANA PERSOANĂ FIZICĂ AUTORIZATĂ", adresa: "JUD. BIHOR, MUN. ORADEA,  STR. EXEMPLU, NR.1", nrRegCom: "F2024000001057", cod_CAEN: "6210", data_inregistrare: "2024-05-01", forma_organizare: "", forma_juridica: "", ...g }, inregistrare_scop_Tva: { scpTVA: false }, stare_inactiv: { statusInactivi: false, dataRadiere: "" }, ...x });
+test("CUI: forma și numele se citesc din denumirea ANAF", () => {
+  for (const [d, f] of [["MARIN ANA PERSOANA FIZICA AUTORIZATA", "pfa"], ["MARIN ANA P.F.A.", "pfa"], ["MARIN ANA ÎNTREPRINDERE INDIVIDUALĂ", "ii"], ["MARIN ANA I.I.", "ii"], ["MARIN ÎNTREPRINDERE FAMILIALĂ", "if"], ["CABINET MEDICAL INDIVIDUAL DR. MARIN ANA", "cabinet"], ["MARIN ANA CABINET AVOCAT", "cabinet"], ["CABINETE MEDICALE ASOCIATE MARIN", "asociate"], ["SOCIETATEA PROFESIONALĂ NOTARIALĂ MARIN", "asociate"], ["MARIN ANA", null]]) assert.equal(formaDin(d), f, d);
+  assert.equal(formaDin("MARIN ANA PERSOANA FIZICA", "F05/1/2020"), "pfa"); assert.equal(formaDin("LIIA MARIN", ""), null);
+  assert.equal(numeFrumos("MARIN-POP ŞTEFANA  PERSOANĂ FIZICĂ AUTORIZATĂ"), "Marin-Pop Ștefana PFA"); assert.equal(numeFrumos("CABINET MEDICAL DR.MARIN ANA"), "Cabinet Medical Dr.Marin Ana"); assert.equal(numeFrumos("MARIN ANA INTREPRINDERE INDIVIDUALA"), "Marin Ana II");
+  assert.ok(cuiValid("12345674")); assert.ok(!cuiValid("12345675")); assert.ok(!cuiValid("1"));
+  const x = dinAnaf(anaf({})); assert.deepEqual(x, { cui: "12345674", denumire: "MARIN ANA PERSOANĂ FIZICĂ AUTORIZATĂ", nume: "Marin Ana PFA", forma: "pfa", regCom: "F2024000001057", adresa: "JUD. BIHOR, MUN. ORADEA, STR. EXEMPLU, NR.1", caen: "6210", deLa: "2024-05-01", potrivit: true });
+  const nu = (g, y) => { const z = dinAnaf(anaf(g, y)); assert.equal(z.potrivit, false); return z.mesaj; };
+  assert.match(nu({ denumire: "EXEMPLU SRL", nrRegCom: "J2020000001057", forma_organizare: "PERSOANA JURIDICA", forma_juridica: "SOCIETATE COMERCIALĂ CU RĂSPUNDERE LIMITATĂ" }), /nu pentru SRL/); assert.match(nu({ denumire: "ASOCIAŢIA DE PROPRIETARI X", nrRegCom: "", forma_organizare: "ASOCIATIE DE PROPRIETARI", forma_juridica: "ALTE FORME JURIDICE" }), /asociații/);
+  assert.match(nu({}, { inregistrare_scop_Tva: { scpTVA: true } }), /plătitor de TVA/); assert.match(nu({}, { stare_inactiv: { dataRadiere: "2025-01-01" } }), /radiată/); const i = dinAnaf(anaf({}, { stare_inactiv: { statusInactivi: true } })); assert.ok(i.potrivit && /inactiv/.test(i.mesaj));
+});
+test("CUI: căutarea cere cont, verifică cifrele și spune clar când ANAF nu răspunde", async () => {
+  const x = await intrat("cui@exemplu.ro"), vechi = globalThis.fetch, cauta = (cui) => cere("POST", "/firma", { token: x.token, corp: { cui } }); let trimis, da = () => Response.json({ found: [anaf({})], notFound: [] });
+  assert.equal((await cere("POST", "/firma", { corp: { cui: "12345674" } })).cod, 401); globalThis.fetch = async (u, o) => String(u).includes("anaf.ro") ? (trimis = JSON.parse(o.body), da()) : vechi(u, o);
+  try {
+    assert.equal((await cauta(" RO 123 456 74 ")).j.nume, "Marin Ana PFA"); assert.equal(trimis[0].cui, 12345674); assert.match(trimis[0].data, /^\d{4}-\d\d-\d\d$/); trimis = null; assert.equal((await cauta("12345675")).cod, 400); assert.equal(trimis, null);
+    da = () => Response.json({ found: [], notFound: [12345674] }); assert.equal((await cauta("12345674")).cod, 404); da = () => new Response("<html>", { status: 200 }); assert.equal((await cauta("12345674")).cod, 502); da = () => { throw new Error("cădere"); }; assert.equal((await cauta("12345674")).cod, 502);
+  } finally { globalThis.fetch = vechi; }
 });

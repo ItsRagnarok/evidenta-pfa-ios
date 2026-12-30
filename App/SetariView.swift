@@ -15,7 +15,21 @@ struct SetariView: View {
     @Environment(Abonament.self) private var abonament
     @State private var deRestaurat: Evidenta?
     @State private var eroare: String?
+    @State private var cui = ""
+    @State private var cauta = false
+    @State private var luate = false
 
+    private func iaFirma(_ b: Binding<Evidenta>) {
+        cauta = true
+        Task {
+            defer { cauta = false }
+            do {
+                let g = try await depozit.cont.cautaFirma(cui)
+                guard g.potrivit else { throw EroareCont(g.mesaj ?? "") }
+                b.wrappedValue.pune(g); cui = g.cui; luate = true
+            } catch { eroare = error.mesajCont }
+        }
+    }
     var body: some View {
         NavigationStack {
             Form {
@@ -23,6 +37,12 @@ struct SetariView: View {
                 if let b = Binding($ciorna) {
                     Section("Activitate") {
                         TextField("Nume", text: b.nume)
+                        if depozit.cont.stare != nil {
+                            TextField("CUI", text: $cui).keyboardType(.numberPad).onAppear { if cui.isEmpty { cui = b.wrappedValue.firma?.cui ?? "" } }
+                            Button { iaFirma(b) } label: {
+                                VStack(alignment: .leading, spacing: 2) { Text("Ia datele de la ANAF"); Text(luate ? "Datele sunt luate. Apasă Salvează." : b.wrappedValue.firma.flatMap { $0.cui == cui ? $0.adresa : nil } ?? "Completează numele, forma și adresa").font(.footnote).foregroundStyle(.secondary) }
+                            }.disabled(cauta || cui.filter(\.isNumber).count < 2)
+                        }
                         Picker("Formă", selection: Binding { b.wrappedValue.profil.forma } set: { f in
                             b.wrappedValue.profil.forma = f
                             if !f.poateNorma { b.wrappedValue.profil.regim = .real }

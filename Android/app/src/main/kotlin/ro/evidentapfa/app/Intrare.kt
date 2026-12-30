@@ -237,9 +237,16 @@ fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 100
     var pensionar by rememberSaveable { mutableStateOf(false) }
     var elev by rememberSaveable { mutableStateOf(false) }
     var propriu by rememberSaveable { mutableStateOf(false) }
+    // Fără cont nu avem pe cine întreba, deci se completează de mână.
+    var deMana by rememberSaveable { mutableStateOf(!d.cont.pornit) }
+    var cui by rememberSaveable { mutableStateOf("") }
+    var gasita by remember { mutableStateOf<FirmaGasita?>(null) }
+    var lucreaza by remember { mutableStateOf(false) }
+    val lucru = rememberCoroutineScope()
     val erori = rememberErori()
+    fun alegeForma(f: Forma) { forma = f; if (!f.poateNorma) regim = Regim.real }
     val prag = ReguliFiscale.pentru(d.an)?.salarii(6) ?: Bani.lei(24_300)
-    val gata = when (pas) { 0 -> nume.isNotBlank(); 1 -> regim == Regim.real || (Bani.citeste(norma) ?: Bani.zero) > Bani.zero; else -> true }
+    val gata = when (pas) { 0 -> if (deMana) nume.isNotBlank() else gasita?.potrivit ?: (cui.count { it.isDigit() } >= 2); 1 -> regim == Regim.real || (Bani.citeste(norma) ?: Bani.zero) > Bani.zero; else -> true }
     androidx.activity.compose.BackHandler(pas > 0) { pas-- }
     @Composable fun optiune(t: String, s: String, ales: Boolean, f: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (ales) Color.Black.copy(alpha = .28f) else Color.Transparent)
         .border(2.dp, Color.White.copy(alpha = if (ales) 1f else .4f), RoundedCornerShape(20.dp)).selectable(ales, onClick = f).padding(18.dp), Arrangement.spacedBy(12.dp)) {
@@ -252,10 +259,32 @@ fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 100
             Row(Modifier.semantics { contentDescription = "Pasul ${pas + 1} din 3" }, Arrangement.spacedBy(5.dp)) { repeat(3) { Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = if (it <= pas) 1f else .3f))) } }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
                 when (pas) {
-                    0 -> {
+                    0 -> if (!deMana) { val g = gasita
+                        @Composable fun legatura(t: String, f: () -> Unit) = TextButton(f, enabled = !lucreaza, colors = ButtonDefaults.textButtonColors(contentColor = Color.White), contentPadding = PaddingValues(0.dp)) { Text(t) }
+                        if (g == null) {
+                            TitluAlb("Care e CUI-ul tău?", "Luăm de la ANAF numele, forma și adresa. Tu nu mai scrii nimic.")
+                            CampAlb("CUI", cui, KeyboardOptions(keyboardType = KeyboardType.Number)) { cui = it.take(14) }
+                            legatura("Completez singur") { deMana = true }
+                        } else {
+                            TitluAlb(if (g.potrivit) "Asta e activitatea ta?" else "Nu e pentru acest CUI", if (g.potrivit) "Datele sunt cele de la ANAF." else "Verifică dacă ai scris CUI-ul corect.")
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White).padding(18.dp), Arrangement.spacedBy(10.dp)) {
+                                Text(g.nume, color = Cerneala, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                                for ((k, v) in g.randuri) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Text(k, Modifier.weight(.8f), Color(0xFF50536B), style = MaterialTheme.typography.bodyMedium); Text(v, Modifier.weight(1.4f), Cerneala, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold) }
+                            }
+                            g.mesaj?.let { Text(it, Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Portocaliu).padding(16.dp), Cerneala, fontWeight = FontWeight.SemiBold) }
+                            if (g.potrivit && g.forma == null) { Text("ANAF nu spune ce formă ai. Alege tu:"); for (f in Forma.entries) optiune(f.nume, f.explicatie, forma == f) { alegeForma(f) } }
+                            // Încă nu are evidență, deci nu ajunge la ecranul de abonament: oprirea e aici.
+                            if (!g.potrivit && d.cont.abonare == StareAbonament.proba) {
+                                if (d.cont.stare?.seOpreste == true) Text("Abonamentul este oprit. Nu se ia niciun ban.")
+                                else { Text("Dacă nu ai altă activitate, oprește abonamentul acum și nu plătești nimic."); legatura("Oprește abonamentul") { lucreaza = true; lucru.launch { erori.incearca { d.cont.opreste(true) }; lucreaza = false } } }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) { legatura("Alt CUI") { gasita = null; cui = "" }; if (g.potrivit) legatura("Completez singur") { deMana = true; nume = g.nume } }
+                        }
+                    } else {
                         TitluAlb("Ce formă ai?", "Pentru cei care își țin singuri evidența: neplătitori de TVA, fără angajați.")
                         CampAlb("Numele activității", nume, KeyboardOptions(KeyboardCapitalization.Words)) { nume = it }
-                        for (f in Forma.entries) optiune(f.nume, f.explicatie, forma == f) { forma = f; if (!f.poateNorma) regim = Regim.real }
+                        for (f in Forma.entries) optiune(f.nume, f.explicatie, forma == f) { alegeForma(f) }
+                        if (d.cont.pornit) TextButton({ deMana = false; gasita = null }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White), contentPadding = PaddingValues(0.dp)) { Text("Caut după CUI") }
                     }
                     1 -> {
                         TitluAlb("Cum ești impozitat?", "Scrie în Declarația unică depusă anul acesta.")
@@ -274,9 +303,11 @@ fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 100
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (pas > 0) TextButton({ pas-- }, Modifier.heightIn(min = 54.dp), colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text("Înapoi") }
-                ButonAlb(if (pas < 2) "Continuă" else "Începe", gata, m = Modifier.weight(1f)) {
-                    if (pas < 2) pas++ else erori.incearca {
+                ButonAlb(if (pas == 0 && !deMana) (if (gasita == null) "Caută" else "Da, continuă") else if (pas < 2) "Continuă" else "Începe", gata, lucreaza, Modifier.weight(1f)) {
+                    if (pas == 0 && !deMana && gasita == null) { lucreaza = true; lucru.launch { erori.incearca { gasita = d.cont.cautaFirma(cui).also { it.forma?.let(::alegeForma) } }; lucreaza = false } }
+                    else if (pas < 2) pas++ else erori.incearca {
                         var e = Evidenta(nume = nume.trim(), profil = Profil(forma, regim), persoana = SituatiePersonala(pensionar = pensionar, elev = elev, sistemPropriuDePensii = propriu))
+                        if (!deMana) gasita?.let { e = e.cuFirma(it.copy(forma = forma)) }
                         if (salariu) e = e.cuSalarii(prag, d.an)
                         if (regim == Regim.norma) e = e.copy(norme = mapOf(d.an to Bani.citeste(norma)!!))
                         d.inlocuieste(e)

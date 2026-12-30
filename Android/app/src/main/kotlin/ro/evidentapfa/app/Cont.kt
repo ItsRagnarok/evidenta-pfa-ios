@@ -85,6 +85,9 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     /** Serverul poate trimite emailuri, deci se poate intra și fără Google. */
     suspend fun areEmail() = try { cere("GET", "/").optBoolean("email") } catch (_: java.io.IOException) { false }
     suspend fun trimiteCod(email: String) { cere("POST", "/cod", JSONObject().put("email", email.trim())) }
+    /** Datele activității, de la ANAF. */
+    suspend fun cautaFirma(cui: String) = ro.evidentapfa.core.FirmaGasita.dinJson(cere("POST", "/firma", JSONObject().put("cui", cui)).toString())
+
     // Administrarea, doar pentru adresa de administrator. Serverul verifică la fiecare cerere.
     private fun url(s: String) = java.net.URLEncoder.encode(s.trim(), "UTF-8")
     suspend fun administrare(cauta: String, stare: String, de: Int, perioada: String = "30", exemplu: Boolean = false) = cere("GET", "/admin?cauta=${url(cauta)}&stare=${url(stare)}&de=$de&perioada=$perioada" + if (exemplu) "&exemplu=1" else "")

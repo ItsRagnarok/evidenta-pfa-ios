@@ -92,24 +92,24 @@ object Export {
     // Documentele care se semnează și se păstrează, în format A4
     fun inventar(c: Context, e: Evidenta, an: Int): File = scrie(c, "inventar-$an") { p ->
         val zi = "31.12.$an"
-        p.titlu("Decizie de inventariere", e.nume)
+        p.titlu("Decizie de inventariere", e.antet)
         p.text("Data: $zi")
         p.text("Subsemnatul/Subsemnata, titular al ${e.nume}, decid inventarierea elementelor de natura activelor și datoriilor activității la data de $zi, potrivit OMFP nr. 170/2015 și OMFP nr. 2.861/2009.")
         p.text("Inventarierea se face de către titular, prin numărare și prin verificarea extrasului de cont și a facturilor.")
         p.semnatura()
-        p.titlu("Proces-verbal privind rezultatele inventarierii", e.nume)
+        p.titlu("Proces-verbal privind rezultatele inventarierii", e.antet)
         p.text("Inventarierea dispusă prin decizia din $zi a fost făcută de titular la data de $zi.")
         p.text("Elementele constatate sunt cele din Registrul-inventar alăturat. Plusuri, minusuri sau bunuri depreciate: ______________________________")
         p.semnatura()
         p.paginaNoua()
-        p.titlu("Registrul-inventar", "${e.nume}, la data de $zi. Cod 14-1-2/b")
+        p.titlu("Registrul-inventar", "${e.antet}, la data de $zi. Cod 14-1-2/b")
         p.randuri("Denumirea elementelor inventariate", "Valoarea de inventar (lei)", e.randuriInventar(an))
         p.semnatura()
     }
     /** Registrul-jurnal de încasări și plăți (cod 14-1-1/b), pe o lună. */
     fun registru(c: Context, e: Evidenta, an: Int, luna: Int): File = scrie(c, "registru-%d-%02d".format(an, luna), 842, 595) { p ->
         val t = e.registru.totaluri(an, luna)
-        p.titlu("Registrul-jurnal de încasări și plăți", "${e.nume}, ${Zi.luni[luna - 1]} $an. Cod 14-1-1/b")
+        p.titlu("Registrul-jurnal de încasări și plăți", "${e.antet}, ${Zi.luni[luna - 1]} $an. Cod 14-1-1/b")
         p.tabel(listOf("Nr. crt.", "Data", "Document", "Explicații", "Încasări numerar", "Încasări bancă", "Plăți numerar", "Plăți bancă"), listOf(40, 68, 120, 0, 74, 74, 74, 74), e.registru.cronologic(an, luna).mapIndexed { n, o ->
             val s = MutableList(4) { "" }
             s[(if (o.fel.esteIncasare) 0 else 2) + (if (o.mod == Mod.numerar) 0 else 1)] = o.suma.text
@@ -118,7 +118,7 @@ object Export {
         p.semnatura()
     }
     fun evidentaFiscala(c: Context, e: Evidenta, an: Int, azi: Zi): File = scrie(c, "evidenta-fiscala-$an") { p ->
-        p.titlu("Registrul de evidență fiscală", "${e.nume}, anul $an")
+        p.titlu("Registrul de evidență fiscală", "${e.antet}, anul $an")
         p.text("Venituri din activități independente, ${if (e.profil.regim == Regim.real) "sistem real" else "normă de venit"}. Sursa: ${e.nume}.")
         p.randuri("Elemente de calcul pentru stabilirea venitului net anual/pierderii nete anuale", "Valoare (lei)", e.randuriEvidentaFiscala(an))
         p.text("Întocmit la ${azi.text}.")

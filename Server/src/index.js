@@ -2,6 +2,7 @@
 // Fiecare cerere vede doar datele contului din token. Evidența stă criptată în bază, cu o cheie diferită pentru fiecare cont.
 
 import { administrare, fotografiaZilei } from "./admin.js";
+import { cautaFirma } from "./firma.js";
 import { EMAILURI, PRETURI, sePoate, trimite } from "./emailuri.js";
 
 const ORA = 3600, ZI = 86400;
@@ -444,6 +445,7 @@ async function raspunde(cerere, env) {
     case "PUT /evidenta": return scrieEvidenta(cerere, env, c);
     case "GET /documente": return documente(cerere, env, c, null);
     case "POST /telefon": return codTelefon(cerere, env, c);
+    case "POST /firma": await limiteaza(env, `firma:${c.id}`, 30, ORA); return json(await cautaFirma((await corp(cerere)).cui, new Date().toISOString().slice(0, 10), Eroare));
     case "POST /plata": return plata(cerere, env, c, u.origin);
     case "POST /portal": return portal(env, c, u.origin);
     case "POST /retragere": return retragere(env, c);

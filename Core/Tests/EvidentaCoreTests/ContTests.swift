@@ -20,6 +20,7 @@ private actor ServerFals {
         if cale.hasPrefix("/admin?") { XCTAssertEqual(cale, "/admin?cauta=ana%2B1%40x.ro&stare=activ&de=0&perioada=30"); return j(["cifre": [["nume": "Venit", "valoare": "1,00 lei", "detaliu": "x"], ["nume": "Noi", "valoare": "2"]], "filtre": [["cheie": "", "nume": "Toate", "n": 1]], "conturi": [["id": "a-1", "email": "ana@x.ro", "stare": "activ", "stareText": "Abonat", "detaliu": "Din azi"]], "total": 1, "perioade": [["cheie": "30", "nume": "30 de zile"]], "grafice": [["cheie": "noi", "tip": "coloane", "titlu": "Clienți noi", "total": "1", "detaliu": "x", "puncte": [["nume": "azi", "valoare": 1, "text": "1 client"]]]]]) }
         if cale == "/admin/cont?id=a-1" { return j(["id": "a-1", "email": "ana@x.ro", "stare": "activ", "stareText": "Abonat", "randuri": [["nume": "Stare", "valoare": "Abonat"]], "actiuni": [["cheie": "sterge", "nume": "Șterge", "intrebare": "?", "periculos": true]], "plati": [["nume": "azi", "valoare": "1,00 lei", "detaliu": "plătit"]]]) }
         if cale == "/admin/actiune" { return j(["mesaj": "\(corp["id"]!) \(corp["cheie"]!)"]) }
+        if cale == "/firma" { return j(["cui": "12345674", "denumire": "MARIN ANA CABINET MEDICAL", "nume": "Marin Ana Cabinet Medical", "forma": "cabinet", "regCom": "", "adresa": "JUD. BIHOR", "caen": "8621", "deLa": "2024-05-01", "potrivit": true]) }
         guard let e = t.flatMap({ sesiuni[$0] }) else { return j(["eroare": "Intră din nou în cont."], 401) }
         let id = Int(cale.split(separator: "/").last ?? "")
         switch (m, id == nil ? cale : "/documente/id") {
@@ -97,6 +98,13 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
         try await a.intra("ana@x.ro"); XCTAssertEqual(a.cont.sincron, .salvat)
         try await a.cont.iesi(); XCTAssertNil(a.token); XCTAssertNil(a.proprietar); XCTAssertNil(a.meta)
         a.evidenta = nil; try await a.intra("ion@x.ro"); XCTAssertNil(a.evidenta)
+    }
+
+    func testFirmaDupaCUI() async throws {
+        let a = Telefon(ServerFals()), g = try await a.cont.cautaFirma("12345674"); XCTAssertEqual(g.randuri.map(\.nume), ["Forma", "CUI", "Cod CAEN", "Adresa"])
+        var e = Evidenta(nume: "x", profil: .init(forma: .pfa, regim: .norma)); XCTAssertEqual(e.antet, "x"); e.pune(g)
+        XCTAssertEqual(e.nume, "Marin Ana Cabinet Medical"); XCTAssertEqual(e.profil.forma, .cabinet); XCTAssertEqual(e.profil.regim, .real); XCTAssertEqual(e.antet, "MARIN ANA CABINET MEDICAL, CUI 12345674, JUD. BIHOR")
+        XCTAssertEqual(try JSONDecoder().decode(Evidenta.self, from: JSONEncoder().encode(e)).firma, e.firma)
     }
 
     func testAdministrarea() async throws {

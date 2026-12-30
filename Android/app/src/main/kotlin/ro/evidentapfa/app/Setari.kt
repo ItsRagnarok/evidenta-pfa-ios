@@ -32,6 +32,8 @@ import ro.evidentapfa.core.*
     var pierdere by remember { mutableStateOf("") }
     var restaurata by remember { mutableStateOf<Evidenta?>(null) }
     var iesi by remember { mutableStateOf(false) }
+    var cui by remember { mutableStateOf(e.firma?.cui.orEmpty()) }
+    var cauta by remember { mutableStateOf(false) }
     val alege = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) try { restaurata = Evidenta.dinJson(c.citesteOcteti(u).decodeToString()) } catch (_: Exception) { erori.text = "Fișierul nu este o copie validă." } }
     restaurata?.let { r -> Confirma("Înlocuiești evidența?", "Copia are ${r.registru.operatiuni.size} operațiuni. Evidența actuală are ${e.registru.operatiuni.size} și se pierde dacă nu ai exportat-o.", "Înlocuiește", renunta = { restaurata = null }) { if (erori.incearca { d.inlocuieste(r) }) nav.popBackStack() } }
     if (iesi) Confirma("Ieși din cont?", if (d.cont.nesalvat) "Ultimele modificări nu au ajuns încă în cont. Conectează-te la internet înainte, altfel se pierd." else "Datele se șterg de pe acest telefon și rămân în contul tău. Le găsești când intri din nou.", "Ieși", renunta = { iesi = false }) {
@@ -59,6 +61,12 @@ import ro.evidentapfa.core.*
         } }
         grup("Activitate", if (x.profil.regim == Regim.norma) "Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate." else null) {
             CampText("Nume", x.nume) { x = x.copy(nume = it) }
+            if (d.cont.pornit) {
+                CampText("CUI", cui, androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)) { cui = it.take(14) }
+                RandText("Ia datele de la ANAF", Icons.Outlined.Download, x.firma?.takeIf { it.cui == cui }?.adresa ?: "Completează numele, forma și adresa", activ = !cauta && cui.count { it.isDigit() } >= 2) { cauta = true; lucru.launch {
+                    erori.incearca { val g = d.cont.cautaFirma(cui); if (!g.potrivit) throw EroareCuMesaj(g.mesaj!!); x = x.cuFirma(g); cui = g.cui; android.widget.Toast.makeText(c, "Datele sunt luate. Apasă Salvează.", android.widget.Toast.LENGTH_LONG).show() }; cauta = false
+                } }
+            }
             Alegere("Formă", x.profil.forma, Forma.entries.map { it to it.nume }) { x = x.copy(profil = Profil(it, if (it.poateNorma) x.profil.regim else Regim.real)) }
             if (x.profil.forma.seImparte) Pas("Partea ta din venit: ${x.cota}%", x.cota, 1..100) { x = x.cuCota(it) }
             if (x.profil.forma.poateNorma) Alegere("Impozitare", x.profil.regim, listOf(Regim.real to "Sistem real", Regim.norma to "Normă de venit")) { x = x.copy(profil = x.profil.copy(regim = it)) }

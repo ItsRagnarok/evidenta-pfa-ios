@@ -67,22 +67,45 @@ fun Fel.intrarePeTelefon(provocare: String) = div("alb") {
 }
 
 private var pas = 0
+private var cui = ""
+private var gasita: FirmaGasita? = null
+private var deMana = false
+private suspend fun cautaFirma(cui: String) = FirmaGasita.dinJson(Server.brut("POST", "/firma", corp("cui" to cui).toString()).text().await())
 private var nume = ""
 private var forma = Forma.pfa
 private var regim = Regim.real
 private var norma = ""
 private val altele = mutableSetOf<String>()
-/** Primii pași: ce formă ai, cum ești impozitat și ce altceva mai ești. */
+/** Primii pași: CUI-ul sau ce formă ai, cum ești impozitat și ce altceva mai ești. */
 fun Fel.pornire() = div("alb") {
     fun Fel.optiune(t: String, s: String, ales: Boolean, f: () -> Unit) = e("button", "optiune", "type" to "button", "aria-pressed" to "$ales") { div("text") { t("b", null, t); t("span", null, s) }; simbol(if (ales) "check_circle" else "radio_button_unchecked"); apasa(f) }
     val prag = ReguliFiscale.pentru(S.an)?.salarii(6) ?: Bani.lei(24_300)
     div("foaie") {
         div("trepte", "role" to "img", "aria-label" to "Pasul ${pas + 1} din 3") { repeat(3) { div(if (it <= pas) "da" else null) } }
         when (pas) {
-            0 -> {
+            0 -> if (!deMana && gasita == null) {
+                t("h1", null, "Care e CUI-ul tău?"); t("p", null, "Luăm de la ANAF numele, forma și adresa. Tu nu mai scrii nimic.")
+                campText("CUI", cui, "text", "inputmode" to "numeric", "maxlength" to "14") { cui = it }
+                e("button", "text2", "type" to "button") { +"Completez singur"; apasa { deMana = true } }
+            } else if (!deMana) gasita!!.let { g ->
+                t("h1", null, if (g.potrivit) "Asta e activitatea ta?" else "Nu e pentru acest CUI")
+                div("firma") { t("b", null, g.nume); for ((k, v) in g.randuri) div { t("span", null, k); t("span", null, v) } }
+                g.mesaj?.let { t("p", "atentie", it) }
+                if (g.potrivit && g.forma == null) { t("p", null, "ANAF nu spune ce formă ai. Alege tu:"); for (f in Forma.entries) optiune(f.nume, f.explicatie, forma == f) { forma = f; if (!f.poateNorma) regim = Regim.real } }
+                // Încă nu are evidență, deci nu ajunge la ecranul de abonament: oprirea e aici.
+                if (!g.potrivit && S.abonare == StareAbonament.proba) {
+                    if (S.cont!!.seOpreste) t("p", null, "Abonamentul este oprit. Nu se ia niciun ban.")
+                    else { t("p", null, "Dacă nu ai altă activitate, oprește abonamentul acum și nu plătești nimic."); e("button", "text2", "type" to "button") { +"Oprește abonamentul"; apasa { S.fa { S.pune(Server.cere("POST", "/opreste")) } } } }
+                }
+                div("doua") {
+                    e("button", "text2", "type" to "button") { +"Alt CUI"; apasa { gasita = null; cui = "" } }
+                    if (g.potrivit) e("button", "text2", "type" to "button") { +"Completez singur"; apasa { deMana = true; nume = g.nume } }
+                }
+            } else {
                 t("h1", null, "Ce formă ai?"); t("p", null, "Pentru cei care își țin singuri evidența: neplătitori de TVA, fără angajați.")
                 campText("Numele activității", nume) { nume = it }
                 for (f in Forma.entries) optiune(f.nume, f.explicatie, forma == f) { forma = f; if (!f.poateNorma) regim = Regim.real }
+                e("button", "text2", "type" to "button") { +"Caut după CUI"; apasa { deMana = false; gasita = null } }
             }
             1 -> {
                 t("h1", null, "Cum ești impozitat?"); t("p", null, "Scrie în Declarația unică depusă anul acesta.")
@@ -98,15 +121,17 @@ fun Fel.pornire() = div("alb") {
         }
         div("jos2") {
             if (pas > 0) e("button", "text2", "type" to "button") { +"Înapoi"; apasa { pas-- } }
-            val gata = when (pas) { 0 -> nume.isNotBlank(); 1 -> regim == Regim.real || (Bani.citeste(norma) ?: Bani.zero) > Bani.zero; else -> true }
-            butonMare(if (pas < 2) "Continuă" else "Începe", gata) {
-                if (pas < 2) pas++ else S.fa {
+            val gata = when (pas) { 0 -> if (deMana) nume.isNotBlank() else gasita?.potrivit ?: (cui.count { it.isDigit() } >= 2); 1 -> regim == Regim.real || (Bani.citeste(norma) ?: Bani.zero) > Bani.zero; else -> true }
+            butonMare(if (pas == 0 && !deMana) (if (gasita == null) "Caută" else "Da, continuă") else if (pas < 2) "Continuă" else "Începe", gata) {
+                if (pas == 0 && !deMana && gasita == null) S.fa { gasita = cautaFirma(cui).also { g -> g.forma?.let { forma = it; if (!it.poateNorma) regim = Regim.real } } }
+                else if (pas < 2) pas++ else S.fa {
                     var e = Evidenta(nume = nume.trim(), profil = Profil(forma, regim), persoana = SituatiePersonala(pensionar = "pensionar" in altele, elev = "elev" in altele, sistemPropriuDePensii = "propriu" in altele))
+                    if (!deMana) gasita?.let { e = e.cuFirma(it.copy(forma = forma)) }
                     if ("salariu" in altele) e = e.cuSalarii(prag, S.an)
                     if (regim == Regim.norma) e = e.copy(norme = mapOf(S.an to Bani.citeste(norma)!!))
                     // Dacă între timp a pornit evidența pe telefon, rămâne aceea.
                     S.modifica { it ?: e }
-                    pas = 0; nume = ""; norma = ""; altele.clear(); gataEcran("acasa")
+                    pas = 0; nume = ""; cui = ""; gasita = null; deMana = false; norma = ""; altele.clear(); gataEcran("acasa")
                 }
             }
         }
@@ -205,6 +230,7 @@ class SetariEcran : Ecran() {
     private val lunare = e.angajari.associate { it.id to it.lunar.text }.toMutableMap()
     private var anPierdere = an - 1
     private var pierdere = ""
+    private var cuiNou = x.firma?.cui.orEmpty()
     private val salariiInitial = salarii
     private val normaInitial = norma
     override val schimbat get() = x != e || salarii != salariiInitial || norma != normaInitial
@@ -218,7 +244,7 @@ class SetariEcran : Ecran() {
         val n = if (x.profil.regim == Regim.norma) Bani.citeste(norma)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie norma de venit, în lei.") else null
         // Doar setările: registrul rămâne cel din cont, chiar dacă s-a schimbat pe telefon.
         S.schimba { v ->
-            var r = v.copy(nume = nume, profil = x.profil, persoana = x.persoana, pierderi = x.pierderi, norme = if (n != null) v.norme + (an to n) else v.norme).cuAngajari(ang)
+            var r = v.copy(nume = nume, firma = x.firma, profil = x.profil, persoana = x.persoana, pierderi = x.pierderi, norme = if (n != null) v.norme + (an to n) else v.norme).cuAngajari(ang)
             if (ang.isEmpty()) r = r.cuSalarii(Bani.citeste(salarii) ?: Bani.zero, an)
             if (x.cota != v.cota && x.profil.forma.seImparte) r = r.cuCota(x.cota)
             r
@@ -231,6 +257,8 @@ class SetariEcran : Ecran() {
             div {
                 grup("Activitate", if (x.profil.regim == Regim.norma) "Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate." else null) {
                     campText("Nume", x.nume) { x = x.copy(nume = it) }
+                    campText("CUI", cuiNou, "text", "inputmode" to "numeric", "maxlength" to "14") { cuiNou = it }
+                    randText("Ia datele de la ANAF", "download", x.firma?.takeIf { it.cui == cuiNou }?.adresa ?: "Completează numele, forma și adresa", activ = !S.lucreaza && cuiNou.count { it.isDigit() } >= 2) { S.fa { val g = cautaFirma(cuiNou); if (!g.potrivit) throw EroareCuMesaj(g.mesaj!!); x = x.cuFirma(g); cuiNou = g.cui; S.spune("Datele sunt luate. Apasă Salvează.") } }
                     alegere("Formă", x.profil.forma, Forma.entries.map { it to it.nume }) { x = x.copy(profil = Profil(it, if (it.poateNorma) x.profil.regim else Regim.real)) }
                     if (x.profil.forma.seImparte) pas("Partea ta din venit: ${x.cota}%", x.cota, 1..100) { x = x.cuCota(it) }
                     if (x.profil.forma.poateNorma) alegere("Impozitare", x.profil.regim, listOf(Regim.real to "Sistem real", Regim.norma to "Normă de venit")) { x = x.copy(profil = x.profil.copy(regim = it)) }

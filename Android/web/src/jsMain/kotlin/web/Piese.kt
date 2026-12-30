@@ -131,17 +131,17 @@ object Export {
     private fun Fel.randuri(denumire: String, valoare: String, r: List<RandDocument>) = tabel(listOf("Nr. crt.", denumire, valoare), 2, r.mapIndexed { i, x -> listOf("${i + 1}", x.text, x.valoare.text) to x.total })
     fun inventar(e: Evidenta, an: Int) = tipareste("inventar-$an") {
         val zi = "31.12.$an"
-        t("h1", null, "Decizie de inventariere"); t("p", null, e.nume); t("p", null, "Data: $zi")
+        t("h1", null, "Decizie de inventariere"); t("p", null, e.antet); t("p", null, "Data: $zi")
         t("p", null, "Subsemnatul/Subsemnata, titular al ${e.nume}, decid inventarierea elementelor de natura activelor și datoriilor activității la data de $zi, potrivit OMFP nr. 170/2015 și OMFP nr. 2.861/2009.")
         t("p", null, "Inventarierea se face de către titular, prin numărare și prin verificarea extrasului de cont și a facturilor."); semnatura()
-        t("h1", null, "Proces-verbal privind rezultatele inventarierii"); t("p", null, e.nume); t("p", null, "Inventarierea dispusă prin decizia din $zi a fost făcută de titular la data de $zi.")
+        t("h1", null, "Proces-verbal privind rezultatele inventarierii"); t("p", null, e.antet); t("p", null, "Inventarierea dispusă prin decizia din $zi a fost făcută de titular la data de $zi.")
         t("p", null, "Elementele constatate sunt cele din Registrul-inventar alăturat. Plusuri, minusuri sau bunuri depreciate: ______________________________"); semnatura()
-        t("h1", "pagina", "Registrul-inventar"); t("p", null, "${e.nume}, la data de $zi. Cod 14-1-2/b")
+        t("h1", "pagina", "Registrul-inventar"); t("p", null, "${e.antet}, la data de $zi. Cod 14-1-2/b")
         randuri("Denumirea elementelor inventariate", "Valoarea de inventar (lei)", e.randuriInventar(an)); semnatura()
     }
     fun registru(e: Evidenta, an: Int, luna: Int) = tipareste("registru-$an-${luna.toString().padStart(2, '0')}", true) {
         val tt = e.registru.totaluri(an, luna)
-        t("h1", null, "Registrul-jurnal de încasări și plăți"); t("p", null, "${e.nume}, ${Zi.luni[luna - 1]} $an. Cod 14-1-1/b")
+        t("h1", null, "Registrul-jurnal de încasări și plăți"); t("p", null, "${e.antet}, ${Zi.luni[luna - 1]} $an. Cod 14-1-1/b")
         tabel(listOf("Nr. crt.", "Data", "Document", "Explicații", "Încasări numerar", "Încasări bancă", "Plăți numerar", "Plăți bancă"), 4, e.registru.cronologic(an, luna).mapIndexed { n, o ->
             val s = MutableList(4) { "" }
             s[(if (o.fel.esteIncasare) 0 else 2) + (if (o.mod == Mod.numerar) 0 else 1)] = o.suma.text
@@ -149,7 +149,7 @@ object Export {
         } + (listOf("", "", "", "Total", tt.incasari.numerar.text, tt.incasari.banca.text, tt.plati.numerar.text, tt.plati.banca.text) to true)); semnatura()
     }
     fun evidentaFiscala(e: Evidenta, an: Int) = tipareste("evidenta-fiscala-$an") {
-        t("h1", null, "Registrul de evidență fiscală"); t("p", null, "${e.nume}, anul $an")
+        t("h1", null, "Registrul de evidență fiscală"); t("p", null, "${e.antet}, anul $an")
         t("p", null, "Venituri din activități independente, ${if (e.profil.regim == Regim.real) "sistem real" else "normă de venit"}. Sursa: ${e.nume}.")
         randuri("Elemente de calcul pentru stabilirea venitului net anual/pierderii nete anuale", "Valoare (lei)", e.randuriEvidentaFiscala(an)); t("p", null, "Întocmit la ${S.azi.text}."); semnatura()
     }

@@ -275,6 +275,9 @@ public struct EroareCont: LocalizedError, Sendable {
         await sincronizeaza(d)
     }
 
+    /// Datele activității, de la ANAF.
+    public func cautaFirma(_ cui: String) async throws -> FirmaGasita { try await cere("POST", "/firma", ["cui": cui]) }
+
     // MARK: Administrarea, doar pentru adresa de administrator; serverul verifică la fiecare cerere
     private func parametri(_ p: [(String, String)]) -> String {
         var permise = CharacterSet.alphanumerics; permise.insert(charactersIn: "-._~")

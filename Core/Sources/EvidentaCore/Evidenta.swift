@@ -16,6 +16,7 @@ public struct Evidenta: Codable, Sendable {
     private var inventare: [Int: Inventar]?
     private var termeneBifate: Set<String>?
     private var cotaIF: Int?
+    public var firma: Firma?
 
     /// Partea ta din venitul întreprinderii familiale, în procente. La PFA și II e mereu 100.
     public var cota: Int {
