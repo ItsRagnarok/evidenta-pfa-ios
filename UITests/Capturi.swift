@@ -315,7 +315,16 @@ final class Capturi: XCTestCase {
         }
         var a = deschide(); captura("30-intrare"); a.buttons["Intră în cont"].tap()
         // Întâi cardul: fără el nu se trece mai departe. Pagina de plată se deschide în Safari, iar serverul de probă plătește în locul omului.
-        func cere(_ cale: String) { let e = expectation(description: cale); URLSession.shared.dataTask(with: URL(string: server + cale)!) { _, _, _ in e.fulfill() }.resume(); wait(for: [e], timeout: 20) }
+        // Mac-ul din cloud e uneori foarte încărcat, deci cererea se repetă până răspunde serverul de probă.
+        func cere(_ cale: String) {
+            var bine = false
+            for _ in 0..<6 where !bine {
+                let e = expectation(description: cale); var r = URLRequest(url: URL(string: server + cale)!); r.timeoutInterval = 25
+                let t = URLSession.shared.dataTask(with: r) { _, h, _ in let ok = (h as? HTTPURLResponse)?.statusCode == 200; DispatchQueue.main.async { bine = ok; e.fulfill() } }
+                t.resume(); _ = XCTWaiter.wait(for: [e], timeout: 30); t.cancel()
+            }
+            XCTAssertTrue(bine, "serverul de probă nu răspunde la \(cale)")
+        }
         func plateste(_ a: XCUIApplication, _ buton: String, refuza: Bool = false) {
             let b = a.buttons[buton]; XCTAssertTrue(b.waitForExistence(timeout: 20)); for _ in 0..<3 where !b.isHittable { a.swipeUp() }; b.tap()
             XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 30), "pagina de plată nu s-a deschis"); sleep(2)
