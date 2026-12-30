@@ -120,6 +120,8 @@ async function oblio(cerere, env, u, cale, token) {
   } catch (e) { if (e instanceof Response) return e; throw e; }
 }
 
+/** Amprenta publică a semnăturii aplicației Android: dovada că legăturile site-ului îi aparțin. */
+const SEMNATURA = "C2:1C:61:D7:21:06:AD:BE:14:4C:82:4A:A8:70:CD:F1:86:2D:B0:52:D6:A6:99:76:F7:62:03:66:C6:3C:C5:AD";
 const STRICT = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const APLICATIE = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' data: https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 export default {
@@ -132,6 +134,9 @@ export default {
     }
     if (p.startsWith("/api/") || p === "/gata") return env.API.fetch(new Request(u.origin + (p === "/gata" ? p : p.slice(4)) + u.search, cerere));
     if (p.startsWith("/web/")) return web(cerere, env, u);
+    // Legăturile din emailuri: Android le deschide direct în aplicație, dacă e instalată. În rest, ajung aici.
+    if (p === "/deschide" || p.startsWith("/deschide/")) return Response.redirect(`${u.origin}/app/${p === "/deschide/abonament" ? "#/abonament" : ""}`, 302);
+    if (p === "/.well-known/assetlinks.json") return Response.json([{ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: "ro.evidentapfa.app", sha256_cert_fingerprints: [SEMNATURA] } }]);
     if (p === "/descarca") return Response.redirect(u.origin + "/TinCont.apk", 302);
     if (p === "/descarca-pc") return Response.redirect(u.origin + "/TinCont-PC.apk", 302);
     const r = await env.ASSETS.fetch(cerere), h = new Headers(r.headers);

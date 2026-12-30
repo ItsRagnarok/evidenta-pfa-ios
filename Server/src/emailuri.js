@@ -2,7 +2,8 @@
 const text = new TextEncoder();
 const b64 = (s) => btoa(String.fromCharCode(...text.encode(s)));
 const curat = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const APP = "https://tincont.electrofield.ro/app/", ABONAMENT = `${APP}#/abonament`;
+// /deschide pornește aplicația Android, dacă e instalată. Altfel, site-ul duce la varianta din browser.
+const SITE = "https://tincont.electrofield.ro", APP = `${SITE}/deschide`, ABONAMENT = `${SITE}/deschide/abonament`;
 export const PRETURI = { lunar: "29,99 lei", anual: "249,99 lei" };
 const durata = (plan) => plan === "lunar" ? "o lună" : "un an";
 const parti = (t) => Object.fromEntries(new Intl.DateTimeFormat("ro-RO", { timeZone: "Europe/Bucharest", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t * 1000)).map((p) => [p.type, p.value]));
@@ -13,9 +14,10 @@ export const lei = (bani) => `${Math.floor(bani / 100).toString().replace(/\B(?=
 
 /** Fiecare: subiect, titlu, propoziții, un tabel mic, un singur buton și o notă. */
 export const EMAILURI = {
-  cod: (email, cod) => ({ subiect: `${cod} este codul tău ȚinCont`, titlu: "Intră în ȚinCont", text: ["Apasă butonul și ai intrat. Dacă ești în aplicația de pe telefon, scrie acolo codul:"], cod,
+  /** Butonul deschide browserul, deci îl primește doar cine a cerut codul din browser. În aplicație se scrie codul. */
+  cod: (email, cod, cuButon) => ({ subiect: `${cod} este codul tău ȚinCont`, titlu: "Intră în ȚinCont", text: [cuButon ? "Apasă butonul și ai intrat. Poți și să scrii codul în pagina deschisă:" : "Scrie codul acesta în aplicație:"], cod,
     // Adresa și codul stau după #, deci nu ajung la niciun server când se deschide pagina.
-    buton: "Intră în cont", adresa: `${APP}#/intra/${encodeURIComponent(email)}/${cod}`, jos: "Butonul și codul sunt bune 10 minute. Nu le da nimănui: noi nu le cerem niciodată. Dacă nu ai cerut tu să intri, ignoră mesajul." }),
+    ...(cuButon ? { buton: "Intră în cont", adresa: `${SITE}/app/#/intra/${encodeURIComponent(email)}/${cod}` } : {}), jos: "Codul este bun 10 minute. Nu îl da nimănui: noi nu îl cerem niciodată. Dacă nu ai cerut tu să intri, ignoră mesajul." }),
   proba: (plan, t) => ({ subiect: "Ai 24 de ore gratuite în ȚinCont", titlu: "Contul tău este gata", text: ["Folosești tot, gratuit, timp de 24 de ore."], rand: [["Ai plătit azi", "0 lei"], ["Prima plată", cuOra(t)], ["Suma", `${PRETURI[plan]}, pentru ${durata(plan)}`]],
     buton: "Deschide ȚinCont", adresa: APP, jos: "Nu vrei să continui? Oprești din aplicație, de la Abonament, și nu plătești nimic." }),
   curand: (plan, t, card) => ({ subiect: `La ${ora(t)} se ia prima plată`, titlu: "Mai ai câteva ore gratuite", text: ["Dacă îți place ȚinCont, nu trebuie să faci nimic."], rand: [["Se iau", PRETURI[plan]], ["Când", cuOra(t)], ...(card ? [["Cardul", `•••• ${card}`]] : [])],

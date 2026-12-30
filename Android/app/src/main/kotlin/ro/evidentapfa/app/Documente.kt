@@ -12,6 +12,7 @@ import android.os.ParcelFileDescriptor
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.FileProvider
 import com.google.mlkit.vision.common.InputImage
@@ -84,7 +85,9 @@ object Export {
         c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(c, f), tip(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     } catch (_: ActivityNotFoundException) { trimite(c, f) }
     fun trimiteText(c: Context, text: String) = c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
-    fun pagina(c: Context, adresa: String) = try { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(c, Uri.parse(adresa)) } catch (_: ActivityNotFoundException) { throw EroareCuMesaj("Telefonul nu are un browser.") }
+    private val BROWSERE = listOf("com.android.chrome", "com.sec.android.app.sbrowser", "org.mozilla.firefox", "com.microsoft.emmx", "com.brave.browser")
+    /** Pagina se deschide peste aplicație, în browserul ales de om. Dacă nu a ales unul, telefonul nu mai întreabă cu care. */
+    fun pagina(c: Context, adresa: String) = try { CustomTabsIntent.Builder().setShowTitle(true).build().apply { CustomTabsClient.getPackageName(c, BROWSERE)?.let { intent.setPackage(it) } }.launchUrl(c, Uri.parse(adresa)) } catch (_: ActivityNotFoundException) { throw EroareCuMesaj("Telefonul nu are un browser.") }
 
     // Documentele care se semnează și se păstrează, în format A4
     fun inventar(c: Context, e: Evidenta, an: Int): File = scrie(c, "inventar-$an") { p ->

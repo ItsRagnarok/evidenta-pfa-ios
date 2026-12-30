@@ -172,7 +172,7 @@ async function anunta(env, catre, cheie, m) {
 }
 
 async function trimiteCod(cerere, env) {
-  const email = emailCurat((await corp(cerere)).email);
+  const x = await corp(cerere), email = emailCurat(x.email);
   await limiteaza(env, `cod-ip:${await sha(cerere.headers.get("CF-Connecting-IP") ?? "")}`, 20, ORA);
   await limiteaza(env, `cod:${email}`, 5, ORA);
   // Fără rest la împărțire: fiecare cod e la fel de probabil.
@@ -181,7 +181,7 @@ async function trimiteCod(cerere, env) {
   await env.DB.prepare("INSERT INTO coduri (email, amprenta, expira, incercari) VALUES (?1, ?2, ?3, 0) ON CONFLICT (email) DO UPDATE SET amprenta = ?2, expira = ?3, incercari = 0")
     .bind(email, await hmac(env.CHEIE_DATE, `${email}:${cod}`), acum() + 600).run();
   try {
-    await trimite(env, email, EMAILURI.cod(email, cod));
+    await trimite(env, email, EMAILURI.cod(email, cod, x.buton === "da"));
   } catch (e) { console.error("email", e?.code ?? e?.message); throw new Eroare(502, "Nu am putut trimite emailul. Verifică adresa sau încearcă mai târziu."); }
   return json({ ok: true });
 }

@@ -25,9 +25,12 @@ fun intraDinEmail(ruta: String) {
 }
 private external fun decodeURIComponent(s: String): String
 
+/** Omul intră în aplicația de pe telefon, prin această pagină. */
+private val pentruTelefon get() = window.location.hash.startsWith("#/telefon/")
+
 fun Fel.intrare() = div("alb") {
     if (trimis) { div("foaie") {
-        logo(); t("h1", null, "Verifică emailul"); t("p", "mare2", "Ți-am trimis un mesaj la ${email.trim()}. Apasă butonul din el sau scrie aici codul.")
+        logo(); t("h1", null, "Verifică emailul"); t("p", "mare2", "Ți-am trimis un mesaj la ${email.trim()}. ${if (pentruTelefon) "Scrie aici codul din el." else "Apasă butonul din el sau scrie aici codul."}")
         campText("Codul din email", cod, "text", "inputmode" to "numeric", "autocomplete" to "one-time-code", "maxlength" to "7") { v -> cod = v.filter { it.isDigit() }.take(6); if (cod.length == 6) S.fa { try { intraCuCod(email, cod) } catch (e: Refuz) { cod = ""; throw e } } }
         butonMare("Intră", cod.length == 6) { S.fa { intraCuCod(email, cod) } }
         t("p", null, "Nu îl vezi? Caută și în Spam.")
@@ -44,7 +47,7 @@ fun Fel.intrare() = div("alb") {
         if (cuEmail == true) {
         div("sau") { t("span", null, "sau") }
         campText("Emailul tău", email, "email", "autocomplete" to "email", "placeholder" to "nume@exemplu.ro") { email = it }
-        butonMare("Continuă cu emailul", '@' in email && '.' in email.substringAfter('@')) { S.fa { Server.cere("POST", "/cod", corp("email" to email.trim())); cod = ""; trimis = true } }
+        butonMare("Continuă cu emailul", '@' in email && '.' in email.substringAfter('@')) { S.fa { Server.cere("POST", "/cod", corp("email" to email.trim(), "buton" to if (pentruTelefon) "nu" else "da")); cod = ""; trimis = true } }
         }
         t("p", null, "Fără parolă. Contul se face singur la prima intrare.")
         t("p", null, "Primele 24 de ore sunt gratuite: pui cardul, dar plătești 0 lei și poți opri oricând. Folosești același cont și aceleași date ca în aplicația de pe telefon.")

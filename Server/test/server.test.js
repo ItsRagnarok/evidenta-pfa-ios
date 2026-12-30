@@ -284,7 +284,7 @@ test("emailul pleacă prin căsuța domeniului, cu parola și mesajul întregi",
     assert.equal((await cere("POST", "/cod", { corp: { email: "smtp@exemplu.ro" } })).cod, 200); assert.ok(inchis); const b = (x) => Buffer.from(x.trim(), "base64").toString();
     assert.deepEqual([b(linii[2]), b(linii[3]), linii[4], linii[5]], ["noreply@exemplu.ro", "parolă!", "MAIL FROM:<noreply@exemplu.ro>\r\n", "RCPT TO:<smtp@exemplu.ro>\r\n"]);
     const m = linii[7]; assert.ok(m.endsWith("\r\n.\r\n") && m.split("\r\n").every((x) => x.length <= 200)); assert.match(m, /^From: =\?UTF-8\?B\?.+\?= <noreply@exemplu\.ro>\r\nTo: <smtp@exemplu\.ro>\r\nReply-To: <contact@exemplu\.ro>/);
-    const subiect = [.../^Subject: ([\s\S]*?)\r\nDate/m.exec(m)[1].matchAll(/=\?UTF-8\?B\?(.+?)\?=/g)].map((x) => b(x[1])).join(""), corp = b(/text\/plain[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/.exec(m)[1]); assert.match(subiect, /^\d{6} este codul tău ȚinCont$/); assert.ok(corp.includes(subiect.slice(0, 6)) && corp.includes("ignoră mesajul") && corp.includes(`/app/#/intra/smtp%40exemplu.ro/${subiect.slice(0, 6)}`));
+    const subiect = [.../^Subject: ([\s\S]*?)\r\nDate/m.exec(m)[1].matchAll(/=\?UTF-8\?B\?(.+?)\?=/g)].map((x) => b(x[1])).join(""), corp = b(/text\/plain[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/.exec(m)[1]); assert.match(subiect, /^\d{6} este codul tău ȚinCont$/); assert.ok(corp.includes(subiect.slice(0, 6)) && corp.includes("ignoră mesajul") && corp.includes("Scrie codul acesta în aplicație") && !corp.includes("https://"));
     env.CONEXIUNE = conexiune(true); assert.equal((await cere("POST", "/cod", { corp: { email: "smtp2@exemplu.ro" } })).cod, 502);
   } finally { for (const k of ["SMTP_SERVER", "SMTP_CONT", "SMTP_PAROLA", "EMAIL_CONTACT", "CONEXIUNE"]) delete env[k]; }
 });
@@ -316,4 +316,10 @@ test("fără parola căsuței nu pleacă nimic și nimic nu se oprește", async 
 test("un email care nu pleacă se încearcă din nou la următorul anunț", async () => {
   const x = await cuCard("mail5@exemplu.ro"), bun = env.EMAIL; env.EMAIL = { send: async () => { throw new Error("cădere"); } }; const a = () => anunt({ type: "customer.subscription.created", data: { object: { id: x.sub } } });
   try { assert.equal((await a()).cod, 200); } finally { env.EMAIL = bun; } await a(); assert.equal(subiecte("mail5@exemplu.ro").at(-1), "Ai 24 de ore gratuite în ȚinCont");
+});
+
+test("butonul de intrare e doar în emailul cerut din browser, iar celelalte butoane pot porni aplicația", async () => {
+  await cere("POST", "/cod", { corp: { email: "buton@exemplu.ro", buton: "da" } }); let m = emailuri.at(-1); assert.ok(m.text.includes(`https://tincont.electrofield.ro/app/#/intra/buton%40exemplu.ro/${m.subject.slice(0, 6)}`));
+  await cere("POST", "/cod", { corp: { email: "faraButon@exemplu.ro" } }); m = emailuri.at(-1); assert.ok(!m.text.includes("https://")); assert.match(m.text, /Scrie codul acesta în aplicație/);
+  assert.ok(emailuri.filter((x) => /plat[ăa]|24 de ore|abonament/i.test(x.subject)).every((x) => x.text.includes("https://tincont.electrofield.ro/deschide")));
 });

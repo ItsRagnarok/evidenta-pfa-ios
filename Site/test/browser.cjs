@@ -110,7 +110,13 @@ const poza = (p, n) => p.screenshot({ path: `${P}/${n}.png` });
   // Intrarea pe iPhone: din pagină în aplicație, cu cod legat de secretul ei
   { const secret = "x".repeat(43), sha = require("node:crypto").createHash("sha256").update(secret).digest("hex"), t = await nou({ storageState: await p.context().storageState() }); let cod;
     await t.goto(`${U}/app/#/telefon/${sha}`); await poza(t, "12-telefon"); t.on("request", (r) => { if (r.url().startsWith("tincont:")) cod = r.url(); }); const [r] = await Promise.all([t.waitForResponse((r) => r.url().endsWith("/web/telefon")), but(t, "Continuă în aplicație").click()]);
-    const j = await api("POST", "/telefon/intra", null, { cod: (await r.json()).cod, secret, dispozitiv: "iPhone" }); assert.equal(j.cont.email, "ana@gmail.com"); console.log("intrarea pe iPhone: bine"); }
+    const j = await api("POST", "/telefon/intra", null, { cod: (await r.json()).cod, secret, dispozitiv: "iPhone" }); assert.equal(j.cont.email, "ana@gmail.com"); console.log("intrarea pe iPhone: bine");
+    // Aceeași intrare cu email: mesajul are doar codul, pentru că butonul ar deschide altă filă.
+    const t2 = await nou(); await t2.goto(`${U}/app/#/telefon/${sha}`); await camp(t2, "Emailul tău").fill("telefon@exemplu.ro"); await but(t2, "Continuă cu emailul").click(); await t2.getByText("Scrie aici codul din el.").waitFor();
+    const m = await (await fetch(U + "/test/email")).json(); assert(!m.text.includes("https://")); await camp(t2, "Codul din email").fill(m.subject.slice(0, 6)); await but(t2, "Continuă în aplicație").waitFor(); }
+  // Legăturile din emailuri, când aplicația Android nu e instalată
+  for (const [de, la] of [["/deschide", "/app/"], ["/deschide/abonament", "/app/#/abonament"]]) assert((await fetch(U + de, { redirect: "manual" })).headers.get("location").endsWith(la));
+  assert.equal((await (await fetch(U + "/.well-known/assetlinks.json")).json())[0].target.package_name, "ro.evidentapfa.app");
 
   // Alt cont nu vede nimic; perioada încheiată lasă doar citirea
   const z = await nou(); await z.addInitScript(() => { window.emailProba = "ion@gmail.com"; }); await z.goto(U + "/app/"); await but(z, "Continuă cu Google").click(); await card(z, /Un an/, "Card fără bani"); await z.getByRole("heading", { name: "Ce formă ai?" }).waitFor(); console.log("alt cont: gol");

@@ -1,8 +1,11 @@
 package ro.evidentapfa.app
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.pdf.PdfDocument
+import android.net.Uri
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -58,6 +61,13 @@ class TelefonTest {
             assertTrue(p.pageCount in (if ("registru-" in f.name) 2..9 else 1..3))
             p.openPage(0).use { x -> val b = Bitmap.createBitmap(x.width * 2, x.height * 2, Bitmap.Config.ARGB_8888); b.eraseColor(Color.WHITE); x.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); File(c.getExternalFilesDir(null), "${f.nameWithoutExtension}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         }
+    }
+    /** Butoanele din emailuri pornesc aplicația, iar varianta din browser rămâne în browser. */
+    @Test fun legaturileDinEmailuri() {
+        fun aleNoastre(u: String) = c.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addCategory(Intent.CATEGORY_BROWSABLE), PackageManager.MATCH_ALL).any { it.activityInfo.packageName == c.packageName }
+        val s = "https://tincont.electrofield.ro"
+        assertTrue(aleNoastre("$s/deschide")); assertTrue(aleNoastre("$s/deschide/abonament")); assertTrue(aleNoastre("tincont://gata"))
+        for (x in listOf("", "/app/", "/app/#/intra/a/1", "/descarca", "/gata", "/confidentialitate")) assertFalse(x, aleNoastre(s + x))
     }
     /** Aplicația întreagă, de la prima deschidere: profil, încasare, repornire, date păstrate pe telefon. */
     @Test fun aplicatiaDeLaZero() {

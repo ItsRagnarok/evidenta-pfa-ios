@@ -19,6 +19,8 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     var an by mutableIntStateOf(azi.an)
     /** Document trimis din altă aplicație, care așteaptă să fie adăugat ca plată. */
     var primit by mutableStateOf<ByteArray?>(null)
+    /** Ecranul cerut de butonul dintr-un email. */
+    var ecranCerut by mutableStateOf<String?>(null)
 
     private val fisier = dosar?.let { AtomicFile(File(it, "evidenta.json")) }
 
