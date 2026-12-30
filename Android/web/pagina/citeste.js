@@ -71,7 +71,7 @@ globalThis.tincontText = async (f) => {
 /** Butonul oficial „Continuă cu Google”. */
 globalThis.tincontGoogle = async (el, gata, nu) => {
   try {
-    if (!globalThis.google?.accounts?.id) await incarca("https://accounts.google.com/gsi/client");
+    if (!globalThis.google?.accounts?.id) await incarca("https://accounts.google.com/gsi/client?hl=ro");
     google.accounts.id.initialize({ client_id: document.querySelector("meta[name=google-client]").content, callback: (r) => gata(r.credential), ux_mode: "popup", itp_support: true });
     google.accounts.id.renderButton(el, { type: "standard", theme: "outline", size: "large", text: "continue_with", shape: "pill", locale: "ro", width: Math.min(360, el.clientWidth || 320) });
   } catch (e) { console.error(e); nu(); }

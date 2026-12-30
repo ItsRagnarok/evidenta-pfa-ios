@@ -7,7 +7,7 @@ const poza = (p, n) => p.screenshot({ path: `${P}/${n}.png` });
   const nou = async (o = {}) => {
     const c = await b.newContext({ locale: "ro-RO", viewport: { width: 1280, height: 860 }, permissions: ["clipboard-read", "clipboard-write"], ...o });
     // În locul scriptului Google: un buton care dă un bilet semnat cu cheia de probă.
-    await c.route("https://accounts.google.com/gsi/client", (r) => r.fulfill({ contentType: "text/javascript", body: `window.google={accounts:{id:{disableAutoSelect(){},initialize(o){this.o=o},renderButton(e){const b=document.createElement("button");b.textContent="Continuă cu Google";b.onclick=async()=>this.o.callback({credential:await(await fetch("/test/bilet?email="+(window.emailProba||"ana@gmail.com"))).text()});e.append(b)}}}}` }));
+    await c.route(/accounts\.google\.com\/gsi\/client/, (r) => r.fulfill({ contentType: "text/javascript", body: `window.google={accounts:{id:{disableAutoSelect(){},initialize(o){this.o=o},renderButton(e){const b=document.createElement("button");b.textContent="Continuă cu Google";b.onclick=async()=>this.o.callback({credential:await(await fetch("/test/bilet?email="+(window.emailProba||"ana@gmail.com"))).text()});e.append(b)}}}}` }));
     const p = await c.newPage(); p.setDefaultTimeout(12000);
     p.on("console", (m) => { if (m.type() === "error" && !/401|409|422/.test(m.text())) erori.push(m.text()); }); p.on("pageerror", (e) => erori.push("pagina: " + e.message));
     return p;
@@ -22,7 +22,7 @@ const poza = (p, n) => p.screenshot({ path: `${P}/${n}.png` });
   };
 
   const p = await nou();
-  await p.goto(U + "/app/"); await but(p, "Continuă cu Google").waitFor(); await poza(p, "01-intrare"); await but(p, "Continuă cu Google").click();
+  await p.goto(U + "/app/"); await but(p, "Continuă cu Google").waitFor(); await poza(p, "01-intrare"); await p.getByRole("link", { name: "ȚinCont" }).click(); await p.waitForURL(U + "/"); await p.goBack(); await but(p, "Continuă cu Google").waitFor(); await but(p, "Continuă cu Google").click();
   await p.getByRole("heading", { name: "Ce formă ai?" }).waitFor(); assert(await but(p, "Continuă").isDisabled());
   await camp(p, "Numele activității").fill("Ana Marin"); await p.getByRole("button", { name: /Cabinet individual/ }).click(); await poza(p, "02-forma"); await but(p, "Continuă").click();
   assert.equal(await p.getByRole("button", { name: /Normă de venit/ }).count(), 0, "cabinetul nu are normă"); await but(p, "Înapoi").click();

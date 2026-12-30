@@ -10,8 +10,7 @@ import kotlinx.serialization.json.*
 
 fun Fel.intrare() = div("alb") {
     div("foaie") {
-        logo()
-        t("h1", null, "ȚinCont"); t("p", "mare2", "Îți ții singur evidența, iar aplicația îți spune ce ai de făcut.")
+        t("h1", null, "").apply { copii.clear(); Fel(this).e("a", "casa", "href" to "/", "title" to "Pagina principală") { logo(); +"ȚinCont" } }; t("p", "mare2", "Îți ții singur evidența, iar aplicația îți spune ce ai de făcut.")
         div("google") { nod.strain = true; nod.aparut = { el -> window.asDynamic().tincontGoogle(el, { bilet: String -> S.fa {
             Server.cere("POST", "/google", corp("bilet" to bilet, "dispozitiv" to "Browser"))
             uitaEcranul(); S.improspateaza()
