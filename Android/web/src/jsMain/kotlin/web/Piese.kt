@@ -162,4 +162,4 @@ val Subiect.simbolul get() = mapOf("inceput" to "flag", "lunar" to "event_availa
 fun ziua(s: Long): String { val d = kotlin.js.Date(s * 1000.0); return Zi(d.getFullYear(), d.getMonth() + 1, d.getDate()).text }
 /** Ora și ziua de pe ceasul omului, nu neapărat cele din România. */
 fun candva(s: Long): String { val d = kotlin.js.Date(s * 1000.0); return Abonare.candva(Zi(d.getFullYear(), d.getMonth() + 1, d.getDate()), d.getHours(), d.getMinutes(), kotlin.js.Date().let { Zi(it.getFullYear(), it.getMonth() + 1, it.getDate()) }) }
-fun ramas(pana: Long): String { val m = (pana - acum()).coerceAtLeast(0) / 60; return if (m >= 2 * 1440) "încă ${m / 1440} zile" else if (m >= 120) "încă ${m / 60} ore" else "încă $m minute" }
+fun ramas(pana: Long): String { val m = (pana - acum()).coerceAtLeast(0) / 60; return if (m >= 2 * 1440) "încă ${(m + 720) / 1440} zile" else if (m >= 120) "încă ${m / 60} ore" else "încă $m minute" }

@@ -223,7 +223,7 @@ fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.sys
     }
 }
 fun ziua(s: Long) = Zi.din(Instant.ofEpochSecond(s).atZone(ZoneId.systemDefault()).toLocalDate()).text
-fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 1000).coerceAtLeast(0) / 60; return if (m >= 2 * 1440) "încă ${m / 1440} zile" else if (m >= 120) "încă ${m / 60} ore" else "încă $m minute" }
+fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 1000).coerceAtLeast(0) / 60; return if (m >= 2 * 1440) "încă ${(m + 720) / 1440} zile" else if (m >= 120) "încă ${m / 60} ore" else "încă $m minute" }
 
 /** Primii pași: ce formă ai, cum ești impozitat și ce altceva mai ești. */
 @Composable fun Pornire() {

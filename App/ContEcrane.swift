@@ -131,7 +131,7 @@ struct AlegeVarianta: ViewModifier {
 
 func ramas(_ pana: Int64) -> String {
     let m = max(0, pana - Int64(Date().timeIntervalSince1970)) / 60
-    return m >= 2 * 1440 ? "încă \(m / 1440) zile" : m >= 120 ? "încă \(m / 60) ore" : "încă \(m) minute"
+    return m >= 2 * 1440 ? "încă \((m + 720) / 1440) zile" : m >= 120 ? "încă \(m / 60) ore" : "încă \(m) minute"
 }
 func ziua(_ s: Int64) -> String { Zi(Date(timeIntervalSince1970: TimeInterval(s))).text }
 

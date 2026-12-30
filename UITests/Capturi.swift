@@ -363,28 +363,31 @@ final class Capturi: XCTestCase {
         _ = try await cere("POST", "/api/admin/actiune", ["id": id, "cheie": "gratuit-7"], sef)
 
         let a = porneste("-server", server, "-bilet-proba", client, "-curat")
+        struct Oprit: Error {}
+        /// Într-un test async, o verificare picată nu oprește singură testul.
+        func cer(_ b: Bool, _ m: String = "") throws { if !b { XCTFail(m); captura("oprit"); throw Oprit() } }
         func text(_ t: String) -> XCUIElement { a.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
-        func astept(_ t: String, _ s: TimeInterval = 25) { XCTAssertTrue(text(t).waitForExistence(timeout: s), "nu apare: \(t)") }
+        func astept(_ t: String, _ s: TimeInterval = 25) throws { try cer(text(t).waitForExistence(timeout: s), "nu apare: \(t)") }
         /// Lista desenează rândurile abia când se derulează până la ele.
         func la(_ e: XCUIElement) { for _ in 0..<10 where !(e.exists && e.isHittable) { a.swipeUp(velocity: .slow); usleep(300_000) } }
-        func apasa(_ n: String) { let b = a.buttons[n].firstMatch; _ = b.waitForExistence(timeout: 8); la(b); XCTAssertTrue(b.exists, "nu găsesc: \(n)"); b.tap() }
+        func apasa(_ n: String) throws { let b = a.buttons[n].firstMatch; _ = b.waitForExistence(timeout: 8); la(b); try cer(b.exists, "nu găsesc: \(n)"); b.tap() }
         func scrie(_ c: String, _ t: String) { let x = a.textFields[c].firstMatch; _ = x.waitForExistence(timeout: 8); la(x); x.tap(); if let v = x.value as? String, !v.isEmpty { x.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: v.count)) }; x.typeText(t) }
-        func da(_ n: String) { let b = a.alerts.buttons[n].firstMatch; XCTAssertTrue(b.waitForExistence(timeout: 15), "nu întreabă: \(n)"); b.tap() }
+        func da(_ n: String) throws { let b = a.alerts.buttons[n].firstMatch; try cer(b.waitForExistence(timeout: 15), "nu întreabă: \(n)"); b.tap() }
 
-        let g = a.buttons["Continuă cu Google"]; XCTAssertTrue(g.waitForExistence(timeout: 30)); g.tap()
-        let u = a.textFields["cui"]; XCTAssertTrue(u.waitForExistence(timeout: 40)); u.tap(); u.typeText("12345674"); a.buttons["Caută"].tap(); apasa("Da, continuă"); a.buttons["Continuă"].tap(); sleep(1); a.buttons["Continuă"].tap(); a.buttons["Începe"].tap()
-        let f = a.buttons["anunt-facturi"]; XCTAssertTrue(f.waitForExistence(timeout: 20)); la(f); f.tap(); astept("Fă facturile direct de aici"); captura("50-facturi-inceput")
-        apasa("Pornește facturarea"); astept("Datele tale"); let oras = a.textFields["Localitatea"]; XCTAssertTrue(oras.waitForExistence(timeout: 30)); la(oras); XCTAssertEqual(oras.value as? String, "Oradea"); captura("51-setari"); scrie("Pornește de la numărul", "14")
-        apasa("Modern"); captura("52-aspect"); let st = a.switches["Țin și stocul"].firstMatch; la(st); st.switches.firstMatch.exists ? st.switches.firstMatch.tap() : st.tap(); a.navigationBars.buttons["Salvează"].tap(); astept("Nicio factură încă")
+        let g = a.buttons["Continuă cu Google"]; try cer(g.waitForExistence(timeout: 30)); g.tap()
+        let u = a.textFields["cui"]; try cer(u.waitForExistence(timeout: 40)); u.tap(); u.typeText("12345674"); a.buttons["Caută"].tap(); try apasa("Da, continuă"); try apasa("Continuă"); try apasa("Începe")
+        let f = a.buttons["anunt-facturi"]; try cer(f.waitForExistence(timeout: 20)); la(f); f.tap(); try astept("Fă facturile direct de aici"); captura("50-facturi-inceput")
+        try apasa("Pornește facturarea"); try astept("Datele tale"); let oras = a.textFields["Localitatea"]; try cer(oras.waitForExistence(timeout: 30)); la(oras); try cer(oras.value as? String == "Oradea", "localitatea"); captura("51-setari"); scrie("Pornește de la numărul", "14")
+        try apasa("Modern"); captura("52-aspect"); let st = a.switches["Țin și stocul"].firstMatch; la(st); st.switches.firstMatch.exists ? st.switches.firstMatch.tap() : st.tap(); a.navigationBars.buttons["Salvează"].tap(); try astept("Nicio factură încă")
         // Factura după CUI
-        apasa("Factură nouă"); scrie("Nume sau CUI", "10000008"); apasa("Ia datele de la ANAF"); astept("EXEMPLU SRL"); scrie("Produs sau serviciu", "Creare site"); scrie("Preț, lei", "1250,50"); captura("53-noua"); apasa("Emite factura"); da("Emite"); astept("1.250,50 lei"); XCTAssertTrue(a.navigationBars["Factură TC 0014"].waitForExistence(timeout: 20)); captura("54-emisa")
-        apasa("Vezi sau trimite PDF-ul"); sleep(4); captura("55-pdf"); let gata = a.navigationBars.buttons.matching(NSPredicate(format: "label IN {'Gata', 'Done', 'Închide', 'Close'}")).firstMatch; XCTAssertTrue(gata.waitForExistence(timeout: 15)); gata.tap()
+        try apasa("Factură nouă"); scrie("Nume sau CUI", "10000008"); try apasa("Ia datele de la ANAF"); try astept("EXEMPLU SRL"); scrie("Produs sau serviciu", "Creare site"); scrie("Preț, lei", "1250,50"); captura("53-noua"); try apasa("Emite factura"); try da("Emite"); try astept("1.250,50 lei"); try cer(a.navigationBars["Factură TC 0014"].waitForExistence(timeout: 20)); captura("54-emisa")
+        try apasa("Vezi sau trimite PDF-ul"); sleep(4); captura("55-pdf"); let gata = a.navigationBars.buttons.matching(NSPredicate(format: "label IN {'Gata', 'Done', 'Închide', 'Close'}")).firstMatch; try cer(gata.waitForExistence(timeout: 15)); gata.tap()
         // Numerar, cu chitanță; apoi în registru
-        let numerar = a.buttons["Numerar"].firstMatch; XCTAssertTrue(numerar.waitForExistence(timeout: 10) || text("A fost plătită").exists); la(numerar); numerar.tap(); apasa("Trece încasarea"); astept("Încasată"); la(text("Chitanța TCC 0001")); XCTAssertTrue(text("Chitanța TCC 0001").exists); captura("56-incasata"); a.navigationBars.buttons["Gata"].tap()
-        XCTAssertTrue(a.buttons["doc-TC 0014"].firstMatch.waitForExistence(timeout: 20) || text("TC 0014").exists); captura("57-lista")
+        let numerar = a.buttons["Numerar"].firstMatch; try cer(numerar.waitForExistence(timeout: 10) || text("A fost plătită").exists); la(numerar); numerar.tap(); try apasa("Trece încasarea"); try astept("Încasată"); la(text("Chitanța TCC 0001")); try cer(text("Chitanța TCC 0001").exists); captura("56-incasata"); a.navigationBars.buttons["Gata"].tap()
+        try cer(a.buttons["doc-TC 0014"].firstMatch.waitForExistence(timeout: 20) || text("TC 0014").exists); captura("57-lista")
         // Încă una, stornată
-        apasa("Factură nouă"); XCTAssertTrue(a.buttons["client-EXEMPLU SRL"].waitForExistence(timeout: 20)); a.buttons["client-EXEMPLU SRL"].tap(); let p = a.buttons["produs-Creare site"]; la(p); p.tap(); apasa("Emite factura"); da("Emite"); XCTAssertTrue(a.navigationBars["Factură TC 0015"].waitForExistence(timeout: 20)); apasa("Stornează factura"); da("Stornează"); XCTAssertTrue(a.navigationBars["Storno TC 0016"].waitForExistence(timeout: 20)); captura("58-storno"); a.navigationBars.buttons["Gata"].tap()
-        a.navigationBars.buttons["Închide"].firstMatch.tap(); a.tabBars.buttons["Registru"].tap(); astept("TC 0014"); XCTAssertFalse(text("TC 0015").exists)
+        try apasa("Factură nouă"); try cer(a.buttons["client-EXEMPLU SRL"].waitForExistence(timeout: 20)); a.buttons["client-EXEMPLU SRL"].tap(); let p = a.buttons["produs-Creare site"]; la(p); p.tap(); try apasa("Emite factura"); try da("Emite"); try cer(a.navigationBars["Factură TC 0015"].waitForExistence(timeout: 20)); try apasa("Stornează factura"); try da("Stornează"); try cer(a.navigationBars["Storno TC 0016"].waitForExistence(timeout: 20)); captura("58-storno"); a.navigationBars.buttons["Gata"].tap()
+        a.navigationBars.buttons["Închide"].firstMatch.tap(); a.tabBars.buttons["Registru"].tap(); try astept("TC 0014"); try cer(!text("TC 0015").exists, "factura stornată e în registru")
     }
 
     /// Contul, cu serverul adevărat pornit lângă simulator: intrare, salvare, telefon golit, datele revin, ștergerea contului.

@@ -251,7 +251,7 @@ struct Previzualizare: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Așa vede \(depozit.cont.stare?.email ?? "clientul"). Datele sunt de exemplu.").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
-                Button("Ieși") { inchide() }.buttonStyle(.borderedProminent).tint(Color(red: 0.14, green: 0.09, blue: 0)).accessibilityIdentifier("iesi-previzualizare")
+                Button { inchide() } label: { Text("Ieși").foregroundStyle(.white) }.buttonStyle(.borderedProminent).tint(Color(red: 0.14, green: 0.09, blue: 0)).accessibilityIdentifier("iesi-previzualizare")
             }
             .foregroundStyle(Color(red: 0.14, green: 0.09, blue: 0)).padding(.horizontal, 16).padding(.vertical, 6).background(Color(red: 1, green: 0.69, blue: 0.125).ignoresSafeArea(edges: .top))
             Group {
