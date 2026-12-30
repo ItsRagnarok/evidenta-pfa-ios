@@ -31,7 +31,7 @@ globalThis.fetch = async (url, o) => {
 before(async () => {
   mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"], r2Buckets: ["DOCUMENTE"] });
   const b = await mf.getBindings();
-  env = { DB: b.DB, DOCUMENTE: b.DOCUMENTE, EMAIL: { send: async (m) => { emailuri.push(m); } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: "client-nostru", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
+  env = { DB: b.DB, DOCUMENTE: b.DOCUMENTE, EMAIL: { send: async (m) => { emailuri.push(m); } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: "client-nostru,client-iphone", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
   for (const s of readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
 });
 after(() => mf.dispose());
@@ -174,6 +174,7 @@ const cuGoogle = (b) => cere("POST", "/google", { corp: { bilet: b, dispozitiv: 
 
 test("intrarea cu Google face cont, apoi găsește același cont", async () => {
   const b = bilet(), a = await cuGoogle(b); assert.equal(a.cod, 200); assert.equal(a.j.cont.email, "ana.google@gmail.com"); assert.equal(a.j.cont.proba, true);
+  assert.equal((await cuGoogle(bilet({ aud: "client-iphone" }))).cod, 200); assert.equal((await cuGoogle(bilet({ aud: "client" }))).cod, 403); assert.equal((await cuGoogle(bilet({ aud: "client-nostru,client-iphone" }))).cod, 403);
   await cere("PUT", "/evidenta", { token: a.j.token, corp: { baza: 0, date: evidenta("Ana") } });
   assert.equal((await cuGoogle(b)).cod, 403, "biletul nu se refolosește");
   const c = await cuGoogle(bilet({ email: "alt.nume@gmail.com" })); assert.equal((await cere("GET", "/evidenta", { token: c.j.token })).j.date, evidenta("Ana"), "contul urmează omul, nu adresa");

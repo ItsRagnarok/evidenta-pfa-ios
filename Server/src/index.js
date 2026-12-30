@@ -88,7 +88,7 @@ async function verificaGoogle(env, bilet) {
   const c = await crypto.subtle.importKey("jwk", { kty: k.kty, n: k.n, e: k.e }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
   let semnat = false;
   try { semnat = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", c, dinB64(p[2]), text.encode(`${p[0]}.${p[1]}`)); } catch {}
-  if (!semnat || d.aud !== env.GOOGLE_CLIENT || !["https://accounts.google.com", "accounts.google.com"].includes(d.iss) || !(d.exp > acum()) || !d.sub || d.email_verified !== true) throw nu();
+  if (!semnat || !env.GOOGLE_CLIENT.split(",").includes(d.aud) || !["https://accounts.google.com", "accounts.google.com"].includes(d.iss) || !(d.exp > acum()) || !d.sub || d.email_verified !== true) throw nu();
   return d;
 }
 async function intraGoogle(cerere, env) {
@@ -260,8 +260,12 @@ async function plata(cerere, env, c, baza) {
     mode: "subscription", locale: "ro", "line_items[0][price]": pret, "line_items[0][quantity]": "1",
     client_reference_id: c.id, "subscription_data[metadata][cont]": c.id, "subscription_data[description]": "ȚinCont",
     ...(c.client_stripe ? { customer: c.client_stripe } : { customer_email: c.email }),
-    "branding_settings[display_name]": "ȚinCont", "branding_settings[button_color]": "#2337e0",
-    billing_address_collection: "required", allow_promotion_codes: "true", "adaptive_pricing[enabled]": "false", // mereu în lei, ca în aplicație
+    // Pagina de plată: simplă, în culorile aplicației, doar cu cardul (și Apple Pay sau Google Pay, unde există).
+    "branding_settings[display_name]": "ȚinCont", "branding_settings[background_color]": "#2337e0", "branding_settings[button_color]": "#ff9447",
+    "branding_settings[border_style]": "pill", "branding_settings[font_family]": "inter",
+    "branding_settings[icon][type]": "url", "branding_settings[icon][url]": "https://raw.githubusercontent.com/ItsRagnarok/evidenta-pfa-ios/main/App/Assets.xcassets/AppIcon.appiconset/icon.png",
+    "payment_method_types[0]": "card", "wallet_options[link][display]": "never", "adaptive_pricing[enabled]": "false", billing_address_collection: "required",
+    "custom_text[submit][message]": "Oprești oricând din aplicație. În primele 14 zile te poți retrage și primești toți banii înapoi.",
     success_url: `${baza}/gata`, cancel_url: `${baza}/gata?anulat=1`,
   });
   return json({ adresa: s.url });
