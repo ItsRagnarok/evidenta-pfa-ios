@@ -87,7 +87,7 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     suspend fun trimiteCod(email: String) { cere("POST", "/cod", JSONObject().put("email", email.trim())) }
     // Administrarea, doar pentru adresa de administrator. Serverul verifică la fiecare cerere.
     private fun url(s: String) = java.net.URLEncoder.encode(s.trim(), "UTF-8")
-    suspend fun administrare(cauta: String, stare: String, de: Int) = cere("GET", "/admin?cauta=${url(cauta)}&stare=${url(stare)}&de=$de")
+    suspend fun administrare(cauta: String, stare: String, de: Int, perioada: String = "30", exemplu: Boolean = false) = cere("GET", "/admin?cauta=${url(cauta)}&stare=${url(stare)}&de=$de&perioada=$perioada" + if (exemplu) "&exemplu=1" else "")
     suspend fun client(id: String) = cere("GET", "/admin/cont?id=${url(id)}")
     suspend fun administreaza(id: String, actiune: String): String = cere("POST", "/admin/actiune", JSONObject().put("id", id).put("cheie", actiune)).getString("mesaj")
     private val dispozitiv get() = "${Build.MANUFACTURER} ${Build.MODEL}"

@@ -351,3 +351,21 @@ test("administrarea: lista, căutarea, detaliile și acțiunile", async () => {
   assert.match((await act(p.id, "deconecteaza")).j.mesaj, /^Am deconectat 1 dispozitiv\.$/); assert.equal((await cere("GET", "/cont", { token: p.token })).cod, 401); await act(p.id, "sterge"); assert.equal((await cere("GET", `/admin/cont?id=${p.id}`, { token })).cod, 404);
   const eu = (await env.DB.prepare("SELECT id FROM conturi WHERE email = 'sef@exemplu.ro'").first()).id; assert.deepEqual(await chei(eu), [], "adminul nu se poate șterge din greșeală");
 });
+
+test("panoul: încasările se numără o singură dată, returul le scade, iar ziua se ține minte", async () => {
+  const { token } = await intrat("sef@exemplu.ro"), ia = async (q = "") => (await cere("GET", "/admin" + q, { token })).j, g = (d, k) => d.grafice.find((x) => x.cheie === k), inainte = g(await ia(), "incasari").puncte.at(-1).valoare;
+  const x = await cuCard("panou@exemplu.ro", "price_l"); await anunt({ type: "customer.subscription.created", data: { object: { id: x.sub } } }); await dupa24(x);
+  const f = { id: "in_panou", amount_paid: 2999, parent: { subscription_details: { subscription: x.sub, metadata: { cont: x.id } } } }; for (let i = 0; i < 2; i++) await anunt({ type: "invoice.paid", data: { object: f } });
+  let d = await ia("?perioada=7"); assert.equal(g(d, "incasari").puncte.length, 7); assert.equal(g(d, "incasari").puncte.at(-1).valoare, inainte + 2999); assert.equal(g(d, "incasari").puncte.reduce((t, p) => t + p.valoare, 0), inainte + 2999); assert.ok(g(d, "drum").puncte[2].valoare >= 1);
+  assert.equal(g(await ia("?perioada=365"), "incasari").puncte.length, 12); assert.equal((await ia("?perioada=9")).perioada, "30");
+  st.plati = [{ id: "ch_panou", paid: true, refunded: false, amount: 2999, status: "succeeded", created: acum() }]; await cere("POST", "/admin/actiune", { token, corp: { id: x.id, cheie: "banii" } }); st.plati = []; assert.equal(g(await ia(), "incasari").puncte.at(-1).valoare, inainte);
+  await server.scheduled({}, env); const z = (await env.DB.prepare("SELECT * FROM zile").all()).results; assert.equal(z.length, 1); assert.equal(z[0].abonati, g(await ia(), "abonati").puncte.at(-1).valoare); await server.scheduled({}, env); assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM zile").first()).n, 1);
+});
+test("panoul cu date de exemplu nu amestecă nimic adevărat și sumele se potrivesc", async () => {
+  const { token } = await intrat("sef@exemplu.ro");
+  for (const p of ["7", "30", "365"]) {
+    const t = (await cere("GET", `/admin?exemplu=1&perioada=${p}`, { token })).j, a = (k) => t.grafice.find((x) => x.cheie === k), suma = (k) => a(k).puncte.reduce((s, y) => s + y.valoare, 0);
+    assert.equal(t.exemplu, true); assert.deepEqual(t.conturi, []); assert.ok(!JSON.stringify(t).includes("@")); for (const x of t.grafice) assert.ok(suma(x.cheie) > 0 && !("gol" in x), `${p} ${x.cheie}`);
+    assert.equal(Number(a("incasari").total.replace(/[^\d]/g, "")), suma("incasari")); assert.equal(Number(a("noi").total), suma("noi")); assert.equal(suma("stari"), a("drum").puncte[0].valoare); const d = a("drum").puncte.map((y) => y.valoare); assert.ok(d[0] >= d[1] && d[1] >= d[2]); assert.match(a("incasari").detaliu, /dinainte$/);
+  }
+});

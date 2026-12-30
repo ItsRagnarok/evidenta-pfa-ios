@@ -1,7 +1,7 @@
 // Serverul ȚinCont: conturi, copia evidenței fiecărui client și abonamentul Stripe.
 // Fiecare cerere vede doar datele contului din token. Evidența stă criptată în bază, cu o cheie diferită pentru fiecare cont.
 
-import { administrare } from "./admin.js";
+import { administrare, fotografiaZilei } from "./admin.js";
 import { EMAILURI, PRETURI, sePoate, trimite } from "./emailuri.js";
 
 const ORA = 3600, ZI = 86400;
@@ -305,10 +305,14 @@ async function anuntaStarea(env, cont, s, plan, sfarsit, prima) {
   else if (seOpreste && ["trialing", "active"].includes(s.status)) await anunta(env, c.email, `oprit:${s.id}:${sfarsit}`, EMAILURI.oprit(sfarsit));
   else if (s.status === "trialing") await anunta(env, c.email, `proba:${s.id}`, EMAILURI.proba(plan, sfarsit));
 }
+/** Doar suma și momentul, pentru graficele administratorului. Același id nu se numără de două ori. */
+const tineIncasarea = (env, id, suma, la = acum()) => env.DB.prepare("INSERT INTO incasari (id, la, suma) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING").bind(id, la, suma).run();
 /** Stripe a încasat o factură a noastră. Contul Stripe e folosit și de altă aplicație, deci ne uităm întâi al cui e abonamentul. */
 async function facturaPlatita(env, f) {
   const d = f.parent?.subscription_details, id = typeof d?.subscription === "string" ? d.subscription : d?.subscription?.id;
   if (!id || !d.metadata?.cont || !(f.amount_paid > 0)) return;
+  await tineIncasarea(env, f.id, f.amount_paid, f.status_transitions?.paid_at ?? acum());
+  await env.DB.prepare("UPDATE conturi SET a_platit = 1 WHERE id = ?").bind(d.metadata.cont).run();
   await actualizeazaAbonament(env, id);
   const c = await env.DB.prepare("SELECT email, plan, taxare FROM conturi WHERE id = ? AND abonament = ?").bind(d.metadata.cont, id).first();
   if (!c) return;
@@ -381,7 +385,7 @@ async function retragere(env, c) {
   const s = await stripe(env, "GET", `subscriptions/${encodeURIComponent(c.abonament)}`);
   if ((s.start_date ?? s.created) < acum() - 14 * ZI) throw new Eroare(409, "Au trecut cele 14 zile. Poți opri oricând reînnoirea din Gestionează abonamentul.");
   const plati = (await stripe(env, "GET", "charges", { customer: c.client_stripe, limit: "10", "created[gte]": String(s.start_date ?? s.created) })).data.filter((p) => p.paid && !p.refunded);
-  for (const p of plati) await stripe(env, "POST", "refunds", { charge: p.id });
+  for (const p of plati) { await stripe(env, "POST", "refunds", { charge: p.id }); await tineIncasarea(env, `retur:${p.id}`, -(p.amount - (p.amount_refunded ?? 0))); }
   if (s.status !== "canceled") await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(c.abonament)}`);
   await actualizeazaAbonament(env, c.abonament);
   const intors = plati.reduce((t, p) => t + p.amount - (p.amount_refunded ?? 0), 0);
@@ -448,7 +452,7 @@ async function raspunde(cerere, env) {
     case "POST /iesire": await env.DB.prepare("DELETE FROM sesiuni WHERE amprenta = ?").bind(c.sesiune).run(); return json({ ok: true });
     case "DELETE /cont": return stergeCont(env, c);
   }
-  if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, stripe, actualizeazaAbonament, stergeCont, anunta, corp, acum, Eroare }));
+  if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, stripe, actualizeazaAbonament, stergeCont, anunta, tineIncasarea, corp, acum, Eroare }));
   const d = /^\/documente\/([1-9]\d{0,8})$/.exec(u.pathname);
   if (d) return documente(cerere, env, c, Number(d[1]));
   throw new Eroare(404, "Adresa nu există.");
@@ -466,6 +470,7 @@ export default {
   async scheduled(_, env) {
     const t = acum();
     await env.DB.batch([env.DB.prepare("DELETE FROM coduri WHERE expira < ?").bind(t), env.DB.prepare("DELETE FROM limite WHERE pana < ?").bind(t), env.DB.prepare("DELETE FROM sesiuni WHERE folosita < ?").bind(t - 180 * ZI)]);
+    await fotografiaZilei(env, { acum, stareCont });
     await amintiri(env);
   },
 };

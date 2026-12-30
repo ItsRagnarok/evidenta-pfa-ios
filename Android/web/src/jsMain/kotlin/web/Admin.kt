@@ -10,24 +10,60 @@ private fun JsonObject.poate(k: String) = this[k]?.jsonPrimitive?.contentOrNull
 // Rămân la întoarcerea din contul unui client.
 private var cauta = ""
 private var stareAleasa = ""
+private var laClienti = false
+private var perioada = "30"
 
-/** Conturile clienților. Textele și acțiunile vin de la server; registrul clienților nu se vede aici. */
+/** Panoul și conturile clienților. Textele, cifrele și acțiunile vin de la server; registrul clienților nu se vede aici. */
 class AdminEcran : Ecran() {
     override val titlu = "Administrare"
     override val inapoi get() = if (S.evidenta != null) "setari" else null
     private var date: JsonObject? = null
     private var conturi = emptyList<JsonObject>()
     private var pornit = false
+    private var exemplu = false
     private var cautare: Job? = null
+    /** Graficul și coloana pe care stă degetul sau mausul. */
+    private var atins: Pair<String, Int>? = null
     private suspend fun ia(maiMult: Boolean = false) {
-        val r = Server.cere("GET", "/admin?cauta=${encodeURIComponent(cauta.trim())}&stare=$stareAleasa&de=${if (maiMult) conturi.size else 0}")
+        val r = Server.cere("GET", "/admin?cauta=${encodeURIComponent(cauta.trim())}&stare=$stareAleasa&perioada=$perioada&de=${if (maiMult) conturi.size else 0}" + if (exemplu) "&exemplu=1" else "")
         date = r; conturi = if (maiMult) conturi + r.lista("conturi") else r.lista("conturi")
     }
     override fun Fel.actiuni() { e("button", "rotund", "type" to "button", "aria-label" to "Reîncarcă", "title" to "Reîncarcă") { simbol("refresh"); apasa { S.fa { ia() } } } }
     override fun Fel.continut() {
         if (!pornit) { pornit = true; S.lucru.launch { S.fa { ia() } } }
         val d = date ?: return
+        val toti = d.lista("filtre").firstOrNull()?.text("n") ?: "0"
+        if (exemplu) div("exemplu") { simbol("info"); t("span", null, "Date de exemplu. Nu sunt clienții tăi."); buton("Arată datele mele") { exemplu = false; S.fa { ia() } } }
+        else segmente(laClienti, listOf(false to "Panou", true to "Clienți, $toti"), "Ce vezi") { laClienti = it; deseneaza() }
+        if (laClienti && !exemplu) clienti(d) else panou(d, toti == "0")
+        if (S.evidenta == null) grup("Contul tău") { randText("Fac și evidența mea", "edit_note", "Contul de administrator nu plătește", sageata = true) { du("incepe") }; randText("Ieși din cont", "logout", S.cont!!.email) { S.fa { iesi() } } }
+    }
+    private fun Fel.panou(d: JsonObject, gol: Boolean) {
+        if (gol && !exemplu) div("exemplu") { simbol("info"); t("span", null, "Graficele se umplu de la primul client."); buton("Vezi cu date de exemplu", plin = true) { exemplu = true; S.fa { ia() } } }
         div("cifre") { for (c in d.lista("cifre")) div { t("span", null, c.text("nume")); t("b", null, c.text("valoare")); c.poate("detaliu")?.let { t("small", null, it) } } }
+        div("filtre", "role" to "radiogroup", "aria-label" to "Perioada") { for (f in d.lista("perioade")) e("button", null, "type" to "button", "role" to "radio", "aria-checked" to "${f.text("cheie") == perioada}") { +f.text("nume"); apasa { perioada = f.text("cheie"); atins = null; S.fa { ia() } } } }
+        div("grafice") { for (g in d.lista("grafice")) grafic(g) }
+    }
+    private fun Fel.grafic(g: JsonObject) = e("section", "grafic", cheie = g.text("cheie")) {
+        val p = g.lista("puncte"); val v = p.map { maxOf(0.0, it.text("valoare").toDouble()) }; val maxim = v.maxOrNull() ?: 0.0
+        val ales = atins?.takeIf { it.first == g.text("cheie") }?.let { p.getOrNull(it.second) }
+        t("h2", null, g.text("titlu")); t("b", null, ales?.text("text") ?: g.text("total")); t("small", null, ales?.text("nume") ?: g.text("detaliu"))
+        val fara = g.poate("gol")
+        if (g.text("tip") == "bare") div("bare") { for ((k, x) in p.withIndex()) div { t("span", null, x.text("nume")); div("sina") { e("i", null, "style" to "width:${if (maxim > 0) v[k] / maxim * 100 else 0.0}%") }; t("span", "suma", x.text("text")) } }
+        else {
+            div("plot", "role" to "img", "aria-label" to "${g.text("titlu")}: ${p.joinToString("; ") { "${it.text("nume")}, ${it.text("text")}" }}") {
+                if (fara == null) t("span", "varf", p[v.indexOf(maxim)].text("text"))
+                div("coloanele") {
+                    for ((k, x) in v.withIndex()) e("i", if (atins?.second == k && ales != null) "ales" else null) { e("i", null, "style" to "height:${if (maxim > 0) x / maxim * 100 else 0.0}%") }
+                    fun muta(ev: org.w3c.dom.events.Event) { val el = ev.currentTarget as org.w3c.dom.Element; val r = el.getBoundingClientRect(); val k = ((ev.asDynamic().clientX as Double - r.left) / r.width * p.size).toInt().coerceIn(0, p.size - 1); if (atins != g.text("cheie") to k) { atins = g.text("cheie") to k; deseneaza() } }
+                    if (fara == null) { la("pointermove", ::muta); la("pointerdown", ::muta); la("pointerleave") { if (it.asDynamic().pointerType == "mouse") { atins = null; deseneaza() } } }
+                }
+            }
+            div("capete") { for (k in listOf(0, p.size / 2, p.size - 1)) t("small", null, p[k].text("nume")) }
+        }
+        if (fara != null) t("p", "gol2", fara)
+    }
+    private fun Fel.clienti(d: JsonObject) {
         div("cauta") { simbol("search"); e("input", null, "type" to "search", "placeholder" to "Caută după email", "aria-label" to "Caută după email", "autocomplete" to "off") { nod.valoare = cauta; la("input") {
             cauta = (it.target as org.w3c.dom.HTMLInputElement).value; cautare?.cancel()
             cautare = S.lucru.launch { delay(350); try { ia() } catch (e: Refuz) { S.eroare = e.mesaj } catch (e: EroareCuMesaj) { S.eroare = e.mesaj }; deseneaza() }
@@ -37,7 +73,6 @@ class AdminEcran : Ecran() {
         if (conturi.isEmpty()) gol("search_off", "Niciun cont", if (cauta.isBlank() && stareAleasa == "") "Aici apar clienții, pe măsură ce își fac cont." else "Schimbă căutarea sau filtrul.")
         else grup { for (c in conturi) e("a", "rand", "href" to "#/client/${c.text("id")}") { div("text") { t("span", null, c.text("email")); t("small", null, c.text("detaliu")) }; t("span", "eticheta ${c.text("stare")}", c.text("stareText")); simbol("chevron_right", "s mic sters") } }
         if (conturi.size < d.text("total").toInt()) grup { randText("Arată mai multe", "add", "${conturi.size} din ${d.text("total")}", activ = !S.lucreaza) { S.fa { ia(true) } } }
-        if (S.evidenta == null) grup("Contul tău") { randText("Fac și evidența mea", "edit_note", "Contul de administrator nu plătește", sageata = true) { du("incepe") }; randText("Ieși din cont", "logout", S.cont!!.email) { S.fa { iesi() } } }
     }
 }
 

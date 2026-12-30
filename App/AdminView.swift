@@ -1,65 +1,162 @@
 import SwiftUI
+import Charts
 import EvidentaCore
 
-/// Conturile clienților. Textele și acțiunile vin de la server; registrul clienților nu se vede aici.
+/// Panoul și conturile clienților. Textele, cifrele și acțiunile vin de la server; registrul clienților nu se vede aici.
 struct AdminView: View {
     /// Doar pentru administratorul care nu are evidența lui: pornește una.
     var incepe: (() -> Void)?
     @Environment(Depozit.self) private var depozit
     @State private var cauta = ""
     @State private var stare = ""
+    @State private var perioada = "30"
+    @State private var laClienti = false
+    @State private var exemplu = false
     @State private var date: Administrare?
     @State private var conturi: [Administrare.Client] = []
     @State private var lucreaza = false
     @State private var eroare: String?
 
+    private var toti: Int { date?.filtre.first?.n ?? 0 }
     var body: some View {
         List {
             if let date {
-                Section { ForEach(date.cifre) { c in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(c.nume); Text(c.valoare).font(.title.bold()).monospacedDigit()
-                        if let d = c.detaliu { Text(d).font(.footnote).opacity(0.85) }
-                    }
-                    .padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
-                    .foregroundStyle(c.id == date.cifre.first?.id ? .white : Color.cerneala).listRowBackground(c.id == date.cifre.first?.id ? Color.cobalt : Color.pal)
-                } }
-                Section { Picker("Arată", selection: $stare) { ForEach(date.filtre.filter { $0.n > 0 || $0.cheie == stare || $0.cheie.isEmpty }) { f in Text("\(f.nume), \(f.n)").tag(f.cheie) } } }
-                Section {
-                    if conturi.isEmpty { Text(cauta.isEmpty && stare.isEmpty ? "Aici apar clienții, pe măsură ce își fac cont." : "Niciun cont. Schimbă căutarea sau filtrul.").foregroundStyle(.secondary) }
-                    ForEach(conturi) { c in
-                        NavigationLink { ClientView(id: c.id, email: c.email) { Task { await ia() } } } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(c.email)
-                                HStack(spacing: 8) { Eticheta(stare: c.stare, text: c.stareText); Text(c.detaliu).font(.footnote).foregroundStyle(.secondary) }
-                            }
-                        }
-                    }
-                    if conturi.count < date.total { Button("Arată mai multe, \(conturi.count) din \(date.total)") { Task { await ia(maiMult: true) } }.disabled(lucreaza) }
+                if exemplu { anunt("Date de exemplu. Nu sunt clienții tăi.", "Arată datele mele") { exemplu = false } }
+                else {
+                    Picker("Ce vezi", selection: $laClienti) { Text("Panou").tag(false); Text("Clienți, \(toti)").tag(true) }
+                        .pickerStyle(.segmented).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
+                if laClienti, !exemplu { clienti(date) } else { panou(date) }
             } else if lucreaza { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
             if let incepe {
                 Section { Button("Fac și evidența mea", systemImage: "square.and.pencil", action: incepe); Button("Ieși din cont", systemImage: "rectangle.portrait.and.arrow.right") { iesi() } }
                 header: { Text("Contul tău") } footer: { Text("\(depozit.cont.stare?.email ?? ""). Contul de administrator nu plătește.") }
             }
         }
+        .listSectionSpacing(14)
         .navigationTitle("Administrare").navigationBarTitleDisplayMode(incepe == nil ? .inline : .large)
-        .searchable(text: $cauta, placement: .navigationBarDrawer(displayMode: .always), prompt: "Caută după email").textInputAutocapitalization(.never).autocorrectionDisabled()
         .refreshable { await ia() }
-        .task(id: cauta + "|" + stare) {
-            if date != nil { guard (try? await Task.sleep(for: .seconds(0.35))) != nil else { return } }
+        .task(id: [cauta, stare, perioada, exemplu ? "1" : ""]) {
+            if date != nil { guard (try? await Task.sleep(for: .seconds(0.3))) != nil else { return } }
             await ia()
         }
         .alert("Nu a mers", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
     }
+    private func anunt(_ t: String, _ b: String, _ f: @escaping () -> Void) -> some View {
+        Section { VStack(alignment: .leading, spacing: 10) {
+            Text(t).fontWeight(.semibold).foregroundStyle(Color.cerneala)
+            Button(b, action: f).buttonStyle(.borderedProminent).tint(Color.cobalt)
+        }.padding(.vertical, 4).listRowBackground(Color.pal) }
+    }
+    @ViewBuilder private func panou(_ date: Administrare) -> some View {
+        if toti == 0, !exemplu { anunt("Graficele se umplu de la primul client.", "Vezi cu date de exemplu") { exemplu = true } }
+        Section {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+                ForEach(date.cifre) { c in
+                    let tare = c.id == date.cifre.first?.id
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.nume).font(.subheadline); Text(c.valoare).font(.title2.weight(.heavy)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
+                        if let d = c.detaliu { Text(d).font(.caption) }
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(tare ? .white : Color.cerneala).padding(14).frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading).background(tare ? Color.cobalt : Color.pal, in: .rect(cornerRadius: 18)).accessibilityElement(children: .combine)
+                }
+            }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+        }
+        if let p = date.perioade {
+            Section { Picker("Perioada", selection: $perioada) { ForEach(p) { Text($0.nume).tag($0.cheie) } }.pickerStyle(.segmented).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+        }
+        ForEach(date.grafice ?? []) { g in Section { GraficView(g: g).padding(.vertical, 6) } }
+    }
+    @ViewBuilder private func clienti(_ date: Administrare) -> some View {
+        Section {
+            TextField("Caută după email", text: $cauta).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Picker("Arată", selection: $stare) { ForEach(date.filtre.filter { $0.n > 0 || $0.cheie == stare || $0.cheie.isEmpty }) { f in Text("\(f.nume), \(f.n)").tag(f.cheie) } }
+        }
+        Section {
+            if conturi.isEmpty { Text(cauta.isEmpty && stare.isEmpty ? "Aici apar clienții, pe măsură ce își fac cont." : "Niciun cont. Schimbă căutarea sau filtrul.").foregroundStyle(.secondary) }
+            ForEach(conturi) { c in
+                NavigationLink { ClientView(id: c.id, email: c.email) { Task { await ia() } } } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(c.email)
+                        HStack(spacing: 8) { Eticheta(stare: c.stare, text: c.stareText); Text(c.detaliu).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
+            }
+            if conturi.count < date.total { Button("Arată mai multe, \(conturi.count) din \(date.total)") { Task { await ia(maiMult: true) } }.disabled(lucreaza) }
+        }
+    }
     private func ia(maiMult: Bool = false) async {
         lucreaza = true; defer { lucreaza = false }
         do {
-            let r = try await depozit.cont.administrare(cauta: cauta, stare: stare, de: maiMult ? conturi.count : 0)
+            let r = try await depozit.cont.administrare(cauta: cauta, stare: stare, de: maiMult ? conturi.count : 0, perioada: perioada, exemplu: exemplu)
             date = r; conturi = maiMult ? conturi + r.conturi : r.conturi
         } catch { if !Task.isCancelled { eroare = error.mesajCont } }
     }
     private func iesi() { Task { do { try await depozit.pregatesteIesirea(); try depozit.stergeTot() } catch { eroare = error.mesajCont } } }
+}
+
+/// Un grafic cu coloane sau cu bare. Atingerea unei coloane îi arată suma sus, în locul totalului.
+private struct GraficView: View {
+    let g: Administrare.Grafic
+    @State private var atins: Int?
+    @Environment(\.colorScheme) private var aspect
+    private var serie: Color { aspect == .dark ? Color(red: 0.451, green: 0.518, blue: 1) : .cobalt }
+    private var sina: Color { aspect == .dark ? Color(red: 0.169, green: 0.192, blue: 0.329) : .pal }
+    private var maxim: Double { g.puncte.map(\.valoare).max() ?? 0 }
+    private var ales: Administrare.Grafic.Punct? { atins.flatMap { g.puncte.indices.contains($0) ? g.puncte[$0] : nil } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(g.titlu).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(ales?.text ?? g.total).font(.title2.weight(.heavy)).monospacedDigit()
+            Text(ales?.nume ?? g.detaliu).font(.footnote).foregroundStyle(.secondary)
+            if g.tip == "bare" { bare } else { coloane }
+            if let t = g.gol { Text(t).font(.footnote).foregroundStyle(.secondary).padding(.top, 6) }
+        }
+    }
+    /// Coloanele rămân subțiri și când sunt puține.
+    private var jumatate: Double { g.puncte.count > 20 ? 0.4 : g.puncte.count > 10 ? 0.33 : 0.22 }
+    private var bare: some View {
+        VStack(spacing: 12) {
+            ForEach(Array(g.puncte.enumerated()), id: \.offset) { _, p in
+                VStack(spacing: 5) {
+                    HStack { Text(p.nume); Spacer(); Text(p.text).fontWeight(.semibold).monospacedDigit() }.font(.subheadline)
+                    GeometryReader { z in
+                        ZStack(alignment: .leading) {
+                            RoundedRectangle(cornerRadius: 4).fill(sina)
+                            if maxim > 0, p.valoare > 0 { UnevenRoundedRectangle(bottomTrailingRadius: 4, topTrailingRadius: 4).fill(serie).frame(width: z.size.width * p.valoare / maxim) }
+                        }
+                    }.frame(height: 10)
+                }.accessibilityElement(children: .combine)
+            }
+        }.padding(.top, 12)
+    }
+    private var coloane: some View {
+        VStack(spacing: 4) {
+            Text(g.gol == nil ? g.puncte.first { $0.valoare == maxim }?.text ?? "" : " ").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
+            Chart {
+                ForEach(Array(g.puncte.enumerated()), id: \.offset) { i, p in
+                    RectangleMark(xStart: .value("De la", Double(i) - jumatate), xEnd: .value("Până la", Double(i) + jumatate), yStart: .value("Bază", 0.0), yEnd: .value(g.titlu, max(0, p.valoare)))
+                        .foregroundStyle(serie.opacity(atins == nil || atins == i ? 1 : 0.45)).clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
+                        .accessibilityLabel(p.nume).accessibilityValue(p.text)
+                }
+                RuleMark(y: .value("Bază", 0.0)).lineStyle(StrokeStyle(lineWidth: 1)).foregroundStyle(Color(.separator)).accessibilityHidden(true)
+                RuleMark(y: .value("Vârf", maxim > 0 ? maxim : 1)).lineStyle(StrokeStyle(lineWidth: 1)).foregroundStyle(Color(.separator)).accessibilityHidden(true)
+            }
+            .chartXScale(domain: -0.5...(Double(g.puncte.count) - 0.5)).chartYScale(domain: 0...(maxim > 0 ? maxim : 1)).chartXAxis(.hidden).chartYAxis(.hidden)
+            .chartOverlay { c in
+                GeometryReader { z in
+                    Rectangle().fill(.clear).contentShape(.rect).onTapGesture { l in
+                        guard g.gol == nil, let f = c.plotFrame, let x = c.value(atX: l.x - z[f].minX, as: Double.self) else { return }
+                        let i = min(max(Int(x.rounded()), 0), g.puncte.count - 1); atins = atins == i ? nil : i
+                    }
+                }
+            }
+            .frame(height: 130).accessibilityIdentifier("grafic-\(g.cheie)")
+            HStack { if let a = g.puncte.first, let z = g.puncte.last { Text(a.nume); Spacer(); Text(g.puncte[g.puncte.count / 2].nume); Spacer(); Text(z.nume) } }.font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+        }.padding(.top, 8)
+    }
 }
 
 private struct Eticheta: View {

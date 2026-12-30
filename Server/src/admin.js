@@ -1,6 +1,7 @@
 // Administrarea ȚinCont: conturile, abonamentele și plățile. Registrul și documentele clienților nu se văd aici.
 // Serverul trimite textele gata scrise și acțiunile permise, iar aplicațiile doar le arată.
 import { EMAILURI, cuOra, lei, ziua } from "./emailuri.js";
+import { cheieZi, exemplu, panou } from "./panou.js";
 
 const ZI = 86400, PE_PAGINA = 50;
 const STARI = { activ: "Abonat", proba: "În cele 24 de ore", picata: "Plată picată", gratuit: "Acces gratuit", nou: "Fără card", incheiat: "Închis" };
@@ -27,16 +28,25 @@ async function gaseste(env, id, x) {
   if (!c) throw new x.Eroare(404, "Contul nu mai există.");
   return c;
 }
+async function conturiSiBani(env, x, faraId, deLa) {
+  const [c, p, z] = await env.DB.batch([
+    env.DB.prepare("SELECT c.id, c.email, c.creat, c.proba_pana, c.platit_pana, c.stare, c.plan, c.taxare, c.proba_luata, c.se_opreste, c.a_platit, c.abonament IS NOT NULL AS cuCard, (SELECT MAX(folosita) FROM sesiuni s WHERE s.cont = c.id) AS folosit FROM conturi c WHERE c.id != ? ORDER BY c.creat DESC LIMIT 10000").bind(faraId),
+    env.DB.prepare("SELECT la, suma FROM incasari WHERE la >= ?").bind(deLa), env.DB.prepare("SELECT zi, abonati, activi FROM zile ORDER BY zi DESC LIMIT 731"),
+  ]);
+  return [c.results.map((y) => ({ ...y, acum: x.stareCont(y) })), p.results, z.results];
+}
+/** Din oră în oră: câți abonați și câți oameni activi sunt azi. Din ele ies graficele pe zile. */
+export async function fotografiaZilei(env, x) {
+  const t = x.acum(), admin = env.ADMIN && await env.DB.prepare("SELECT id FROM conturi WHERE email = ?").bind(env.ADMIN.trim().toLowerCase()).first(), [c] = await conturiSiBani(env, x, admin?.id ?? "", t);
+  await env.DB.prepare("INSERT INTO zile (zi, abonati, activi) VALUES (?1, ?2, ?3) ON CONFLICT (zi) DO UPDATE SET abonati = ?2, activi = MAX(activi, ?3)").bind(cheieZi(t), c.filter((y) => y.acum === "activ").length, c.filter((y) => y.folosit > t - ZI).length).run();
+}
 async function lista(env, u, eu, x) {
-  const t = x.acum(), cauta = (u.searchParams.get("cauta") ?? "").trim().toLowerCase(), stare = u.searchParams.get("stare") ?? "", de = Math.max(0, Number(u.searchParams.get("de")) || 0);
-  const toate = (await env.DB.prepare("SELECT c.id, c.email, c.creat, c.proba_pana, c.platit_pana, c.stare, c.plan, c.taxare, c.proba_luata, c.se_opreste, (SELECT MAX(folosita) FROM sesiuni s WHERE s.cont = c.id) AS folosit FROM conturi c WHERE c.id != ? ORDER BY c.creat DESC LIMIT 10000").bind(eu.id).all()).results.map((c) => ({ ...c, acum: x.stareCont(c) }));
-  const numara = (f) => toate.filter(f).length, platesc = toate.filter((c) => c.acum === "activ" && !c.se_opreste), lunar = platesc.filter((c) => c.plan === "lunar").length, anual = platesc.length - lunar;
-  const gasite = toate.filter((c) => (!stare || c.acum === stare) && c.email.includes(cauta));
+  const t = x.acum(), cauta = (u.searchParams.get("cauta") ?? "").trim().toLowerCase(), stare = u.searchParams.get("stare") ?? "", de = Math.max(0, Number(u.searchParams.get("de")) || 0), perioada = u.searchParams.get("perioada");
+  if (u.searchParams.get("exemplu") === "1") return { ...panou(exemplu(t), t, perioada, STARI), exemplu: true, filtre: [], conturi: [], total: 0 };
+  const [toate, plati, zile] = await conturiSiBani(env, x, eu.id, t - 731 * ZI);
+  const numara = (f) => toate.filter(f).length, gasite = toate.filter((c) => (!stare || c.acum === stare) && c.email.includes(cauta));
   return {
-    cifre: [
-      { nume: "Venit pe lună", valoare: lei(lunar * 2999 + Math.round(anual * 24999 / 12)), detaliu: `${lunar} pe lună, ${anual} pe an. Înainte de comisioane și taxe.` },
-      { nume: "Conturi noi în 7 zile", valoare: String(numara((c) => c.creat > t - 7 * ZI)) },
-    ],
+    ...panou({ conturi: toate, plati, zile }, t, perioada, STARI),
     filtre: [{ cheie: "", nume: "Toate", n: toate.length }, ...Object.entries(STARI).map(([cheie, nume]) => ({ cheie, nume, n: numara((c) => c.acum === cheie) }))],
     conturi: gasite.slice(de, de + PE_PAGINA).map((c) => ({ id: c.id, email: c.email, stare: c.acum, stareText: STARI[c.acum], detaliu: `Din ${ziua(c.creat)}` })),
     total: gasite.length,
@@ -89,6 +99,7 @@ async function fa(env, c, a, x) {
     case "banii": {
       const p = (await plati(env, c, x)).find((y) => y.paid && !y.refunded), intors = p.amount - (p.amount_refunded ?? 0);
       await x.stripe(env, "POST", "refunds", { charge: p.id });
+      await x.tineIncasarea(env, `retur:${p.id}`, -intors);
       if (c.abonament && c.stare !== "canceled") { await x.stripe(env, "DELETE", abonament); await x.actualizeazaAbonament(env, c.abonament); }
       await x.anunta(env, c.email, `banii:${p.id}`, EMAILURI.retragere(intors, true));
       return `${lei(intors)} se întorc pe cardul clientului.`;

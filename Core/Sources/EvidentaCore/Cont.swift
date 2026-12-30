@@ -14,7 +14,14 @@ public struct Administrare: Decodable, Sendable {
     public struct Cifra: Decodable, Sendable, Identifiable { public let nume: String, valoare: String, detaliu: String?; public var id: String { nume } }
     public struct Filtru: Decodable, Sendable, Identifiable { public let cheie: String, nume: String, n: Int; public var id: String { cheie } }
     public struct Client: Decodable, Sendable, Identifiable { public let id: String, email: String, stare: String, stareText: String, detaliu: String }
+    public struct Perioada: Decodable, Sendable, Identifiable { public let cheie: String, nume: String; public var id: String { cheie } }
+    public struct Grafic: Decodable, Sendable, Identifiable {
+        public struct Punct: Decodable, Sendable { public let nume: String, valoare: Double, text: String }
+        public let cheie: String, tip: String, titlu: String, total: String, detaliu: String, gol: String?, puncte: [Punct]
+        public var id: String { cheie }
+    }
     public let cifre: [Cifra], filtre: [Filtru], conturi: [Client], total: Int
+    public let perioade: [Perioada]?, grafice: [Grafic]?
 }
 public struct ContClient: Decodable, Sendable {
     public struct Rand: Decodable, Sendable, Identifiable { public let nume: String, valoare: String, detaliu: String?; public var id: String { nume } }
@@ -273,7 +280,9 @@ public struct EroareCont: LocalizedError, Sendable {
         var permise = CharacterSet.alphanumerics; permise.insert(charactersIn: "-._~")
         return p.map { "\($0)=\($1.trimmingCharacters(in: .whitespaces).addingPercentEncoding(withAllowedCharacters: permise) ?? "")" }.joined(separator: "&")
     }
-    public func administrare(cauta: String, stare: String, de: Int) async throws -> Administrare { try await cere("GET", "/admin?" + parametri([("cauta", cauta), ("stare", stare), ("de", String(de))])) }
+    public func administrare(cauta: String, stare: String, de: Int, perioada: String = "30", exemplu: Bool = false) async throws -> Administrare {
+        try await cere("GET", "/admin?" + parametri([("cauta", cauta), ("stare", stare), ("de", String(de)), ("perioada", perioada)] + (exemplu ? [("exemplu", "1")] : [])))
+    }
     public func client(_ id: String) async throws -> ContClient { try await cere("GET", "/admin/cont?" + parametri([("id", id)])) }
     public func administreaza(_ id: String, _ actiune: String) async throws -> String {
         struct Mesaj: Decodable { let mesaj: String }
