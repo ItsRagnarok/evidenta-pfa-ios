@@ -33,7 +33,7 @@ class AdminEcran : Ecran() {
         if (!pornit) { pornit = true; S.lucru.launch { S.fa { ia() } } }
         val d = date ?: return
         val toti = d.lista("filtre").firstOrNull()?.text("n") ?: "0"
-        if (exemplu) div("exemplu") { simbol("info"); t("span", null, "Date de exemplu. Nu sunt clienții tăi."); buton("Arată datele mele") { exemplu = false; S.fa { ia() } } }
+        if (exemplu) div("exemplu") { simbol("info"); t("span", null, "Date de exemplu. Nu sunt clienții tăi."); buton("Arată datele mele", plin = true) { exemplu = false; S.fa { ia() } } }
         else segmente(laClienti, listOf(false to "Panou", true to "Clienți, $toti"), "Ce vezi") { laClienti = it; deseneaza() }
         if (laClienti && !exemplu) clienti(d) else panou(d, toti == "0")
         if (S.evidenta == null) grup("Contul tău") { randText("Fac și evidența mea", "edit_note", "Contul de administrator nu plătește", sageata = true) { du("incepe") }; randText("Ieși din cont", "logout", S.cont!!.email) { S.fa { iesi() } } }
