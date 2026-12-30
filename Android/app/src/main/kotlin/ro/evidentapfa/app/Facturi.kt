@@ -69,7 +69,7 @@ class Lucru(val erori: Erori, private val porneste: (suspend () -> Unit) -> Unit
             val y = documente
             if (y != null && y.isEmpty()) item { Gol(Icons.Outlined.Inbox, if (tip == "factura") "Nicio factură încă" else if (tip == "proforma") "Nicio proformă încă" else "Nicio chitanță încă", if (tip == "chitanta") "Chitanța se face din factura plătită în numerar." else "Apasă Factură nouă. Durează sub un minut.") }
             if (!y.isNullOrEmpty()) grup {
-                for (z in y) RandFactura(z.client, z.document + (if (z.tip == "storno") ", storno" else "") + ", " + (Zi.iso(z.emisa)?.let { scurta(it, d.azi) } ?: ""), Bani(z.total).text + if (z.moneda == "RON") "" else " ${z.moneda}", z.eticheta(d.azi), z.stare == "intarziata") { nav.du("doc/${z.id}") }
+                for (z in y) RandFactura(z.client, z.document + (if (z.tip == "storno") ", storno" else "") + ", " + (Zi.iso(z.emisa)?.let { scurta(it, d.azi) } ?: ""), Bani(z.total).text + if (z.moneda == "RON") "" else " ${z.moneda}", z.eticheta(d.azi), z.stare == "intarziata" || z.spv == false && z.stare in setOf("neplatita", "emisa")) { nav.du("doc/${z.id}") }
                 if (dupa != null) RandText("Arată mai multe", Icons.Outlined.Add, activ = !l.merge) { l.fa { documentele(true) } }
             }
         }

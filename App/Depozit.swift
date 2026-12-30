@@ -114,7 +114,9 @@ final class Depozit {
     /// Încasări noi găsite în Oblio, de confirmat. Nimic nu intră în registru de aici.
     private(set) var noiOblio: ImportOblio?
     /// Facturi emise în Oblio care nu au ajuns în e-Factura.
-    private(set) var netrimise: [FacturaNetrimisa] = []
+    private var netrimiseOblio: [FacturaNetrimisa] = []
+    private var netrimiseAici: [FacturaNetrimisa] = []
+    var netrimise: [FacturaNetrimisa] { (netrimiseOblio + netrimiseAici).sorted { $0.termen < $1.termen } }
     private var ultimaVerificare: Date?
     /// Facturile din Oblio, așa cum au venit ultima oară; `nil` până la prima citire.
     private(set) var facturi: [FacturaOblio]?
@@ -127,9 +129,9 @@ final class Depozit {
     private(set) var facturare: Facturare?
     func iaFacturare() async throws { facturare = cont.pornit && !cont.previzualizare ? try await cont.api("GET", "/facturare") : Facturare.goala }
     func reiaProprii() async throws {
-        struct Lista: Decodable { let data: [FacturaOblio] }
-        guard facturare?.gata == true else { proprii = []; return }
-        let l: Lista = try await cont.api("GET", "/facturi/lista"); proprii = l.data
+        struct Lista: Decodable { let data: [FacturaOblio], netrimise: [FacturaOblio]? }
+        guard facturare?.gata == true else { proprii = []; netrimiseAici = []; return }
+        let l: Lista = try await cont.api("GET", "/facturi/lista"); proprii = l.data; netrimiseAici = FacturaNetrimisa.gaseste(l.netrimise ?? [], azi: azi)
     }
     /// Aplicația unui client, cu date inventate, doar în memorie. Nu atinge nimic din ce e pe telefon.
     static func caClientul(_ s: StareCont) -> Depozit { Depozit(evidenta: Exemplu.evidenta(.azi), azi: .azi, fisier: nil, cont: .caClientul(s)) }
@@ -152,10 +154,10 @@ final class Depozit {
         #endif
         if let c { try SeifOblio.salveaza(c) } else { try SeifOblio.sterge() }
     }
-    private func uitaOblio() { noiOblio = nil; facturi = nil; netrimise = []; ultimaVerificare = nil }
+    private func uitaOblio() { noiOblio = nil; facturi = nil; netrimiseOblio = []; ultimaVerificare = nil }
     func primesteFacturi(_ f: [FacturaOblio]) {
         facturi = f; ultimaVerificare = Date()
-        netrimise = FacturaNetrimisa.gaseste(f, azi: azi)
+        netrimiseOblio = FacturaNetrimisa.gaseste(f, azi: azi)
         guard let e = evidenta else { return }
         let i = ImportOblio(f, registru: e.registru, an: azi.an, azi: azi)
         noiOblio = i.propuneri.contains { $0.stare == .noua } ? i : nil
@@ -210,7 +212,7 @@ final class Depozit {
             where ["registru-", "evidenta-", "inventar-"].contains(where: { u.lastPathComponent.hasPrefix($0) }) { try? fm.removeItem(at: u) }
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         }
-        primit = nil; uitaOblio(); proprii = nil; facturare = nil; an = azi.an; evidenta = nil
+        primit = nil; uitaOblio(); proprii = nil; netrimiseAici = []; facturare = nil; an = azi.an; evidenta = nil
     }
 
     /// Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic.

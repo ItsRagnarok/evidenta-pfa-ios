@@ -78,15 +78,15 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     var facturare by mutableStateOf<Facturare?>(null)
     val deIncasat get() = (facturi.orEmpty() + proprii.orEmpty()).let { f -> evidenta?.let { FacturaDeIncasat.gaseste(f, it.registru) } }.orEmpty()
     suspend fun iaFacturare() { facturare = if (cont.areFacturare && !cont.previzualizare) Facturare.dinJson(cont.api("GET", "/facturare")) else Facturare() }
-    suspend fun reiaProprii() { proprii = if (facturare?.gata == true) FacturaOblio.lista(cont.api("GET", "/facturi/lista")) else emptyList() }
-    private fun uitaOblio() { noiOblio = null; facturi = null; netrimise = emptyList(); ultimaVerificare = 0 }
+    suspend fun reiaProprii() { if (facturare?.gata != true) { proprii = emptyList(); netrimiseAici = emptyList(); return }; val t = cont.api("GET", "/facturi/lista"); proprii = FacturaOblio.lista(t); netrimiseAici = FacturaNetrimisa.gaseste(FacturaOblio.netrimise(t), azi) }
+    private fun uitaOblio() { noiOblio = null; facturi = null; netrimiseOblio = emptyList(); ultimaVerificare = 0 }
     suspend fun reiaFacturi() {
         val c = contOblio() ?: return
         primeste(facturiOblio(c, azi.an))
     }
     private fun primeste(f: List<FacturaOblio>) {
         facturi = f; ultimaVerificare = System.currentTimeMillis()
-        netrimise = FacturaNetrimisa.gaseste(f, azi)
+        netrimiseOblio = FacturaNetrimisa.gaseste(f, azi)
         noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, azi.an, azi).takeIf { it.noi.isNotEmpty() }
     }
     /** Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe. */
@@ -107,7 +107,9 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Încasări noi găsite în Oblio, de confirmat. Nimic nu intră în registru de aici. */
     var noiOblio by mutableStateOf<ImportOblio?>(null)
     /** Facturi emise în Oblio care nu au ajuns în e-Factura. */
-    var netrimise by mutableStateOf<List<FacturaNetrimisa>>(emptyList()); private set
+    private var netrimiseOblio by mutableStateOf<List<FacturaNetrimisa>>(emptyList())
+    private var netrimiseAici by mutableStateOf<List<FacturaNetrimisa>>(emptyList())
+    val netrimise get() = (netrimiseOblio + netrimiseAici).sortedBy { it.termen }
     private var ultimaVerificare = 0L
 
     suspend fun verificaOblio() {
@@ -140,7 +142,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         seif?.sterge()
         fisier?.let { it.delete(); check(!it.baseFile.exists()) { "Registrul nu a putut fi șters." } }
         context?.takeIf { !cont.previzualizare }?.let { File(it.cacheDir, "exporturi").deleteRecursively(); Amintiri.anuleaza(it) }
-        primit = null; uitaOblio(); proprii = null; facturare = null; an = azi.an; versiuneDocumente++; evidenta = null
+        primit = null; uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; an = azi.an; versiuneDocumente++; evidenta = null
     }
 
     companion object {

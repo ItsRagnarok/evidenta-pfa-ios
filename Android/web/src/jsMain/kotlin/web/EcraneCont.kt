@@ -323,7 +323,7 @@ class StergeEcran : Ecran() {
     private var inteles = false
     override fun Fel.continut() {
         val e = S.evidenta!!
-        grup("Se șterg definitiv") { randText("Registrul, cu ${e.registru.operatiuni.size} operațiuni", "list"); randText("Documentele și pozele atașate", "attach_file"); randText("Profilul și setările", "settings"); randText("Contul ${S.cont!!.email}, iar abonamentul se oprește", "account_circle") }
+        grup("Se șterg definitiv") { randText("Registrul, cu ${e.registru.operatiuni.size} operațiuni", "list"); randText("Documentele și pozele atașate", "attach_file"); if (S.facturare?.gata == true) randText("Facturile făcute aici, clienții și produsele", "description", "Salvează întâi PDF-urile."); randText("Profilul și setările", "settings"); randText("Contul ${S.cont!!.email}, iar abonamentul se oprește", "account_circle") }
         grup(subsol = "Copia are registrul și setările, fără documentele atașate. Actele contabile trebuie păstrate mai mulți ani, chiar dacă nu mai folosești aplicația.") { randText("Descarcă întâi o copie", "download") { Export.copie(e) } }
         grup(subsol = "Facturile din contul tău Oblio nu sunt atinse.") {
             comutator("Am înțeles că nu se mai pot recupera", inteles) { inteles = it }

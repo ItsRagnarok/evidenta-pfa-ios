@@ -50,6 +50,7 @@ class FacturareEcraneTest {
         // Factura
         apasa("Factură nouă"); astept("Nume sau CUI"); scrie("Nume sau CUI", "10000008"); apasa("Ia datele de la ANAF"); astept("EXEMPLU SRL"); apasa("Cană pictată"); scrie("Bucăți sau ore", "3"); poza("54-factura-noua"); la(hasText("Total 135,00 lei")); apasa("Emite factura"); da("Emite"); astept("Factură TC 0014"); astept("135,00 lei"); poza("55-factura-emisa")
         apasa("Deschide PDF"); r.waitUntil(15_000) { File(ApplicationProvider.getApplicationContext<Context>().cacheDir, "exporturi/TC-0014.pdf").let { it.exists() && it.readBytes().estePDF } }
+        assertEquals(listOf("TC 0014"), d.netrimise.map { it.document }); apasa("Am încărcat-o la ANAF"); r.waitUntil(15_000) { d.netrimise.isEmpty() }
         // Numerar, cu chitanță: și în registru
         apasa("Numerar"); apasa("Trece încasarea"); astept("Încasată"); la(hasText("Chitanța TCC 0001")); poza("56-incasata"); assertEquals(Bani(13_500), d.evidenta!!.registru.operatiuni.single().suma); assertEquals("TC 0014", d.evidenta!!.registru.operatiuni.single().document)
         // Prea mult pentru stoc, apoi storno

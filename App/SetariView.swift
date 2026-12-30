@@ -191,6 +191,7 @@ struct StergeTotView: View {
             Section(depozit.cont.stare == nil ? "Se șterg de pe telefon" : "Se șterg de pe telefon și din cont") {
                 Label("Registrul, cu \(depozit.evidenta?.registru.operatiuni.count ?? 0) operațiuni", systemImage: "list.bullet")
                 Label("Documentele și pozele atașate", systemImage: "paperclip")
+                if depozit.facturare?.gata == true { Label("Facturile făcute aici, clienții și produsele. Salvează întâi PDF-urile.", systemImage: "doc.text") }
                 Label("Contul Oblio salvat în aplicație", systemImage: "key")
                 Label("Profilul, setările și notificările", systemImage: "gearshape")
                 if let s = depozit.cont.stare { Label("Contul \(s.email), iar abonamentul se oprește", systemImage: "person.crop.circle") }

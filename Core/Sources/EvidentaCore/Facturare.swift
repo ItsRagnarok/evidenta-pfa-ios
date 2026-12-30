@@ -103,6 +103,8 @@ public struct DocumentNou: Encodable, Sendable {
 public struct DocumentFactura: Decodable, Equatable, Sendable, Identifiable, Hashable {
     public struct Trimis: Decodable, Equatable, Sendable, Hashable { public let la: Int64, catre: String }
     public let id: String, tip: String, serie: String, numar: String, document: String, emisa: String, scadenta: String?, client: String, total: Int64, moneda: String, rest: Int64, stare: String, trimisa: Trimis?
+    /// A ajuns la ANAF; nil dacă documentul nu merge în e-Factura.
+    public let spv: Bool?
     public static let nume = ["factura": "Factură", "proforma": "Proformă", "storno": "Storno", "chitanta": "Chitanță"]
     public var numeTip: String { Self.nume[tip] ?? tip }
     public var suma: String { Bani(total).text + (moneda == "RON" ? " lei" : " \(moneda)") }
@@ -110,7 +112,7 @@ public struct DocumentFactura: Decodable, Equatable, Sendable, Identifiable, Has
         switch stare {
         case "platita": return "Încasată"; case "partial": return "Încasată parțial"; case "stornata": return "Stornată"; case "facturata": return "Are factură"
         case "intarziata": guard let s = scadenta.flatMap({ Zi(iso: $0) }) else { return "Întârziată" }; let z = azi.numar - s.numar; return z == 1 ? "Întârzie o zi" : "Întârzie \(z) zile"
-        default: return nil
+        default: return spv == false ? "De încărcat la ANAF" : nil
         }
     }
     /// Documentele și de unde continuă lista; nil la capăt.

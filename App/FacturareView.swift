@@ -34,7 +34,9 @@ private struct CardTotal: View {
 
 /// Ce au în comun ecranele de facturare: o cerere odată, eroarea arătată omului și mesajul de la sfârșit.
 @MainActor @Observable private final class Lucru {
-    var merge = false, eroare: String?, mesaj: String?
+    var merge = false
+    var eroare: String?
+    var mesaj: String?
     func fa(_ f: @escaping @MainActor () async throws -> Void) {
         guard !merge else { return }
         merge = true
@@ -146,7 +148,7 @@ private struct RandDocument: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(x.client)
                 Text(x.document + (x.tip == "storno" ? ", storno, " : ", ") + ziuaDin(x.emisa)).font(.footnote).foregroundStyle(.secondary)
-                if let e = x.eticheta(azi) { Chip(e, x.stare == "intarziata" ? .portocaliu : .pal) }
+                if let e = x.eticheta(azi) { Chip(e, x.stare == "intarziata" || (x.spv == false && ["neplatita", "emisa"].contains(x.stare)) ? .portocaliu : .pal) }
             }
             Spacer(minLength: 8)
             Text(Bani(x.total).text + (x.moneda == "RON" ? "" : " \(x.moneda)")).fontWeight(.semibold).monospacedDigit()
@@ -269,6 +271,7 @@ struct DocumentView: View {
         Section {
             if let u = xml { ShareLink(item: u) { Label("Salvează sau trimite fișierul", systemImage: "square.and.arrow.up") } }
             else { Button("Pregătește fișierul pentru ANAF", systemImage: "arrow.down.doc") { l.fa { xml = try fisier("\(f.serie)-\(f.numar).xml", try await depozit.cont.fisier("GET", "/facturi/\(id)/xml")) } }.disabled(x.lipsaXml != nil || l.merge) }
+            if let a = f.spv { Toggle("Am încărcat-o la ANAF", isOn: Binding(get: { a }, set: { v in l.fa { pune(try await depozit.cont.fisier("POST", "/facturi/\(id)/spv", corp: ["da": v])); try await depozit.reiaProprii() } })).disabled(l.merge) }
         } header: { Text("e-Factura") } footer: { Text(x.lipsaXml ?? "Fișierul se încarcă în Spațiul Privat Virtual, la RO e-Factura, în cel mult 5 zile lucrătoare de la emitere.") }
     }
     private func storneaza() { l.fa { let y: DocumentFactura = try await depozit.cont.api("POST", "/facturi/\(id)/storno"); try await depozit.reiaProprii(); l.mesaj = "\(y.document) e emisă"; f = nil; x = nil; id = y.id; try await ia() } }

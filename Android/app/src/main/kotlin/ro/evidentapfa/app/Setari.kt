@@ -124,7 +124,7 @@ import ro.evidentapfa.core.*
     val cont = d.cont.stare != null
     Ecran(if (cont) "Șterge contul" else "Șterge toate datele", { nav.inapoi() }) {
         grup(if (cont) "Se șterg de pe telefon și din cont" else "Se șterg de pe telefon") {
-            RandText("Registrul, cu ${e.registru.operatiuni.size} operațiuni", Icons.AutoMirrored.Outlined.ListAlt); RandText("Documentele și pozele atașate", Icons.Outlined.AttachFile); RandText("Conectarea la Oblio", Icons.Outlined.Key); RandText("Profilul, setările și notificările", Icons.Outlined.Settings)
+            RandText("Registrul, cu ${e.registru.operatiuni.size} operațiuni", Icons.AutoMirrored.Outlined.ListAlt); RandText("Documentele și pozele atașate", Icons.Outlined.AttachFile); if (d.facturare?.gata == true) RandText("Facturile făcute aici, clienții și produsele", Icons.Outlined.Description, "Salvează întâi PDF-urile."); RandText("Conectarea la Oblio", Icons.Outlined.Key); RandText("Profilul, setările și notificările", Icons.Outlined.Settings)
             if (cont) RandText("Contul ${d.cont.stare?.email}, iar abonamentul se oprește", Icons.Outlined.AccountCircle)
         }
         grup(subsol = "Copia are registrul și setările, fără documentele atașate. Actele contabile trebuie păstrate mai mulți ani, chiar dacă nu mai folosești aplicația.") { RandText("Exportă întâi o copie", Icons.Outlined.Upload) { erori.incearca { Export.trimite(c, Export.copie(c, e, d.azi)) } } }

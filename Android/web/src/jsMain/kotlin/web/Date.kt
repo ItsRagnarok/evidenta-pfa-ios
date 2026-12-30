@@ -43,7 +43,7 @@ object S {
     val lucru = MainScope()
     /** Administratorul vede aplicația ca un client: starea contului e a clientului, datele sunt inventate și nimic nu pleacă de aici. */
     var previzualizare = false; private set
-    fun arataCa(c: JsonObject) { previzualizare = true; uitaOblio(); proprii = null; facturare = null; documente = emptySet(); evidenta = Exemplu.evidenta(azi); an = azi.an; pune(c); uitaEcranul() }
+    fun arataCa(c: JsonObject) { previzualizare = true; uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; documente = emptySet(); evidenta = Exemplu.evidenta(azi); an = azi.an; pune(c); uitaEcranul() }
     var pornita = false
     var cont: StareCont? = null
     var evidenta: Evidenta? = null
@@ -66,8 +66,10 @@ object S {
     var facturare: Facturare? = null
     val deIncasat get() = (facturi.orEmpty() + proprii.orEmpty()).let { f -> evidenta?.let { FacturaDeIncasat.gaseste(f, it.registru) } }.orEmpty()
     suspend fun iaFacturare() { if (previzualizare) { facturare = Facturare(); return }; facturare = Facturare.dinJson(Server.brut("GET", "/facturare").text().await()) }
-    suspend fun reiaProprii() { proprii = if (facturare?.gata == true) FacturaOblio.lista(Server.brut("GET", "/facturi/lista").text().await()) else emptyList() }
-    var netrimise = emptyList<FacturaNetrimisa>()
+    suspend fun reiaProprii() { if (facturare?.gata != true) { proprii = emptyList(); netrimiseAici = emptyList(); return }; val t = Server.brut("GET", "/facturi/lista").text().await(); proprii = FacturaOblio.lista(t); netrimiseAici = FacturaNetrimisa.gaseste(FacturaOblio.netrimise(t), azi) }
+    var netrimiseOblio = emptyList<FacturaNetrimisa>()
+    var netrimiseAici = emptyList<FacturaNetrimisa>()
+    val netrimise get() = (netrimiseOblio + netrimiseAici).sortedBy { it.termen }
     private var ultimaOblio = 0L
     val acces get() = (cont?.accesPana ?: 0) > acum()
     val abonare get() = cont!!.let { StareAbonament.din(it.stare, it.accesPana, it.abonament, acum()) }
@@ -85,7 +87,7 @@ object S {
     fun incearca(f: () -> Unit) { try { f() } catch (e: Throwable) { eroare = e.mesaj }; deseneaza() }
     fun spune(t: String) { mesaj = t; deseneaza(); lucru.launch { delay(3_500); if (mesaj == t) { mesaj = null; deseneaza() } } }
 
-    fun iesit() { cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
+    fun iesit() { cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
     fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true) }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */
@@ -150,12 +152,12 @@ object S {
             delay(700)
         }
     }
-    fun uitaOblio() { firmaOblio = null; noiOblio = null; facturi = null; netrimise = emptyList(); ultimaOblio = 0 }
+    fun uitaOblio() { firmaOblio = null; noiOblio = null; facturi = null; netrimiseOblio = emptyList(); ultimaOblio = 0 }
     suspend fun reiaFacturi() {
         val f = facturiOblio(azi.an)
         facturi = f; ultimaOblio = acum()
         noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, azi.an, azi).takeIf { it.noi.isNotEmpty() }
-        netrimise = FacturaNetrimisa.gaseste(f, azi)
+        netrimiseOblio = FacturaNetrimisa.gaseste(f, azi)
     }
     /** Marchează încasarea în Oblio. Se uită întâi dacă nu e deja acolo. */
     suspend fun marcheaza(i: IncasareOblio) {

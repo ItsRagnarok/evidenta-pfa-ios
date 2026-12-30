@@ -76,7 +76,7 @@ class FacturiEcran : Ecran() {
     private fun Fel.randDocument(x: DocumentFactura) = e("a", "rand", "href" to "#/doc/${x.id}", cheie = x.id) {
         div("text") {
             t("span", null, x.client); t("small", null, x.document + (if (x.tip == "storno") ", storno" else "") + ", " + (Zi.iso(x.emisa)?.let(::scurta) ?: ""))
-            x.eticheta(S.azi)?.let { t("span", if (x.stare == "intarziata") "eticheta" else "eticheta pal", it) }
+            x.eticheta(S.azi)?.let { t("span", if (x.stare == "intarziata" || x.spv == false && x.stare in setOf("neplatita", "emisa")) "eticheta" else "eticheta pal", it) }
         }
         t("span", "suma", Bani(x.total).text + if (x.moneda == "RON") "" else " ${x.moneda}")
     }
@@ -112,7 +112,7 @@ class DocumentEcran(private val id: String) : Ecran() {
         if (d.incasari.isNotEmpty()) grup("Plăți primite") { d.incasari.forEachIndexed { i, x -> randSuma(ziuaDin(x.data), Bani(x.suma).text, if (x.chitanta != null) "Chitanța ${x.document}" else if (x.tip == "Ordin de plata") "Prin bancă" else "Numerar", simbol = if (x.chitanta != null) "chevron_right" else "delete") {
             if (x.chitanta != null) du("doc/${x.chitanta}") else confirma("Scoți plata de pe factură?", "Factura redevine neplătită. Încasarea rămâne în registru, de unde o poți șterge separat.", "Scoate plata") { S.fa { pune(text("DELETE", "/facturi/$id/incasare?i=$i")); S.reiaProprii() } }
         } } }
-        if (f.tip in setOf("factura", "storno")) grup("e-Factura", d.lipsaXml ?: "Fișierul se încarcă în Spațiul Privat Virtual, la RO e-Factura, în cel mult 5 zile lucrătoare de la emitere.") { randText("Descarcă fișierul pentru ANAF", "download", activ = d.lipsaXml == null && !S.lucreaza) { S.fa { descarca("${f.serie}-${f.numar}.xml", blob("GET", "/facturi/$id/xml", tip = "application/xml")) } } }
+        if (f.tip in setOf("factura", "storno")) grup("e-Factura", d.lipsaXml ?: "Fișierul se încarcă în Spațiul Privat Virtual, la RO e-Factura, în cel mult 5 zile lucrătoare de la emitere.") { randText("Descarcă fișierul pentru ANAF", "download", activ = d.lipsaXml == null && !S.lucreaza) { S.fa { descarca("${f.serie}-${f.numar}.xml", blob("GET", "/facturi/$id/xml", tip = "application/xml")) } }; f.spv?.let { a -> comutator("Am încărcat-o la ANAF", a) { v -> S.fa { pune(text("POST", "/facturi/$id/spv", buildJsonObject { put("da", v) }.toString())); S.reiaProprii() } } } }
         if (f.tip == "factura" && f.stare != "stornata") grup(null, "O factură emisă nu se schimbă și nu se șterge. Dacă e greșită, o stornezi și faci alta.") { randText("Stornează factura", "undo", rosu = true, activ = !S.lucreaza) { confirma("Stornezi ${f.document}?", "Se emite o factură cu aceeași sumă, cu minus. " + (if (d.incasari.isNotEmpty()) "Dacă dai banii înapoi, treci plata și în registru." else "Nu mai apare la de încasat."), "Stornează") { S.fa { val x = DetaliiFactura.dinJson(text("POST", "/facturi/$id/storno", "{}")).first; S.reiaProprii(); S.spune("${x.document} e emisă"); gataEcran("doc/${x.id}") } } } }
     }
     private fun Fel.incasare(f: DocumentFactura) {

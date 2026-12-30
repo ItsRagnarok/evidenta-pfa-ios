@@ -14,6 +14,7 @@
 
 - `Core/`, `App/`: motorul Swift și aplicația de iPhone.
 - `Android/core`, `Android/app`: motorul Kotlin și aplicația Android.
-- `Server/`: conturi, sincronizare și abonament (Cloudflare Worker, D1, R2). Teste: `npm test` în `Server`.
+- `Server/`: conturi, sincronizare, abonament și facturare (Cloudflare Worker, D1). Teste: `npm test` în `Server`.
+- Facturarea stă pe server, o singură dată: `facturare.js` (serii, emitere, stoc), `modele.js` și `pdf.js` (PDF-ul), `efactura.js` (XML pentru ANAF). Un document emis nu se mai schimbă. După orice schimbare a XML-ului se verifică din nou cu validatorul public ANAF.
 - Numele vechi, „Evidența PFA”, a rămas în locurile tehnice care nu se pot schimba fără pierderi: repo, bundle id-ul de iPhone, baza și serverul `evidenta-pfa`.
 - Cheia de semnare Android și cheia de criptare a datelor nu stau în repo. Fără prima nu se mai pot face actualizări; fără a doua datele clienților nu se mai pot citi.

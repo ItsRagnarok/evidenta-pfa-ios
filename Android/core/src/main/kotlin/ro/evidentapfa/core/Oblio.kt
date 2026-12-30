@@ -45,6 +45,8 @@ class FacturaOblio private constructor(o: JsonObject) {
         private fun JsonObject.bani(k: String): Bani? = text(k).toDoubleOrNull()?.takeIf { it.isFinite() && kotlin.math.abs(it) < 1e12 }?.let { Bani(Math.round(kotlin.math.abs(it) * 100) * (if (it < 0) -1 else 1)) }
         private fun date(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("data").jsonArray
         fun lista(json: String) = date(json).map { FacturaOblio(it.jsonObject) }
+        /** Facturile făcute în ȚinCont care nu sunt încă la ANAF. */
+        fun netrimise(json: String) = (Json.parseToJsonElement(json).jsonObject["netrimise"] as? JsonArray).orEmpty().map { FacturaOblio(it.jsonObject) }
         fun firme(json: String) = date(json).map { FirmaOblio(it.jsonObject.text("cif"), it.jsonObject.text("company")) }
         fun token(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("access_token").jsonPrimitive.content
     }

@@ -91,11 +91,12 @@ data class DocumentNou(
 @Serializable data class TrimisFactura(val la: Long, val catre: String)
 @Serializable data class DocumentFactura(
     val id: String, val tip: String, val serie: String, val numar: String, val document: String, val emisa: String, val scadenta: String? = null, val client: String, val total: Long, val moneda: String = "RON", val rest: Long = 0, val stare: String, val trimisa: TrimisFactura? = null,
+    /** A ajuns la ANAF; null dacă documentul nu merge în e-Factura. */ val spv: Boolean? = null,
 ) {
     val numeTip get() = NUME[tip] ?: tip
     val suma get() = Bani(total).text + if (moneda == "RON") " lei" else " $moneda"
     fun eticheta(azi: Zi): String? = when (stare) {
-        "platita" -> "Încasată"; "partial" -> "Încasată parțial"; "stornata" -> "Stornată"; "facturata" -> "Are factură"; "intarziata" -> scadenta?.let(Zi::iso)?.let { val z = azi.numar - it.numar; if (z == 1) "Întârzie o zi" else "Întârzie $z zile" } ?: "Întârziată"; else -> null
+        "platita" -> "Încasată"; "partial" -> "Încasată parțial"; "stornata" -> "Stornată"; "facturata" -> "Are factură"; "intarziata" -> scadenta?.let(Zi::iso)?.let { val z = azi.numar - it.numar; if (z == 1) "Întârzie o zi" else "Întârzie $z zile" } ?: "Întârziată"; else -> if (spv == false) "De încărcat la ANAF" else null
     }
     companion object {
         val NUME = mapOf("factura" to "Factură", "proforma" to "Proformă", "storno" to "Storno", "chitanta" to "Chitanță")
