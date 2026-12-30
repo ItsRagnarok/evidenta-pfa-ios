@@ -158,21 +158,28 @@ private val spatiu = Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(18.dp
     Text(titlu, Modifier.widthIn(max = 190.dp))
     Box(Modifier.weight(1f), Alignment.CenterEnd) { if (gol && sugestie.isNotEmpty()) Text(sugestie, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f)); camp() }
 }
-@Composable fun CampText(titlu: String, text: String, tastatura: KeyboardOptions = KeyboardOptions.Default, ascuns: Boolean = false, schimba: (String) -> Unit) =
-    BasicTextField(text, schimba, Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = tastatura, textStyle = MaterialTheme.typography.bodyLarge.copy(MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+@Composable fun CampText(titlu: String, text: String, tastatura: KeyboardOptions = KeyboardOptions.Default, ascuns: Boolean = false, schimba: (String) -> Unit) {
+    val stil = MaterialTheme.typography.bodyLarge.copy(MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End)
+    if (tastatura.keyboardType == KeyboardType.Number || tastatura.keyboardType == KeyboardType.Decimal) CampSelectat(titlu, text, tastatura, stil, "", schimba)
+    else BasicTextField(text, schimba, Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = tastatura, textStyle = stil, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         visualTransformation = if (ascuns) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, decorationBox = { Interior(titlu, text.isEmpty(), "", it) })
+}
 
 /** O sumă completată: la atingere se selectează toată, ca să scrii direct peste ea. */
 @Composable fun CampBani(titlu: String, text: String, schimba: (String) -> Unit) {
+    val gresit = text.isNotEmpty() && Bani.citeste(text) == null
+    CampSelectat(titlu, text, KeyboardOptions(keyboardType = KeyboardType.Decimal), stilSuma().copy(if (gresit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End), "0,00", schimba)
+}
+/** Un număr: cifra nouă o înlocuiește pe cea veche, nu se lipește de ea. */
+@Composable private fun CampSelectat(titlu: String, text: String, tastatura: KeyboardOptions, stil: androidx.compose.ui.text.TextStyle, sugestie: String, schimba: (String) -> Unit) {
     var v by remember { mutableStateOf(TextFieldValue(text)) }
     if (v.text != text) v = TextFieldValue(text, TextRange(text.length))
     var abiaAtins by remember { mutableStateOf(false) }
-    val gresit = text.isNotEmpty() && Bani.citeste(text) == null
     BasicTextField(v, { n ->
         if (abiaAtins && n.text == v.text) { abiaAtins = false; v = n.copy(selection = TextRange(0, n.text.length)) }
         else { abiaAtins = false; val t = n.text.filter { it.isDigit() || it in ",." }; v = if (t == n.text) n else v; schimba(v.text) }
     }, Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) { abiaAtins = v.text.isNotEmpty(); v = v.copy(selection = TextRange(0, v.text.length)) } else abiaAtins = false },
-        singleLine = true, textStyle = stilSuma().copy(if (gresit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), decorationBox = { Interior(titlu, v.text.isEmpty(), "0,00", it) })
+        singleLine = true, textStyle = stil, keyboardOptions = tastatura, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), decorationBox = { Interior(titlu, v.text.isEmpty(), sugestie, it) })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

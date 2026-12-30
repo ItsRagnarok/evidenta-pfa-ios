@@ -60,7 +60,7 @@ fun <T> Fel.alegere(titlu: String, ales: T, optiuni: List<Pair<T, String>>, schi
 }
 fun Fel.campText(titlu: String, v: String, tip: String = "text", vararg a: Pair<String, String?>, schimba: (String) -> Unit) = e("label", "camp") {
     t("span", null, titlu)
-    e("input", null, "type" to tip, "autocomplete" to "off", *a) { nod.valoare = v; la("input") { schimba((it.target as HTMLInputElement).value) } }
+    e("input", null, "type" to tip, "autocomplete" to "off", *a) { nod.valoare = v; la("input") { schimba((it.target as HTMLInputElement).value) }; if (a.any { it.first == "inputmode" }) la("focus") { (it.target as HTMLInputElement).select() } }
 }
 fun Fel.campBani(titlu: String, v: String, schimba: (String) -> Unit) = campText(titlu, v, "text", "inputmode" to "decimal", "class" to "bani", schimba = schimba)
 fun Fel.campData(titlu: String, v: Zi, maxim: Zi? = null, schimba: (Zi) -> Unit) = campText(titlu, v.iso, "date", "max" to maxim?.iso, "min" to "2015-01-01", "required" to "") { x -> Zi.iso(x)?.takeIf { it.an >= 2015 && (maxim == null || it <= maxim) }?.let(schimba) }

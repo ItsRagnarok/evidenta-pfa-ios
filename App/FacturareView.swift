@@ -17,10 +17,18 @@ private struct CampRand: View {
     let titlu: String
     @Binding var text: String
     var tastatura = UIKeyboardType.default
+    @Environment(\.dynamicTypeSize) private var marime
     init(_ titlu: String, _ text: Binding<String>, _ tastatura: UIKeyboardType = .default) { self.titlu = titlu; _text = text; self.tastatura = tastatura }
     var body: some View {
-        LabeledContent(titlu) {
+        let a = marime.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 14))
+        a {
+            Text(titlu).layoutPriority(1).accessibilityHidden(true)
             TextField("", text: $text).keyboardType(tastatura).multilineTextAlignment(.trailing).textInputAutocapitalization(tastatura == .emailAddress ? .never : .sentences).autocorrectionDisabled()
+                // La numere se selectează tot, ca cifra nouă să o înlocuiască pe cea veche, nu să se lipească de ea.
+                .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { n in
+                    guard let c = n.object as? UITextField, c.keyboardType == .numberPad || c.keyboardType == .decimalPad else { return }
+                    DispatchQueue.main.async { c.selectedTextRange = c.textRange(from: c.beginningOfDocument, to: c.endOfDocument) }
+                }
                 .accessibilityLabel(titlu).accessibilityIdentifier(titlu)
         }
     }
@@ -45,9 +53,11 @@ private struct CardTotal: View {
 }
 private struct Mesaje: ViewModifier {
     @Bindable var l: Lucru
+    /// Ecranul are deja „Renunță” sau „Gata” în locul săgeții.
+    var faraInapoi = false
     func body(content: Content) -> some View {
         content
-            .navigationBarBackButtonHidden(l.merge).interactiveDismissDisabled(l.merge)
+            .navigationBarBackButtonHidden(faraInapoi || l.merge).interactiveDismissDisabled(l.merge)
             .background { Color.clear.alert("Nu a mers", isPresented: Binding(get: { l.eroare != nil }, set: { if !$0 { l.eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(l.eroare ?? "") } }
             .overlay(alignment: .bottom) {
                 if let m = l.mesaj {
@@ -161,6 +171,7 @@ private struct RandDocument: View {
 /// Se vede, se trimite, se încasează sau se stornează. Nu se modifică.
 struct DocumentView: View {
     @State var id: String
+    var faraInapoi = false
     @Environment(Depozit.self) private var depozit
     @State private var l = Lucru()
     @State private var f: DocumentFactura?
@@ -192,7 +203,7 @@ struct DocumentView: View {
             } else if l.merge { HStack { Spacer(); ProgressView(); Spacer() } }
         }
         .navigationTitle(f.map { "\($0.numeTip) \($0.document)" } ?? "Factură").navigationBarTitleDisplayMode(.inline)
-        .modifier(Mesaje(l: l))
+        .modifier(Mesaje(l: l, faraInapoi: faraInapoi))
         .quickLookPreview($pdf)
         .task(id: id) { l.fa { try await ia() } }
         .sheet(isPresented: $factura, onDismiss: { l.fa { try await ia() } }) { NavigationStack { DocumentNouView(dinProforma: id) } }
@@ -341,7 +352,7 @@ struct DocumentNouView: View {
         .onAppear { if !gata { l.fa { try await ia() } } }
         .background { Color.clear.alert(tip == "proforma" ? "Emiți proforma?" : "Emiți factura?", isPresented: Binding(get: { deEmis != nil }, set: { if !$0 { deEmis = nil } }), presenting: deEmis) { n in Button("Emite") { emite(n) }; Button("Renunță", role: .cancel) {} } message: { n in Text("\(n.client.nume), \(total.text) \(valuta). " + (tip == "proforma" ? "Proforma e doar o ofertă, nu ajunge la ANAF." : "După emitere nu se mai schimbă; dacă e greșită, se stornează.")) } }
         .background { Color.clear.alert("Nu ai destul în stoc", isPresented: Binding(get: { pesteStoc != nil }, set: { if !$0 { pesteStoc = nil } }), presenting: pesteStoc) { p in Button("Emite oricum") { var n = p.n; n.pesteStoc = true; emite(n) }; Button("Renunță", role: .cancel) {} } message: { p in Text(p.text) } }
-        .navigationDestination(item: $emis) { e in DocumentView(id: e.id).navigationBarBackButtonHidden().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gata") { inchide() } } } }
+        .navigationDestination(item: $emis) { e in DocumentView(id: e.id, faraInapoi: true).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gata") { inchide() } } } }
     }
     private func ia() async throws {
         try await depozit.iaFacturare(); guard let f = depozit.facturare, f.gata else { gata = true; return }
@@ -483,13 +494,13 @@ struct FacturareSetari: View {
             } else if l.merge { HStack { Spacer(); ProgressView(); Spacer() } }
             else { Button("Încearcă din nou") { l.fa { try await ia() } } }
         }
-        .navigationTitle(f?.gata == false ? "Pornește facturarea" : "Setările facturilor").navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden()
+        .navigationTitle("Setări facturi").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Renunță", role: .cancel) { if f != initial { renunta = true } else { inapoi() } }.disabled(l.merge) }
             ToolbarItem(placement: .confirmationAction) { Button("Salvează") { salveaza() }.disabled(f == nil || l.merge) }
         }
         .confirmationDialog("Renunți la modificări?", isPresented: $renunta, titleVisibility: .visible) { Button("Renunță la ele", role: .destructive) { inapoi() } } message: { Text("Ce ai completat nu se salvează.") }
-        .modifier(Mesaje(l: l))
+        .modifier(Mesaje(l: l, faraInapoi: true))
         .interactiveDismissDisabled(f != initial || l.merge)
         .quickLookPreview($pdf)
         .onAppear { if f == nil { l.fa { try await ia() } } }
