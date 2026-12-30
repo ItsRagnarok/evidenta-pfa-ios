@@ -1,6 +1,7 @@
 // Serverul ȚinCont: conturi, copia evidenței fiecărui client și abonamentul Stripe.
 // Fiecare cerere vede doar datele contului din token. Evidența stă criptată în bază, cu o cheie diferită pentru fiecare cont.
 
+import { administrare } from "./admin.js";
 import { EMAILURI, PRETURI, sePoate, trimite } from "./emailuri.js";
 
 const ORA = 3600, ZI = 86400;
@@ -68,11 +69,13 @@ const probaNoua = (env, t) => env.CARD_INTAI ? 0 : t + Number(env.PROBA_ORE) * O
 /** nou: alege abonamentul și pune cardul; proba: gratuit, cu cardul pus; gratuit: proba veche, fără card; activ; picata: plata nu a trecut; incheiat. */
 const stareCont = (c) => {
   if (c.platit_pana > acum()) return c.stare === "trialing" ? "proba" : "activ";
-  if (["past_due", "unpaid", "incomplete"].includes(c.stare)) return "picata";
   if (c.proba_pana > acum()) return "gratuit";
+  if (["past_due", "unpaid", "incomplete"].includes(c.stare)) return "picata";
   return c.proba_pana || c.proba_luata ? "incheiat" : "nou";
 };
-const areAcces = (c) => Math.max(c.proba_pana, c.platit_pana) > acum();
+/** Administratorul e cel cu adresa din variabila ADMIN, ținută doar în Cloudflare. Contul lui nu plătește. */
+const esteAdmin = (env, c) => !!env.ADMIN && c.email === env.ADMIN.trim().toLowerCase();
+const areAcces = (env, c) => esteAdmin(env, c) || Math.max(c.proba_pana, c.platit_pana) > acum();
 // Intrarea cu Google
 const dinB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const dinJWT = (s) => JSON.parse(new TextDecoder().decode(dinB64(s)));
@@ -140,10 +143,11 @@ async function intraTelefon(cerere, env) {
 async function sesiuneNoua(env, cont, dispozitiv) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32))), t = acum();
   await env.DB.prepare("INSERT INTO sesiuni (amprenta, cont, dispozitiv, creata, folosita) VALUES (?, ?, ?, ?, ?)").bind(await sha(token), cont.id, String(dispozitiv ?? "Telefon").slice(0, 60), t, t).run();
-  return json({ token, cont: vedere(cont, await revizia(env, cont.id)) });
+  return json({ token, cont: vedere(env, cont, await revizia(env, cont.id)) });
 }
 
-const vedere = (c, revizie) => ({ email: c.email, stare: stareCont(c), plan: c.plan ?? null, seTaxeaza: c.taxare ?? 0, accesPana: Math.max(c.proba_pana, c.platit_pana), proba: c.platit_pana <= acum(), abonament: c.platit_pana > acum(), seOpreste: !!c.se_opreste, revizie });
+const FARA_SFARSIT = 4102444800;
+const vedere = (env, c, revizie) => esteAdmin(env, c) ? { email: c.email, admin: true, stare: "activ", plan: "anual", seTaxeaza: 0, accesPana: FARA_SFARSIT, proba: false, abonament: true, seOpreste: false, revizie } : ({ email: c.email, stare: stareCont(c), plan: c.plan ?? null, seTaxeaza: c.taxare ?? 0, accesPana: Math.max(c.proba_pana, c.platit_pana), proba: c.platit_pana <= acum(), abonament: c.platit_pana > acum(), seOpreste: !!c.se_opreste, revizie });
 const revizia = async (env, id) => (await env.DB.prepare("SELECT revizie FROM evidente WHERE cont = ?").bind(id).first())?.revizie ?? 0;
 
 async function autentifica(cerere, env) {
@@ -206,7 +210,7 @@ async function citesteEvidenta(env, c) {
   return r ? { revizie: r.revizie, date: await decomprima(await decripteaza(env, c.id, r.date)) } : { revizie: 0, date: null };
 }
 async function scrieEvidenta(cerere, env, c) {
-  if (!areAcces(c)) throw new Eroare(402, "Contul este închis până la plată. Datele tale rămân în cont.");
+  if (!areAcces(env, c)) throw new Eroare(402, "Contul este închis până la plată. Datele tale rămân în cont.");
   const x = await corp(cerere, 8_000_000), baza = Number(x.baza);
   if (!Number.isSafeInteger(baza) || baza < 0 || typeof x.date !== "string") throw new Eroare(400, "Cerere greșită.");
   try { if (JSON.parse(x.date).versiune !== 1) throw 0; } catch { throw new Eroare(400, "Evidența trimisă nu este validă."); }
@@ -256,7 +260,7 @@ async function documente(cerere, env, c, id) {
     return json({ ok: true });
   }
   if (cerere.method !== "PUT") throw new Eroare(405, "Cerere greșită.");
-  if (!areAcces(c)) throw new Eroare(402, "Contul este închis până la plată. Datele tale rămân în cont.");
+  if (!areAcces(env, c)) throw new Eroare(402, "Contul este închis până la plată. Datele tale rămân în cont.");
   const b = new Uint8Array(await octeti(cerere, d.maxim));
   const tip = b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 ? "pdf" : b[0] === 0xff && b[1] === 0xd8 ? "jpg" : null;
   if (!tip) throw new Eroare(415, "Se pot păstra doar PDF-uri și poze.");
@@ -337,9 +341,10 @@ async function opreste(env, c, da) {
   await stripe(env, "POST", `subscriptions/${encodeURIComponent(c.abonament)}`, { cancel_at_period_end: String(da) });
   await actualizeazaAbonament(env, c.abonament);
   const n = await env.DB.prepare("SELECT * FROM conturi WHERE id = ?").bind(c.id).first();
-  return json(vedere(n, await revizia(env, c.id)));
+  return json(vedere(env, n, await revizia(env, c.id)));
 }
 async function plata(cerere, env, c, baza) {
+  if (esteAdmin(env, c)) throw new Eroare(409, "Contul de administrator nu plătește.");
   if (c.platit_pana > acum()) throw new Eroare(409, "Ai deja un abonament activ.");
   const plan = (await corp(cerere)).plan === "lunar" ? "lunar" : "anual", stare = stareCont(c), proba = !!env.CARD_INTAI && stare === "nou";
   // Plata picată se înlocuiește cu una nouă: abonamentul vechi se închide, ca Stripe să nu mai ia bani și pentru el.
@@ -430,7 +435,7 @@ async function raspunde(cerere, env) {
   }
   const c = await autentifica(cerere, env);
   switch (ruta) {
-    case "GET /cont": return json(vedere(c, await revizia(env, c.id)));
+    case "GET /cont": return json(vedere(env, c, await revizia(env, c.id)));
     case "GET /evidenta": return json(await citesteEvidenta(env, c));
     case "PUT /evidenta": return scrieEvidenta(cerere, env, c);
     case "GET /documente": return documente(cerere, env, c, null);
@@ -443,6 +448,7 @@ async function raspunde(cerere, env) {
     case "POST /iesire": await env.DB.prepare("DELETE FROM sesiuni WHERE amprenta = ?").bind(c.sesiune).run(); return json({ ok: true });
     case "DELETE /cont": return stergeCont(env, c);
   }
+  if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, stripe, actualizeazaAbonament, stergeCont, anunta, corp, acum, Eroare }));
   const d = /^\/documente\/([1-9]\d{0,8})$/.exec(u.pathname);
   if (d) return documente(cerere, env, c, Number(d[1]));
   throw new Eroare(404, "Adresa nu există.");

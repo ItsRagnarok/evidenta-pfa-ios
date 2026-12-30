@@ -6,10 +6,10 @@ const curat = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").repl
 const SITE = "https://tincont.electrofield.ro", APP = `${SITE}/deschide`, ABONAMENT = `${SITE}/deschide/abonament`;
 export const PRETURI = { lunar: "29,99 lei", anual: "249,99 lei" };
 const durata = (plan) => plan === "lunar" ? "o lună" : "un an";
-const parti = (t) => Object.fromEntries(new Intl.DateTimeFormat("ro-RO", { timeZone: "Europe/Bucharest", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t * 1000)).map((p) => [p.type, p.value]));
+export const parti = (t) => Object.fromEntries(new Intl.DateTimeFormat("ro-RO", { timeZone: "Europe/Bucharest", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t * 1000)).map((p) => [p.type, p.value]));
 const ora = (t) => { const p = parti(t); return `${p.hour}:${p.minute}`; };
-const cuOra = (t) => { const p = parti(t); return `${p.day} ${p.month}, ora ${p.hour}:${p.minute}`; };
-const ziua = (t) => { const p = parti(t); return `${p.day} ${p.month} ${p.year}`; };
+export const cuOra = (t) => { const p = parti(t); return `${p.day} ${p.month}, ora ${p.hour}:${p.minute}`; };
+export const ziua = (t) => { const p = parti(t); return `${p.day} ${p.month} ${p.year}`; };
 export const lei = (bani) => `${Math.floor(bani / 100).toString().replace(/\B(?=(\d{3})+$)/g, ".")},${String(bani % 100).padStart(2, "0")} lei`;
 
 /** Fiecare: subiect, titlu, propoziții, un tabel mic, un singur buton și o notă. */
@@ -29,7 +29,7 @@ export const EMAILURI = {
   oprit: (t) => ({ subiect: "Ai oprit abonamentul ȚinCont", titlu: "Abonamentul este oprit", text: ["Nu se mai ia niciun ban."], rand: [["Ai acces până pe", cuOra(t)], ["Datele tale", "Rămân păstrate în cont"]], buton: "Continuă cu abonamentul", adresa: ABONAMENT, jos: "Te-ai răzgândit? Îl pornești la loc din aplicație." }),
   reinnoire: (plan, t) => ({ subiect: `Abonamentul se reînnoiește pe ${ziua(t).replace(/ \d{4}$/, "")}`, titlu: "Se reînnoiește peste 7 zile", text: ["Nu trebuie să faci nimic ca să continui."], rand: [["Se iau", PRETURI[plan]], ["Pe", ziua(t)]], buton: "Vezi abonamentul", adresa: ABONAMENT, jos: "Dacă nu mai vrei, oprește-l din aplicație până atunci." }),
   nereinnoita: (plan) => ({ rau: true, subiect: "Nu am putut reînnoi abonamentul", titlu: "Reînnoirea nu a trecut", text: [`Banca nu a aprobat plata de ${PRETURI[plan]}. Mai încercăm 3 zile, timp în care contul rămâne deschis.`, "Verifică dacă ai bani pe card sau pune alt card."], buton: "Schimbă cardul", adresa: ABONAMENT }),
-  retragere: (bani) => ({ subiect: `Îți întoarcem ${lei(bani)}`, titlu: "Banii sunt pe drum", text: ["Te-ai retras din contract, iar abonamentul s-a oprit."], rand: [["Primești înapoi", lei(bani)], ["Pe", "Cardul cu care ai plătit"], ["Cât durează", "De obicei 5–10 zile"]], jos: "Datele rămân în cont. Le poți descărca sau șterge oricând." }),
+  retragere: (bani, deNoi) => ({ subiect: `Îți întoarcem ${lei(bani)}`, titlu: "Banii sunt pe drum", text: [deNoi ? "Ți-am întors banii, iar abonamentul s-a oprit." : "Te-ai retras din contract, iar abonamentul s-a oprit."], rand: [["Primești înapoi", lei(bani)], ["Pe", "Cardul cu care ai plătit"], ["Cât durează", "De obicei 5–10 zile"]], jos: "Datele rămân în cont. Le poți descărca sau șterge oricând." }),
   sters: (abonat) => ({ subiect: "Contul ȚinCont a fost șters", titlu: "Contul tău a fost șters", text: ["Am șters registrul, documentele și setările. Nu se mai pot recupera.", ...(abonat ? ["Abonamentul s-a oprit și nu se mai ia niciun ban."] : [])], jos: "Actele contabile trebuie păstrate mai mulți ani. Dacă ai descărcat o copie, ține-o într-un loc sigur." }),
 };
 

@@ -1,0 +1,99 @@
+// Administrarea ȚinCont: conturile, abonamentele și plățile. Registrul și documentele clienților nu se văd aici.
+// Serverul trimite textele gata scrise și acțiunile permise, iar aplicațiile doar le arată.
+import { EMAILURI, cuOra, lei, ziua } from "./emailuri.js";
+
+const ZI = 86400, PE_PAGINA = 50;
+const STARI = { activ: "Abonat", proba: "În cele 24 de ore", picata: "Plată picată", gratuit: "Acces gratuit", nou: "Fără card", incheiat: "Închis" };
+const PLATI = { succeeded: "plătit", failed: "refuzată de bancă", pending: "în lucru" };
+const vorba = (n, unu, multe) => `${n} ${n === 1 ? unu : multe}`;
+
+export async function administrare(cerere, env, ruta, u, eu, x) {
+  switch (ruta) {
+    case "GET /admin": return lista(env, u, eu, x);
+    case "GET /admin/cont": return detalii(env, await gaseste(env, u.searchParams.get("id"), x), eu, x);
+    case "POST /admin/actiune": {
+      const c = await x.corp(cerere), cont = await gaseste(env, c.id, x);
+      // Se acceptă doar ce era voie și pe ecran.
+      const d = await detalii(env, cont, eu, x), a = d.actiuni.find((y) => y.cheie === c.cheie);
+      if (!a) throw new x.Eroare(409, "Acțiunea nu se mai poate face. Deschide din nou contul.");
+      const mesaj = await fa(env, cont, a, x);
+      return { mesaj };
+    }
+  }
+  throw new x.Eroare(404, "Adresa nu există.");
+}
+async function gaseste(env, id, x) {
+  const c = await env.DB.prepare("SELECT * FROM conturi WHERE id = ?").bind(String(id ?? "")).first();
+  if (!c) throw new x.Eroare(404, "Contul nu mai există.");
+  return c;
+}
+async function lista(env, u, eu, x) {
+  const t = x.acum(), cauta = (u.searchParams.get("cauta") ?? "").trim().toLowerCase(), stare = u.searchParams.get("stare") ?? "", de = Math.max(0, Number(u.searchParams.get("de")) || 0);
+  const toate = (await env.DB.prepare("SELECT c.id, c.email, c.creat, c.proba_pana, c.platit_pana, c.stare, c.plan, c.taxare, c.proba_luata, c.se_opreste, (SELECT MAX(folosita) FROM sesiuni s WHERE s.cont = c.id) AS folosit FROM conturi c WHERE c.id != ? ORDER BY c.creat DESC LIMIT 10000").bind(eu.id).all()).results.map((c) => ({ ...c, acum: x.stareCont(c) }));
+  const numara = (f) => toate.filter(f).length, platesc = toate.filter((c) => c.acum === "activ" && !c.se_opreste), lunar = platesc.filter((c) => c.plan === "lunar").length, anual = platesc.length - lunar;
+  const gasite = toate.filter((c) => (!stare || c.acum === stare) && c.email.includes(cauta));
+  return {
+    cifre: [
+      { nume: "Venit pe lună", valoare: lei(lunar * 2999 + Math.round(anual * 24999 / 12)), detaliu: `${lunar} pe lună, ${anual} pe an. Înainte de comisioane și taxe.` },
+      { nume: "Conturi noi în 7 zile", valoare: String(numara((c) => c.creat > t - 7 * ZI)) },
+    ],
+    filtre: [{ cheie: "", nume: "Toate", n: toate.length }, ...Object.entries(STARI).map(([cheie, nume]) => ({ cheie, nume, n: numara((c) => c.acum === cheie) }))],
+    conturi: gasite.slice(de, de + PE_PAGINA).map((c) => ({ id: c.id, email: c.email, stare: c.acum, stareText: STARI[c.acum], detaliu: `Din ${ziua(c.creat)}` })),
+    total: gasite.length,
+  };
+}
+async function plati(env, c, x) {
+  if (!c.client_stripe) return [];
+  return (await x.stripe(env, "GET", "charges", { customer: c.client_stripe, limit: "10" })).data;
+}
+async function detalii(env, c, eu, x) {
+  const t = x.acum(), stare = x.stareCont(c), alMeu = c.id === eu.id;
+  const [s, d, e] = (await env.DB.batch([
+    env.DB.prepare("SELECT COUNT(*) AS n, MAX(folosita) AS f FROM sesiuni WHERE cont = ?").bind(c.id), env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(marime), 0) AS m FROM documente WHERE cont = ?").bind(c.id), env.DB.prepare("SELECT la FROM evidente WHERE cont = ?").bind(c.id),
+  ])).map((r) => r.results[0]);
+  let p = [], faraStripe = false; try { p = await plati(env, c, x); } catch { faraStripe = true; }
+  const platite = p.filter((y) => y.paid && !y.refunded), ultima = platite[0], intors = ultima && ultima.amount - (ultima.amount_refunded ?? 0), suma = c.plan === "lunar" ? 2999 : 24999;
+  const platit = c.platit_pana > t, deschis = !!c.abonament && !["canceled", "incomplete_expired", null].includes(c.stare);
+  const randuri = [
+    ["Stare", alMeu ? "Administrator" : STARI[stare]], ["Cont făcut pe", ziua(c.creat)],
+    ...(deschis ? [["Abonament", `${lei(suma)}, ${c.plan === "lunar" ? "pe lună" : "pe an"}`]] : []),
+    ...(deschis && platit ? [[c.se_opreste ? "Se închide pe" : stare === "proba" ? "Prima plată" : "Următoarea plată", cuOra(c.taxare)]] : []),
+    ...(stare === "gratuit" ? [["Gratuit până pe", `${ziua(c.proba_pana)}`]] : []),
+    ["Dispozitive conectate", String(s.n)], ["Folosit ultima oară", s.f ? ziua(s.f) : "nu e conectat"],
+    ["Ultima salvare", e?.la ? ziua(e.la) : "nimic salvat"], ["Documente", d.n ? `${d.n}, ${Math.max(1, Math.round(d.m / 1e6))} MB` : "0"],
+  ].map(([nume, valoare]) => ({ nume, valoare }));
+  const a = [], pune = (cheie, nume, intrebare, periculos = false) => a.push({ cheie, nume, intrebare, periculos });
+  if (!alMeu) {
+    if (!platit) for (const [z, n] of [[7, "7 zile"], [30, "30 de zile"], [365, "un an"]]) pune(`gratuit-${z}`, `Dă acces gratuit ${n}`, `${c.email} folosește tot, fără să plătească, până pe ${ziua(t + z * ZI)}.`);
+    if (!platit && c.proba_pana > t) pune("gratuit-0", "Oprește accesul gratuit", "Contul se închide acum, până când clientul plătește. Datele lui rămân.", true);
+    if (deschis && platit) c.se_opreste ? pune("reia", "Repornește abonamentul", `Pe ${cuOra(c.taxare)} se iau din nou bani de pe card.`) : pune("opreste", "Oprește reînnoirea", `Nu se mai iau bani. Clientul are acces până pe ${cuOra(c.taxare)}.`);
+    if (deschis) pune("inchide", "Închide abonamentul acum", "Abonamentul se oprește pe loc, fără bani înapoi. Contul se închide, iar datele rămân.", true);
+    if (ultima && intors > 0) pune("banii", `Dă înapoi ${lei(intors)}`, `Ultima plată se întoarce pe cardul clientului${deschis ? ", iar abonamentul se închide" : ""}. Nu se poate anula.`, true);
+    if (s.n) pune("deconecteaza", "Deconectează toate dispozitivele", "Clientul intră din nou cu emailul sau cu Google. Nu pierde nimic din ce e salvat în cont.");
+    pune("sterge", "Șterge contul", `Se șterg definitiv contul ${c.email}, registrul și documentele lui${deschis ? ", iar abonamentul se oprește" : ""}. Nu se pot recupera.`, true);
+  }
+  return { id: c.id, email: c.email, stare, stareText: alMeu ? "Administrator" : STARI[stare], randuri, actiuni: a,
+    plati: p.map((y) => ({ nume: ziua(y.created), valoare: lei(y.amount), detaliu: y.refunded ? "întoarsă clientului" : y.amount_refunded ? `întors ${lei(y.amount_refunded)}` : PLATI[y.status] ?? y.status })), ...(faraStripe ? { nota: "Stripe nu răspunde acum, deci plățile nu se văd." } : {}) };
+}
+async function fa(env, c, a, x) {
+  const t = x.acum(), abonament = c.abonament && `subscriptions/${encodeURIComponent(c.abonament)}`;
+  if (a.cheie.startsWith("gratuit-")) {
+    const z = Number(a.cheie.slice(8)); await env.DB.prepare("UPDATE conturi SET proba_pana = ? WHERE id = ?").bind(z ? t + z * ZI : t, c.id).run();
+    return z ? `Acces gratuit până pe ${ziua(t + z * ZI)}.` : "Accesul gratuit este oprit.";
+  }
+  switch (a.cheie) {
+    case "opreste": case "reia":
+      await x.stripe(env, "POST", abonament, { cancel_at_period_end: String(a.cheie === "opreste") }); await x.actualizeazaAbonament(env, c.abonament);
+      return a.cheie === "opreste" ? "Abonamentul nu se mai reînnoiește." : "Abonamentul merge mai departe.";
+    case "inchide": await x.stripe(env, "DELETE", abonament); await x.actualizeazaAbonament(env, c.abonament); return "Abonamentul este închis.";
+    case "banii": {
+      const p = (await plati(env, c, x)).find((y) => y.paid && !y.refunded), intors = p.amount - (p.amount_refunded ?? 0);
+      await x.stripe(env, "POST", "refunds", { charge: p.id });
+      if (c.abonament && c.stare !== "canceled") { await x.stripe(env, "DELETE", abonament); await x.actualizeazaAbonament(env, c.abonament); }
+      await x.anunta(env, c.email, `banii:${p.id}`, EMAILURI.retragere(intors, true));
+      return `${lei(intors)} se întorc pe cardul clientului.`;
+    }
+    case "deconecteaza": { const n = (await env.DB.prepare("DELETE FROM sesiuni WHERE cont = ?").bind(c.id).run()).meta.changes; return `Am deconectat ${vorba(n, "dispozitiv", "dispozitive")}.`; }
+    case "sterge": await x.stergeCont(env, c); return "Contul este șters.";
+  }
+}

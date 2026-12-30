@@ -35,7 +35,7 @@ globalThis.fetch = async (url, o) => {
 before(async () => {
   mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"], r2Buckets: ["DOCUMENTE"] });
   const b = await mf.getBindings();
-  env = { DB: b.DB, DOCUMENTE: b.DOCUMENTE, EMAIL: { send: async (m) => { emailuri.push(m); } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: "client-nostru,client-iphone", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a", EMAIL_PORNIT: "1" };
+  env = { DB: b.DB, DOCUMENTE: b.DOCUMENTE, EMAIL: { send: async (m) => { emailuri.push(m); } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: "client-nostru,client-iphone", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a", EMAIL_PORNIT: "1", ADMIN: " Sef@exemplu.ro" };
   for (const s of readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
 });
 after(() => mf.dispose());
@@ -322,4 +322,32 @@ test("butonul de intrare e doar în emailul cerut din browser, iar celelalte but
   await cere("POST", "/cod", { corp: { email: "buton@exemplu.ro", buton: "da" } }); let m = emailuri.at(-1); assert.ok(m.text.includes(`https://tincont.electrofield.ro/app/#/intra/buton%40exemplu.ro/${m.subject.slice(0, 6)}`));
   await cere("POST", "/cod", { corp: { email: "faraButon@exemplu.ro" } }); m = emailuri.at(-1); assert.ok(!m.text.includes("https://")); assert.match(m.text, /Scrie codul acesta în aplicație/);
   assert.ok(emailuri.filter((x) => /plat[ăa]|24 de ore|abonament/i.test(x.subject)).every((x) => x.text.includes("https://tincont.electrofield.ro/deschide")));
+});
+
+/** Un om intrat în cont, care nu a pus încă nici cardul. */
+async function intrat(email) { env.CARD_INTAI = "1"; try { const c = await cont(email); return { ...c, id: (await env.DB.prepare("SELECT id FROM conturi WHERE email = ?").bind(email).first()).id }; } finally { delete env.CARD_INTAI; } }
+test("administrarea: doar pentru adresa din ADMIN, fără card", async () => {
+  const x = await cuCard("om1@exemplu.ro"); for (const [m, c] of [["GET", "/admin"], ["GET", `/admin/cont?id=${x.id}`], ["POST", "/admin/actiune"]]) assert.equal((await cere(m, c, { token: x.token, ...(m === "POST" ? { corp: { id: x.id, cheie: "gratuit-30" } } : {}) })).cod, 404);
+  assert.equal((await cere("GET", "/admin")).cod, 401); assert.equal((await stare(x.token)).admin, undefined);
+  const s = await intrat("sef@exemplu.ro"), v = await stare(s.token); assert.equal(v.admin, true); assert.equal(v.stare, "activ"); assert.ok(v.accesPana > acum()); assert.equal((await cere("POST", "/plata", { token: s.token, corp: {} })).cod, 409);
+  assert.equal((await cere("PUT", "/evidenta", { token: s.token, corp: { baza: 0, date: evidenta("a") } })).cod, 200, "adminul își poate ține și evidența");
+  const sef = env.ADMIN; delete env.ADMIN; try { assert.equal((await cere("GET", "/admin", { token: s.token })).cod, 404, "fără variabilă nu e nimeni administrator"); } finally { env.ADMIN = sef; }
+});
+test("administrarea: lista, căutarea, detaliile și acțiunile", async () => {
+  const { token } = await intrat("sef@exemplu.ro"), ad = async (c) => (await cere("GET", c, { token })).j, act = (id, cheie) => cere("POST", "/admin/actiune", { token, corp: { id, cheie } }), chei = async (id) => (await ad(`/admin/cont?id=${id}`)).actiuni.map((a) => a.cheie);
+  const nou = await intrat("adm.nou@exemplu.ro"), p = await cuCard("adm.platit@exemplu.ro", "price_l"); await anunt({ type: "customer.subscription.created", data: { object: { id: p.sub } } });
+  let l = await ad("/admin?cauta=ADM."); assert.equal(l.total, 2); assert.deepEqual(l.conturi.map((c) => [c.email, c.stare]).sort(), [["adm.nou@exemplu.ro", "nou"], ["adm.platit@exemplu.ro", "proba"]]);
+  assert.equal(l.filtre[0].n, l.filtre.slice(1).reduce((t, f) => t + f.n, 0)); assert.ok(!(await ad("/admin?cauta=sef@")).total, "contul adminului nu apare la clienți"); assert.equal((await ad("/admin?cauta=adm.&stare=nou")).total, 1); assert.ok(!JSON.stringify(l).includes("client_stripe"));
+  // Acces gratuit, apoi oprit
+  assert.deepEqual(await chei(nou.id), ["gratuit-7", "gratuit-30", "gratuit-365", "deconecteaza", "sterge"]); assert.match((await act(nou.id, "gratuit-30")).j.mesaj, /^Acces gratuit până pe \d+ \p{L}+ \d{4}\.$/u);
+  let v = await stare(nou.token); assert.equal(v.stare, "gratuit"); assert.ok(Math.abs(v.accesPana - acum() - 30 * 86400) < 5); assert.equal((await act(nou.id, "gratuit-0")).cod, 200); assert.equal((await stare(nou.token)).stare, "incheiat"); assert.equal((await act(nou.id, "gratuit-0")).cod, 409); assert.equal((await act(nou.id, "orice")).cod, 409); assert.equal((await act("nimeni", "sterge")).cod, 404);
+  // Abonamentul
+  await dupa24(p); const venit = (await ad("/admin")).cifre[0]; assert.match(venit.detaliu, /^\d+ pe lună, \d+ pe an/); assert.deepEqual(await chei(p.id), ["opreste", "inchide", "deconecteaza", "sterge"]);
+  await act(p.id, "opreste"); assert.equal((await stare(p.token)).seOpreste, true); await act(p.id, "reia"); assert.equal((await stare(p.token)).seOpreste, false);
+  st.plati = [{ id: "ch_adm", paid: true, refunded: false, amount: 2999, status: "succeeded", created: acum() }, { id: "ch_nu", paid: false, refunded: false, amount: 2999, status: "failed", created: acum() }];
+  const d = await ad(`/admin/cont?id=${p.id}`); assert.deepEqual(d.plati.map((y) => [y.valoare, y.detaliu]), [["29,99 lei", "plătit"], ["29,99 lei", "refuzată de bancă"]]); assert.equal(d.actiuni.find((a) => a.cheie === "banii").nume, "Dă înapoi 29,99 lei");
+  assert.equal((await act(p.id, "banii")).j.mesaj, "29,99 lei se întorc pe cardul clientului."); assert.equal((await stare(p.token)).stare, "incheiat"); assert.match(emailuri.at(-1).text, /^Banii sunt pe drum\n\nȚi-am întors banii/); assert.equal((await act(p.id, "banii")).cod, 409, "banii nu pleacă de două ori"); st.plati = [];
+  // Deconectarea și ștergerea
+  assert.match((await act(p.id, "deconecteaza")).j.mesaj, /^Am deconectat 1 dispozitiv\.$/); assert.equal((await cere("GET", "/cont", { token: p.token })).cod, 401); await act(p.id, "sterge"); assert.equal((await cere("GET", `/admin/cont?id=${p.id}`, { token })).cod, 404);
+  const eu = (await env.DB.prepare("SELECT id FROM conturi WHERE email = 'sef@exemplu.ro'").first()).id; assert.deepEqual(await chei(eu), [], "adminul nu se poate șterge din greșeală");
 });

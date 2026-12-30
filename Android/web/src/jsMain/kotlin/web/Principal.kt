@@ -23,6 +23,8 @@ fun uitaEcranul() { ecran = null; plecarePermisa = false }
 private fun ecranul(r: String): Ecran {
     val p = r.split("/")
     val id = p.getOrNull(1)
+    // Administratorul fără evidență proprie vede doar conturile clienților.
+    if (S.cont?.admin == true) { if (p[0] == "client") return ClientEcran(id.orEmpty()); if (p[0] == "admin" || S.evidenta == null) return AdminEcran() }
     return when (p[0]) {
         "registru" -> RegistruEcran(id?.toIntOrNull()); "taxe" -> TaxeEcran(); "termene" -> TermeneEcran()
         "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> SetariEcran(); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "facturi" -> FacturiEcran(); "factura" -> FacturaEcran(id.orEmpty()); "facturanoua" -> FacturaNouaEcran(); "abonament" -> AbonamentEcran()
@@ -56,7 +58,7 @@ fun Fel.pagina() {
         // Întâi cardul, apoi 24 de ore gratuite. Dacă plata nu trece, contul stă închis până se plătește.
         S.abonare == StareAbonament.nou -> cardIntai()
         !S.acces && !(ruta == "sterge" && S.evidenta != null) -> contInchis()
-        S.evidenta == null -> pornire()
+        S.evidenta == null && (!S.cont!!.admin || ruta == "incepe") -> pornire()
         else -> principal()
     }
     if (S.lucreaza) div("lucru", "role" to "progressbar", "aria-label" to "Se lucrează")
@@ -81,15 +83,16 @@ private fun Fel.fereastra(d: Dialog, cheie: String, inchide: () -> Unit) = e("di
 
 private fun Fel.principal() {
     val e = ecran ?: ecranul(ruta).also { ecran = it }
-    val laFile = file.any { it.ruta == ruta.substringBefore("/") }
+    val laFile = S.evidenta != null && file.any { it.ruta == ruta.substringBefore("/") }
     div("cadru" + if (laFile) "" else " adanc") {
         e("nav", "lateral", "aria-label" to "Meniu") {
             e("a", "marca", "href" to "#/acasa") { logo(); t("span", null, "ȚinCont") }
-            e("a", "adauga", "href" to if (S.acces) "#/adauga/0" else "#/abonament") { simbol("add"); t("span", null, "Adaugă") }
-            div("file") { for (f in file) e("a", null, "href" to "#/${f.ruta}", "aria-current" to if (ruta.substringBefore("/") == f.ruta) "page" else null) { simbol(f.simbol); t("span", null, f.nume) } }
+            if (S.evidenta != null) e("a", "adauga", "href" to if (S.acces) "#/adauga/0" else "#/abonament") { simbol("add"); t("span", null, "Adaugă") }
+            if (S.evidenta != null) div("file") { for (f in file) e("a", null, "href" to "#/${f.ruta}", "aria-current" to if (ruta.substringBefore("/") == f.ruta) "page" else null) { simbol(f.simbol); t("span", null, f.nume) } }
             div("jos") {
-                e("a", null, "href" to "#/cumfac", "aria-current" to if (ruta == "cumfac") "page" else null) { simbol("help_outline"); t("span", null, "Cum fac?") }
-                e("a", null, "href" to "#/setari", "aria-current" to if (ruta == "setari") "page" else null) { simbol("settings"); t("span", null, "Setări") }
+                if (S.cont!!.admin) e("a", null, "href" to "#/admin", "aria-current" to if (e is AdminEcran || e is ClientEcran) "page" else null) { simbol("shield"); t("span", null, "Administrare") }
+                if (S.evidenta != null) e("a", null, "href" to "#/cumfac", "aria-current" to if (ruta == "cumfac") "page" else null) { simbol("help_outline"); t("span", null, "Cum fac?") }
+                if (S.evidenta != null) e("a", null, "href" to "#/setari", "aria-current" to if (ruta == "setari") "page" else null) { simbol("settings"); t("span", null, "Setări") }
                 t("small", null, S.cont!!.email)
             }
         }

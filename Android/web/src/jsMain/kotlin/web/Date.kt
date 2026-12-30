@@ -15,7 +15,7 @@ class EroareCuMesaj(m: String) : Exception(m)
 class Refuz(val cod: Int, m: String) : Exception(m)
 val Throwable.mesaj get() = if (this is EroareCuMesaj || this is Refuz || this is EroareRegistru || this is EroareExtras) message!! else "Ceva nu a mers. Încearcă din nou."
 
-data class StareCont(val email: String, val accesPana: Long, val abonament: Boolean, val seOpreste: Boolean, val stare: String?, val anual: Boolean, val seTaxeaza: Long)
+data class StareCont(val email: String, val accesPana: Long, val abonament: Boolean, val seOpreste: Boolean, val stare: String?, val anual: Boolean, val seTaxeaza: Long, val admin: Boolean = false)
 fun acum() = (kotlin.js.Date.now() / 1000).toLong()
 
 /** Vorbește cu serverul prin adresa site-ului. Cheia contului stă într-un cookie pe care pagina nu îl poate citi. */
@@ -72,7 +72,7 @@ object S {
 
     fun iesit() { cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
-    fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0) }
+    fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true) }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */
     suspend fun improspateaza() {
         azi = Zi.azi()

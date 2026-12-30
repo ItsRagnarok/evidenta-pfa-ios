@@ -263,7 +263,8 @@ class SetariEcran : Ecran() {
             div {
                 grup("Contul tău") {
                     randText(s.email, "account_circle", "Tot ce salvezi ajunge în cont")
-                    randText("Abonament", "credit_card", if (S.abonare == StareAbonament.activ) "Activ până pe ${ziua(s.accesPana)}" else if (S.abonare == StareAbonament.proba) "Gratuit până ${candva(s.seTaxeaza)}" else "Perioada gratuită, ${ramas(s.accesPana)}", sageata = true) { du("abonament") }
+                    if (s.admin) randText("Administrare", "shield", "Conturile, abonamentele și plățile clienților", sageata = true) { du("admin") }
+                    else randText("Abonament", "credit_card", if (S.abonare == StareAbonament.activ) "Activ până pe ${ziua(s.accesPana)}" else if (S.abonare == StareAbonament.proba) "Gratuit până ${candva(s.seTaxeaza)}" else "Perioada gratuită, ${ramas(s.accesPana)}", sageata = true) { du("abonament") }
                     randText("Ieși din cont", "logout", activ = !S.lucreaza) { confirma("Ieși din cont?", "Datele rămân în contul tău și le găsești când intri din nou." + if (schimbat) " Setările nesalvate se pierd." else "", "Ieși", false) { S.fa { iesi() } } }
                 }
                 grup("Pe telefon", "Aceleași date, în aplicația nativă. Intri cu același cont Google.") { e("a", "rand", "href" to "/descarca") { simbol("phone_android"); t("span", "text", "Descarcă pentru Android") } }

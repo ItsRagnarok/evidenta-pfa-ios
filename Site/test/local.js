@@ -35,6 +35,7 @@ globalThis.fetch = async (a, o) => {
   if (u.startsWith("https://api.stripe.com/v1/")) {
     // Stripe de probă: pagina de plată e /test/stripe, iar cardul „refuza” nu are bani la sfârșitul celor 24 de ore.
     const [ce, id, act] = u.slice(26).split("?")[0].split("/"), y = Object.fromEntries(new URLSearchParams(String(o.body ?? "")));
+    if (ce === "charges") return Response.json({ data: [{ id: "ch_proba", paid: false, refunded: false, amount: 2999, status: "failed", created: Math.floor(Date.now() / 1000) }] });
     if (ce === "checkout" && !act) { const s = `cs_test_${String(sesiuni.size).padStart(12, "0")}`; sesiuni.set(s, y); return Response.json({ url: `${y.success_url.split("/gata")[0]}/test/stripe?s=${s}` }); }
     if (ce === "checkout") return Response.json({ status: "complete", subscription: "sub_" + act });
     if (ce === "invoices") { const f = facturiStripe.get(id); if (act === "finalize") f.status = "open"; if (act === "void") f.status = "void"; if (act === "pay") { const a = [...abonamente.values()].find((x) => x.latest_invoice === id); if (a.refuza) { a.status = "past_due"; return Response.json({ error: { code: "card_declined" } }, { status: 402 }); } f.status = "paid"; } return Response.json(f); }
@@ -68,7 +69,7 @@ globalThis.fetch = async (a, o) => {
   return inapoi(a, o);
 };
 const mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"] });
-const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, GOOGLE_APLICATIE: "1", CARD_INTAI: "1", EMAIL_PORNIT: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
+const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, GOOGLE_APLICATIE: "1", ADMIN: "sef@gmail.com", CARD_INTAI: "1", EMAIL_PORNIT: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
 for (const s of readFileSync(new URL("../../Server/schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
 const TIP = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json" };
 const ASSETS = { fetch: async (c) => {
