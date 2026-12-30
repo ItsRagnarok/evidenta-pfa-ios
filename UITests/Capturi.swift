@@ -311,9 +311,18 @@ final class Capturi: XCTestCase {
         func text(_ a: XCUIApplication, _ t: String) -> XCUIElement { a.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
         func deschide() -> XCUIApplication {
             let a = porneste("-server", server, "-bilet-proba", email, "-curat")
-            XCTAssertTrue(a.buttons["Continuă cu Google"].waitForExistence(timeout: 20)); return a
+            XCTAssertTrue(a.buttons["Intră în cont"].waitForExistence(timeout: 20)); return a
         }
-        var a = deschide(); captura("30-intrare"); a.buttons["Continuă cu Google"].tap()
+        var a = deschide(); captura("30-intrare"); a.buttons["Intră în cont"].tap()
+        // Întâi cardul: fără el nu se trece mai departe. Pagina de plată se deschide în Safari, iar serverul de probă plătește în locul omului.
+        func cere(_ cale: String) { let e = expectation(description: cale); URLSession.shared.dataTask(with: URL(string: server + cale)!) { _, _, _ in e.fulfill() }.resume(); wait(for: [e], timeout: 20) }
+        func plateste(_ a: XCUIApplication, _ buton: String, refuza: Bool = false) {
+            let b = a.buttons[buton]; XCTAssertTrue(b.waitForExistence(timeout: 20)); for _ in 0..<3 where !b.isHittable { a.swipeUp() }; b.tap()
+            XCTAssertTrue(a.wait(for: .runningBackground, timeout: 20) || a.state != .runningForeground, "pagina de plată nu s-a deschis"); sleep(2)
+            cere("/test/ultim" + (refuza ? "?refuza=1" : "")); a.activate()
+        }
+        XCTAssertTrue(a.navigationBars["Încearcă gratuit"].waitForExistence(timeout: 20)); XCTAssertFalse(a.textFields["nume"].exists); captura("30a-card-intai"); a.buttons["plan-luna"].tap(); XCTAssertTrue(text(a, "0 lei").exists)
+        plateste(a, "Începe cele 24 de ore gratuite", refuza: true)
         let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); n.tap(); n.typeText("Cabinet Test")
         let c = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cabinet individual'")).firstMatch
         if !c.isHittable { a.swipeUp() }
@@ -323,15 +332,20 @@ final class Capturi: XCTestCase {
         a.textFields["document"].tap(); a.textFields["document"].typeText("F1"); a.textFields["explicatie"].tap(); a.textFields["explicatie"].typeText("Client din cont"); a.buttons["Salvează"].tap()
         XCTAssertTrue(a.buttons["Setări"].waitForExistence(timeout: 5)); a.buttons["Setări"].tap()
         XCTAssertTrue(text(a, "Toate datele sunt salvate în cont").waitForExistence(timeout: 25)); captura("32-setari-cont")
-        a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Abonament'")).firstMatch.tap(); let plata = a.buttons["Continuă la plată"]; XCTAssertTrue(plata.waitForExistence(timeout: 5))
+        a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Abonament'")).firstMatch.tap(); let plata = a.buttons["Oprește, nu vreau să plătesc"]; XCTAssertTrue(plata.waitForExistence(timeout: 5)); XCTAssertTrue(text(a, "După aceea se plătesc 29,99 lei").exists)
         XCTAssertFalse(plata.waitForNonExistence(timeout: 3), "ecranul de abonament s-a închis singur"); captura("33-abonament"); a.buttons["Închide"].tap()
         // Ieșirea golește telefonul; la intrare, datele revin din cont.
         let iesi = a.buttons["Ieși din cont"]; XCTAssertTrue(iesi.waitForExistence(timeout: 5)); iesi.tap()
-        XCTAssertTrue(a.buttons["Ieși"].waitForExistence(timeout: 5)); captura("35-iesire"); a.buttons["Ieși"].tap(); XCTAssertTrue(a.buttons["Continuă cu Google"].waitForExistence(timeout: 20))
-        a.buttons["Continuă cu Google"].tap(); XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap(); XCTAssertTrue(a.staticTexts["Client din cont"].waitForExistence(timeout: 10))
+        XCTAssertTrue(a.buttons["Ieși"].waitForExistence(timeout: 5)); captura("35-iesire"); a.buttons["Ieși"].tap(); XCTAssertTrue(a.buttons["Intră în cont"].waitForExistence(timeout: 20))
+        a.buttons["Intră în cont"].tap(); XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap(); XCTAssertTrue(a.staticTexts["Client din cont"].waitForExistence(timeout: 10))
+
+        // Trec cele 24 de ore și cardul e refuzat: contul se închide, iar după plată se redeschide cu tot ce avea.
+        cere("/test/trec24"); XCUIDevice.shared.press(.home); sleep(1); a.activate()
+        XCTAssertTrue(text(a, "Plata de 29,99 lei nu a trecut").waitForExistence(timeout: 20)); XCTAssertFalse(a.tabBars.buttons["Registru"].exists); XCTAssertFalse(a.staticTexts["Client din cont"].exists); captura("30b-inchis")
+        plateste(a, "Plătește 29,99 lei pe lună"); XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap(); XCTAssertTrue(a.staticTexts["Client din cont"].waitForExistence(timeout: 10))
 
         // Telefon golit, ca după o reinstalare: după intrare, totul revine din cont.
-        a.terminate(); a = deschide(); a.buttons["Continuă cu Google"].tap()
+        a.terminate(); a = deschide(); a.buttons["Intră în cont"].tap()
         XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap()
         XCTAssertTrue(a.staticTexts["Client din cont"].waitForExistence(timeout: 10)); captura("34-revenit-din-cont")
         a.tabBars.buttons["Acasă"].tap(); a.buttons["Setări"].tap()
@@ -339,6 +353,6 @@ final class Capturi: XCTestCase {
         for _ in 0..<5 where !(l.exists && l.isHittable) { a.swipeUp() }
         l.tap(); let t = a.switches["Am înțeles că nu se mai pot recupera"]; XCTAssertTrue(t.waitForExistence(timeout: 5)); if !t.isHittable { a.swipeUp() }
         t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); a.buttons["Șterge tot"].tap()
-        XCTAssertTrue(a.buttons["Continuă cu Google"].waitForExistence(timeout: 15))
+        XCTAssertTrue(a.buttons["Intră în cont"].waitForExistence(timeout: 15))
     }
 }

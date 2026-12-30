@@ -59,7 +59,7 @@ import ro.evidentapfa.core.*
         else if (t != null) RandSuma("Taxe pe an, estimate", "${t.total.text} lei", tare = true)
         else Nota("Adaugă norma pe ${d.an} din Setări ca să vezi taxele.")
 
-        d.cont.stare?.takeIf { !it.abonament }?.let { x -> Anunt(if (d.cont.acces) "Perioada gratuită: ${ramas(x.accesPana)}" else "Perioada gratuită s-a încheiat", if (d.cont.acces) "Vezi abonamentul" else "Datele sunt în siguranță. Alege un abonament ca să continui.", Icons.Outlined.HourglassTop) { nav.du("abonament") } }
+        d.cont.stare?.let { x -> Abonare.anunt(d.cont.abonare!!, x.anual, x.seOpreste, ramas(if (d.cont.abonare == StareAbonament.proba) x.seTaxeaza else x.accesPana), candva(x.seTaxeaza)) }?.let { (t, s) -> Anunt(t, s, Icons.Outlined.HourglassTop) { nav.du("abonament") } }
         Actualizare.pagina?.let { u -> Anunt("Există o versiune nouă", "Descarc-o și instaleaz-o peste aceasta. Datele rămân.", Icons.Outlined.SystemUpdate) { runCatching { Export.pagina(c, u) } } }
         d.noiOblio?.let { i -> Anunt(if (i.noi.size == 1) "O încasare nouă în Oblio" else "Încasări noi în Oblio: ${i.noi.size}", "${i.noi.totalDe { it.suma }.text} lei. Verifică și adaugă.", Icons.Outlined.Download) { nav.du("oblio") } }
         if (d.facturi != null) {

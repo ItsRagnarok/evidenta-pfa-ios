@@ -13,10 +13,11 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import ro.evidentapfa.core.Evidenta
+import ro.evidentapfa.core.StareAbonament
 import java.io.File
 import java.security.MessageDigest
 
-data class StareCont(val email: String, val accesPana: Long, val proba: Boolean, val abonament: Boolean, val seOpreste: Boolean)
+data class StareCont(val email: String, val accesPana: Long, val proba: Boolean, val abonament: Boolean, val seOpreste: Boolean, val stare: String? = null, val anual: Boolean = true, val seTaxeaza: Long = 0)
 
 /**
  * Contul utilizatorului și copia evidenței din el. Telefonul lucrează mereu pe copia lui, și fără internet;
@@ -50,6 +51,9 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     val conectat get() = !pornit || stare != null
     val acces get() = !pornit || (stare?.accesPana ?: 0) > System.currentTimeMillis() / 1000
 
+    /** Unde e contul cu plata; null fără cont, când aplicația e doar pe telefon. */
+    val abonare get() = stare?.let { StareAbonament.din(it.stare, it.accesPana, it.abonament, System.currentTimeMillis() / 1000) }
+
     init {
         proprietar = fisierProprietar?.takeIf { it.baseFile.exists() }?.readFully()?.decodeToString()
         if (pornit && meta != null) try {
@@ -61,11 +65,11 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
             }
         } catch (_: Exception) { token = null; stare = null }   // se cere din nou intrarea; evidența de pe telefon rămâne
     }
-    private fun citesteStare(j: JSONObject) = StareCont(j.getString("email"), j.getLong("accesPana"), j.getBoolean("proba"), j.getBoolean("abonament"), j.getBoolean("seOpreste"))
+    private fun citesteStare(j: JSONObject) = StareCont(j.getString("email"), j.getLong("accesPana"), j.getBoolean("proba"), j.getBoolean("abonament"), j.getBoolean("seOpreste"), if (j.isNull("stare")) null else j.optString("stare"), j.optString("plan") != "lunar", j.optLong("seTaxeaza"))
     private fun tineMinte() {
         val s = stare ?: return
         meta?.writeBytes(JSONObject().put("baza", baza).put("murdar", murdar).put("deTrimis", JSONArray(documenteDeTrimis)).put("stiute", JSONObject(documenteStiute.mapKeys { "${it.key}" }))
-            .put("stare", JSONObject().put("email", s.email).put("accesPana", s.accesPana).put("proba", s.proba).put("abonament", s.abonament).put("seOpreste", s.seOpreste)).toString().encodeToByteArray())
+            .put("stare", JSONObject().put("email", s.email).put("accesPana", s.accesPana).put("proba", s.proba).put("abonament", s.abonament).put("seOpreste", s.seOpreste).put("stare", s.stare ?: JSONObject.NULL).put("plan", if (s.anual) "anual" else "lunar").put("seTaxeaza", s.seTaxeaza)).toString().encodeToByteArray())
     }
 
     class Refuz(val cod: Int, m: String, val date: JSONObject) : EroareCuMesaj(m)
@@ -78,6 +82,8 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     private suspend fun cere(metoda: String, cale: String, corp: JSONObject? = null) = JSONObject(brut(metoda, cale, corp?.toString()?.encodeToByteArray()).decodeToString())
 
     fun esteAlLui(email: String) = proprietar == null || proprietar == email.trim().lowercase()
+    /** Serverul poate trimite emailuri, deci se poate intra și fără Google. */
+    suspend fun areEmail() = try { cere("GET", "/").optBoolean("email") } catch (_: java.io.IOException) { false }
     suspend fun trimiteCod(email: String) { cere("POST", "/cod", JSONObject().put("email", email.trim())) }
     private val dispozitiv get() = "${Build.MANUFACTURER} ${Build.MODEL}"
     suspend fun intra(email: String, cod: String, areEvidenta: Boolean) = intra("/intra", email, areEvidenta, JSONObject().put("email", email.trim()).put("cod", cod.trim()))
@@ -178,6 +184,8 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     val nesalvat get() = pornit && token != null && (murdar || documenteDeTrimis.isNotEmpty())
     suspend fun adresaPlata(anual: Boolean): String = cere("POST", "/plata", JSONObject().put("plan", if (anual) "anual" else "lunar")).getString("adresa")
     suspend fun adresaPortal(): String = cere("POST", "/portal", JSONObject()).getString("adresa")
+    /** Oprește sau reia plata automată. */
+    suspend fun opreste(da: Boolean) { stare = citesteStare(cere("POST", if (da) "/opreste" else "/reia", JSONObject())); tineMinte() }
     suspend fun retrage() { cere("POST", "/retragere", JSONObject()); improspateaza() }
     suspend fun improspateaza() { stare = citesteStare(cere("GET", "/cont")); tineMinte() }
     suspend fun iesi() { try { cere("POST", "/iesire") } catch (_: java.io.IOException) { } ; uita() }

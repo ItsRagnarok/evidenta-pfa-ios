@@ -45,11 +45,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ro.evidentapfa.core.StareAbonament
 
 class Aplicatie : Application() { val depozit by lazy { Depozit.dePeTelefon(this) } }
 val LocalDepozit = staticCompositionLocalOf<Depozit> { error("fără depozit") }
 /** De chemat înainte de a deschide camera sau alegerea unui fișier, ca întoarcerea să nu ceară deblocarea. */
 val LocalIesire = staticCompositionLocalOf<() -> Unit> { {} }
+
 
 class MainActivity : FragmentActivity() {
     private val depozit get() = (application as Aplicatie).depozit
@@ -139,6 +141,9 @@ class MainActivity : FragmentActivity() {
     when {
         d.eroareCitire != null -> Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding(), Alignment.Center) { Gol(Icons.Outlined.ErrorOutline, "Evidența nu poate fi citită", "Fișierul a rămas neatins pe telefon. Nu dezinstala aplicația. ${d.eroareCitire}") } }
         !d.cont.conectat -> Intrare()
+        // Întâi cardul, apoi 24 de ore gratuite. Dacă plata nu trece, contul stă închis până se plătește.
+        d.cont.abonare == StareAbonament.nou -> CardIntai()
+        !d.cont.acces -> ContInchis()
         d.evidenta == null -> Pornire()
         else -> Principal()
     }

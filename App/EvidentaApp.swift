@@ -35,6 +35,11 @@ struct Radacina: View {
                     description: Text("Fișierul a rămas neatins pe telefon. Nu șterge aplicația. \(e)"))
             } else if !depozit.cont.conectat {
                 Intrare()
+            } else if let s = depozit.cont.stare, s.abonare == .nou {
+                // Întâi cardul, apoi 24 de ore gratuite. Dacă plata nu trece, contul stă închis până se plătește.
+                CardIntai()
+            } else if !depozit.cont.acces, !abonament.activ {
+                ContInchis()
             } else if let ev = depozit.evidenta {
                 // Înainte de prima deblocare nu desenăm nimic; după aceea ecranul rămâne viu sub blocare.
                 if ev.blocare && paznic?.aFostDeblocat != true { Color(.systemBackground).ignoresSafeArea() } else { Principal() }

@@ -2,13 +2,37 @@ package web
 
 import kotlinx.browser.window
 import kotlinx.coroutines.await
+import kotlinx.coroutines.launch
 import org.w3c.dom.*
 import org.w3c.files.File
 import ro.evidentapfa.core.*
 import kotlin.js.Promise
 import kotlinx.serialization.json.*
 
+private var email = ""; private var cod = ""; private var trimis = false
+/** Serverul spune dacă poate trimite emailuri; null cât nu știm. */
+private var cuEmail: Boolean? = null
+private suspend fun intraCuCod(e: String, c: String) {
+    Server.cere("POST", "/intra", corp("email" to e.trim(), "cod" to c, "dispozitiv" to "Browser"))
+    email = ""; cod = ""; trimis = false; uitaEcranul(); S.improspateaza()
+    if (S.evidenta != null) S.spune("Bine ai revenit"); S.pornesteOblio()
+}
+/** Butonul din email: intră direct. Codul se șterge din adresă imediat, ca să nu rămână în istoric. */
+fun intraDinEmail(ruta: String) {
+    val p = ruta.split("/"); val e = try { decodeURIComponent(p.getOrElse(1) { "" }) } catch (_: Throwable) { "" }; val c = p.getOrElse(2) { "" }
+    window.history.replaceState(null, "", "#/acasa")
+    if (S.cont == null && '@' in e && c.length == 6) S.fa { intraCuCod(e, c) }
+}
+private external fun decodeURIComponent(s: String): String
+
 fun Fel.intrare() = div("alb") {
+    if (trimis) { div("foaie") {
+        logo(); t("h1", null, "Verifică emailul"); t("p", "mare2", "Ți-am trimis un mesaj la ${email.trim()}. Apasă butonul din el sau scrie aici codul.")
+        campText("Codul din email", cod, "text", "inputmode" to "numeric", "autocomplete" to "one-time-code", "maxlength" to "7") { v -> cod = v.filter { it.isDigit() }.take(6); if (cod.length == 6) S.fa { try { intraCuCod(email, cod) } catch (e: Refuz) { cod = ""; throw e } } }
+        butonMare("Intră", cod.length == 6) { S.fa { intraCuCod(email, cod) } }
+        t("p", null, "Nu îl vezi? Caută și în Spam.")
+        e("button", "text2", "type" to "button") { +"Schimbă adresa sau cere alt mesaj"; apasa { trimis = false; cod = "" } }
+    }; return@div }
     div("foaie") {
         t("h1", null, "").apply { copii.clear(); Fel(this).e("a", "casa", "href" to "/", "title" to "Pagina principală") { logo(); +"ȚinCont" } }; t("p", "mare2", "Îți ții singur evidența, iar aplicația îți spune ce ai de făcut.")
         div("google") { nod.strain = true; nod.aparut = { el -> window.asDynamic().tincontGoogle(el, { bilet: String -> S.fa {
@@ -16,6 +40,13 @@ fun Fel.intrare() = div("alb") {
             uitaEcranul(); S.improspateaza()
             if (S.evidenta != null) S.spune("Bine ai revenit"); S.pornesteOblio()
         } }, { S.eroare = "Intrarea cu Google nu s-a încărcat. Oprește blocarea de reclame pentru acest site sau verifică internetul, apoi reîncarcă pagina."; deseneaza() }) } }
+        if (cuEmail == null) { cuEmail = false; S.lucru.launch { cuEmail = try { Json.parseToJsonElement(window.fetch("/api/").await().text().await()).jsonObject["email"]?.jsonPrimitive?.booleanOrNull == true } catch (_: Throwable) { null }; if (cuEmail == true) deseneaza() } }
+        if (cuEmail == true) {
+        div("sau") { t("span", null, "sau") }
+        campText("Emailul tău", email, "email", "autocomplete" to "email", "placeholder" to "nume@exemplu.ro") { email = it }
+        butonMare("Continuă cu emailul", '@' in email && '.' in email.substringAfter('@')) { S.fa { Server.cere("POST", "/cod", corp("email" to email.trim())); cod = ""; trimis = true } }
+        }
+        t("p", null, "Fără parolă. Contul se face singur la prima intrare.")
         t("p", null, "Primele 24 de ore sunt gratuite: pui cardul, dar plătești 0 lei și poți opri oricând. Folosești același cont și aceleași date ca în aplicația de pe telefon.")
         t("p", null, "Pe un calculator care nu este al tău, ieși din cont la final.")
         e("p") { e("a", null, "href" to "/confidentialitate") { +"Confidențialitate" }; +"   "; e("a", null, "href" to "/termeni") { +"Termeni" } }

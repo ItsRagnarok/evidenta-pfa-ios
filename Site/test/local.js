@@ -27,7 +27,7 @@ async function trec24() {
 const factura = (id, name, total, dueDate, collects, issueDate = "2026-12-04") => ({ id, seriesName: "AM", number: id.padStart(4, "0"), currency: "RON", canceled: "0", draft: "0", issueDate, dueDate, total, link: `https://www.oblio.eu/utils/show_file/?id=${id}`, einvoiceStatus: { text: "Netrimisă", sent: false, code: -1 }, client: { name }, collects });
 const facturi = [{ ...factura("9", "Client din Oblio", "1500.5000", "2026-11-12", [{ issueDate: "2026-11-05", type: "Ordin de plata", number: "1", value: "1500.50" }], "2026-11-02"), number: "7", einvoiceStatus: { text: "ok", sent: true, code: 1 } },
   factura("14", "Studio Nord", "5200.0000", "2026-12-18", []), factura("15", "Atelier Brad", "4000.0000", "2027-01-05", []), factura("16", "Casa Lemn", "3200.0000", "2027-01-12", [])], emise = new Map();
-let numar = 17;
+let numar = 17, email;
 globalThis.fetch = async (a, o) => {
   const u = String(a.url ?? a);
   if (u.startsWith("https://www.googleapis.com/oauth2/v3/certs")) return Response.json({ keys: [jwk] });
@@ -68,7 +68,7 @@ globalThis.fetch = async (a, o) => {
   return inapoi(a, o);
 };
 const mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"] });
-const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async () => {} }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, CARD_INTAI: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
+const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, CARD_INTAI: "1", EMAIL_PORNIT: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
 for (const s of readFileSync(new URL("../../Server/schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
 const TIP = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json" };
 const ASSETS = { fetch: async (c) => {
@@ -84,9 +84,12 @@ createServer(async (q, r) => {
   let a;
   try {
     if (u.pathname === "/test/bilet") a = new Response(await bilet(u.searchParams.get("email")));
+    else if (u.pathname === "/test/email") a = Response.json(email);
     else if (u.pathname === "/test/trec24") { await trec24(); a = new Response("ok"); }
     else if (u.pathname === "/test/fara-card") { await env.DB.prepare("UPDATE conturi SET proba_pana = ?").bind(acum() + 86400).run(); a = new Response("ok"); }
     else if (u.pathname === "/test/stripe") { const s = u.searchParams.get("s"), y = sesiuni.get(s); a = new Response(`<!doctype html><meta charset="utf-8"><h1>Stripe de probă</h1><p id="ce">${y["line_items[0][price]"]} ${y["subscription_data[trial_period_days]"] ?? "fara"} ${y["custom_text[submit][message]"]}</p><a href="/test/card?s=${s}">Card bun</a> <a href="/test/card?refuza=1&s=${s}">Card fără bani</a> <a href="/gata?anulat=1">Înapoi</a>`, { headers: { "Content-Type": "text/html" } }); }
+    // Pentru testele de pe telefon, unde pagina de plată se deschide în alt program: plătește ultima cerere.
+    else if (u.pathname === "/test/ultim") { const s = [...sesiuni.keys()].at(-1); platit(s, u.searchParams.has("refuza")); await env.DB.prepare("DELETE FROM limite").run(); await server.fetch(new Request(`http://x/gata?s=${s}`), env); a = new Response("ok"); }
     else if (u.pathname === "/test/card") { const s = u.searchParams.get("s"); platit(s, u.searchParams.has("refuza")); a = Response.redirect(`${u.origin}/gata?s=${s}`, 302); }
     else if (u.pathname === "/test/oblio") a = Response.json(cereri);
     else a = await site.fetch(new Request(u, { method: q.method, headers: q.headers, body: corp.length ? corp : undefined }), mediu);

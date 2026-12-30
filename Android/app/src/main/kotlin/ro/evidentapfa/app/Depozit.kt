@@ -25,7 +25,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Salvează întâi pe disc; dacă scrierea eșuează, evidența din memorie rămâne cea veche. */
     fun inlocuieste(noua: Evidenta) {
         check(eroareCitire == null) { "Fișierul vechi nu poate fi citit." }
-        if (!cont.acces) throw EroareCuMesaj("Perioada gratuită sau abonamentul s-a încheiat. Datele rămân în cont; ca să adaugi sau să modifici, alege un abonament din Acasă.")
+        if (!cont.acces) throw EroareCuMesaj("Contul este închis până la plată. Datele tale rămân în cont.")
         fisier?.writeBytes(noua.json().encodeToByteArray())
         evidenta = noua
         cont.schimbat()
@@ -113,6 +113,14 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         }
     }
     suspend fun facturiOblio(c: ContOblio, an: Int) = oblio.facturi(oblio.autentifica(c.email, c.cheie), c.firma.cif, Zi(an - 2, 1, 1), azi)
+
+    /** Scoate telefonul din cont, după ce tot ce e nou a ajuns acolo. */
+    suspend fun iesiDinCont(c: Context) {
+        cont.sincronizeaza(this)
+        if (cont.nesalvat && !cont.documenteOprite && cont.acces) throw EroareCuMesaj("Modificările nu au ajuns în cont. Verifică internetul și încearcă din nou.")
+        if (cont.documenteOprite && evidenta?.registru?.operatiuni.orEmpty().any { document(it.id) != null }) throw EroareCuMesaj("Documentele atașate sunt doar pe acest telefon, deci nu te scot din cont ca să nu le pierzi.")
+        cont.iesi(); IntrareGoogle.uita(c); golesteTelefonul(c)
+    }
 
     /** Golește telefonul. Dacă ceva nu se poate șterge, se oprește și registrul rămâne. */
     fun golesteTelefonul(context: Context?) {

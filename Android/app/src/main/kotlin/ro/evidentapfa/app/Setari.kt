@@ -35,7 +35,7 @@ import ro.evidentapfa.core.*
     val alege = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) try { restaurata = Evidenta.dinJson(c.citesteOcteti(u).decodeToString()) } catch (_: Exception) { erori.text = "Fișierul nu este o copie validă." } }
     restaurata?.let { r -> Confirma("Înlocuiești evidența?", "Copia are ${r.registru.operatiuni.size} operațiuni. Evidența actuală are ${e.registru.operatiuni.size} și se pierde dacă nu ai exportat-o.", "Înlocuiește", renunta = { restaurata = null }) { if (erori.incearca { d.inlocuieste(r) }) nav.popBackStack() } }
     if (iesi) Confirma("Ieși din cont?", if (d.cont.nesalvat) "Ultimele modificări nu au ajuns încă în cont. Conectează-te la internet înainte, altfel se pierd." else "Datele se șterg de pe acest telefon și rămân în contul tău. Le găsești când intri din nou.", "Ieși", renunta = { iesi = false }) {
-        lucru.launch { erori.incearca { d.cont.sincronizeaza(d); if (d.cont.nesalvat && !d.cont.documenteOprite && d.cont.acces) throw EroareCuMesaj("Modificările nu au ajuns în cont. Verifică internetul și încearcă din nou."); if (d.cont.documenteOprite && e.registru.operatiuni.any { d.document(it.id) != null }) throw EroareCuMesaj("Documentele atașate sunt doar pe acest telefon, deci nu te scot din cont ca să nu le pierzi."); d.cont.iesi(); IntrareGoogle.uita(c); d.golesteTelefonul(c) } }
+        lucru.launch { erori.incearca { d.iesiDinCont(c) } }
     }
     fun salveaza() = erori.incearca {
         if (salarii.isNotEmpty() && Bani.citeste(salarii) == null) throw EroareCuMesaj("Suma salariilor nu este corectă.")
@@ -51,9 +51,9 @@ import ro.evidentapfa.core.*
         d.cont.stare?.let { s -> grup("Contul tău", if (d.cont.documenteOprite) "Registrul este în cont. Documentele atașate rămân deocamdată doar pe acest telefon." else null) {
             RandText(s.email, Icons.Outlined.AccountCircle, when (d.cont.sincron) {
                 Cont.Sincron.salvat -> "Toate datele sunt salvate în cont"; Cont.Sincron.seSalveaza -> "Se salvează în cont…"; Cont.Sincron.faraInternet -> "Fără internet. Se salvează când revine."
-                Cont.Sincron.conflict -> "Alege ce variantă rămâne"; Cont.Sincron.faraAcces -> "Doar citire, până alegi un abonament"; Cont.Sincron.oprit -> "Nu s-a putut salva în cont. Apasă ca să încerci din nou."
+                Cont.Sincron.conflict -> "Alege ce variantă rămâne"; Cont.Sincron.faraAcces -> "Contul este închis până la plată"; Cont.Sincron.oprit -> "Nu s-a putut salva în cont. Apasă ca să încerci din nou."
             }) { lucru.launch { d.cont.sincronizeaza(d) } }
-            RandText("Abonament", Icons.Outlined.CreditCard, if (s.abonament) "Activ până pe ${ziua(s.accesPana)}" else if (d.cont.acces) "Perioada gratuită, ${ramas(s.accesPana)}" else "Perioada gratuită s-a încheiat", sageata = true) { nav.du("abonament") }
+            RandText("Abonament", Icons.Outlined.CreditCard, when (d.cont.abonare) { StareAbonament.activ -> "Activ până pe ${ziua(s.accesPana)}"; StareAbonament.proba -> "Gratuit până ${candva(s.seTaxeaza)}"; else -> "Perioada gratuită, ${ramas(s.accesPana)}" }, sageata = true) { nav.du("abonament") }
             RandText("Ieși din cont", Icons.AutoMirrored.Outlined.Logout) { iesi = true }
         } }
         grup("Activitate", if (x.profil.regim == Regim.norma) "Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate." else null) {

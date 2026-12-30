@@ -3,6 +3,10 @@ import Observation
 
 public struct StareCont: Codable, Equatable, Sendable {
     public var email: String, accesPana: Int64, proba: Bool, abonament: Bool, seOpreste: Bool
+    /// Lipsesc la un server sau un fișier mai vechi.
+    public var stare: String?, plan: String?, seTaxeaza: Int64?
+    public var anual: Bool { plan != "lunar" }
+    public var abonare: StareAbonament { .din(stare, accesPana: accesPana, abonament: abonament, acum: Int64(Date().timeIntervalSince1970)) }
 }
 
 /// Serverul a refuzat cererea, cu un mesaj pentru om.
@@ -241,9 +245,18 @@ public struct EroareCont: LocalizedError, Sendable {
     private struct Gol: Decodable {}
     private func pagina(_ cale: String, _ corp: [String: String] = [:]) async throws -> URL {
         let r: Adresa = try await cere("POST", cale, corp)
-        guard let u = URL(string: r.adresa), u.scheme == "https" else { throw EroareCont("Serverul a trimis un răspuns neașteptat. Încearcă mai târziu.") }
+        guard let u = URL(string: r.adresa), u.scheme == "https" || Self.deProba(u) else { throw EroareCont("Serverul a trimis un răspuns neașteptat. Încearcă mai târziu.") }
         return u
     }
+    private static func deProba(_ u: URL) -> Bool {
+        #if DEBUG
+        return u.host() == "localhost"
+        #else
+        return false
+        #endif
+    }
+    /// Oprește sau reia plata automată.
+    public func opreste(_ da: Bool) async throws { let c: Vedere = try await cere("POST", da ? "/opreste" : "/reia"); stare = c.stare; tineMinte() }
     public func adresaPlata(anual: Bool) async throws -> URL { try await pagina("/plata", ["plan": anual ? "anual" : "lunar"]) }
     public func adresaPortal() async throws -> URL { try await pagina("/portal") }
     public func retrage() async throws { let _: Gol = try await cere("POST", "/retragere"); try await improspateaza() }

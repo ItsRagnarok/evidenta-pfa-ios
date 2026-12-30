@@ -25,6 +25,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
 import kotlinx.coroutines.launch
 import ro.evidentapfa.core.*
 import java.time.Instant
@@ -40,6 +42,8 @@ import java.time.ZoneId
 /** Intrarea în cont, cu Google sau cu un cod primit pe email. Fără parolă, deci nimeni nu își pierde datele pentru că a uitat-o. */
 @Composable fun Intrare(cuGoogle: Boolean = IntrareGoogle.pornita, cuCod: Boolean = BuildConfig.COD_EMAIL) {
     val d = LocalDepozit.current
+    var cuEmail by rememberSaveable { mutableStateOf(cuCod) }
+    LaunchedEffect(Unit) { if (!cuEmail && cuGoogle) cuEmail = d.cont.areEmail() }
     var email by rememberSaveable { mutableStateOf("") }
     var cod by rememberSaveable { mutableStateOf("") }
     var trimis by rememberSaveable { mutableStateOf(false) }
@@ -64,15 +68,16 @@ import java.time.ZoneId
                     suspend fun gata() { d.cont.intraGoogle(adresa, bilet, d.evidenta != null); d.cont.sincronizeaza(d) }
                     if (d.evidenta != null && !d.cont.esteAlLui(adresa)) altCont = { gata() } else gata()
                 } }
-                if (cuCod || !cuGoogle) {
-                    if (cuGoogle) Text("sau cu un cod pe email", Modifier.align(Alignment.CenterHorizontally))
+                if (cuEmail || !cuGoogle) {
+                    if (cuGoogle) Text("sau", Modifier.align(Alignment.CenterHorizontally))
                     CampAlb("Emailul tău", email, KeyboardOptions(keyboardType = KeyboardType.Email)) { email = it }
-                    ButonAlb("Trimite-mi codul", '@' in email, lucreaza && !cuGoogle) { if (d.evidenta != null && !d.cont.esteAlLui(email)) altCont = { trimite() } else fa { trimite() } }
+                    ButonAlb("Continuă cu emailul", '@' in email, lucreaza && !cuGoogle) { if (d.evidenta != null && !d.cont.esteAlLui(email)) altCont = { trimite() } else fa { trimite() } }
                 }
-                Text("Prima dată o încerci gratuit, fără card. Datele se păstrează criptat în contul tău și le găsești pe orice telefon.", style = MaterialTheme.typography.bodyMedium)
+                Text("Fără parolă. Contul se face singur la prima intrare.", style = MaterialTheme.typography.bodyMedium)
+                Text("Primele 24 de ore sunt gratuite: pui cardul, dar plătești 0 lei și poți opri oricând. Datele se păstrează criptat în contul tău și le găsești pe orice telefon.", style = MaterialTheme.typography.bodyMedium)
                 TextButton({ erori.incearca { Export.pagina(context, CONFIDENTIALITATE) } }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White), contentPadding = PaddingValues(0.dp)) { Text("Politica de confidențialitate") }
             } else {
-                TitluAlb("Scrie codul", "L-am trimis la ${email.trim()}. Este bun 10 minute. Dacă nu îl vezi, caută și în Spam.")
+                TitluAlb("Scrie codul", "Ți-am trimis un email la ${email.trim()}, cu un cod de 6 cifre. Este bun 10 minute. Dacă nu îl vezi, caută și în Spam.")
                 CampAlb("Codul din email", cod, KeyboardOptions(keyboardType = KeyboardType.NumberPassword)) { n -> cod = n.filter { it.isDigit() }.take(6); if (cod.length == 6 && !lucreaza) intra() }
                 ButonAlb("Intră", cod.length == 6, lucreaza, f = ::intra)
                 Row { for ((t, f) in listOf<Pair<String, () -> Unit>>("Trimite alt cod" to { fa { trimite() } }, "Schimbă emailul" to { trimis = false }))
@@ -95,6 +100,78 @@ const val CONFIDENTIALITATE = "https://tincont.electrofield.ro/confidentialitate
         text = { Text("Pe telefon: ${descrie(d.evidenta)}.\nÎn cont: ${descrie(x)}.\n\nRămâne una singură. Dacă ai adăugat ceva doar în cealaltă, adaugi din nou după aceea.") })
 }
 
+fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.systemDefault()); return Abonare.candva(Zi.din(t.toLocalDate()), t.hour, t.minute, Zi.azi()) }
+
+@Composable private fun Planuri(anual: Boolean, alege: (Boolean) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    for ((t, sub, a) in listOf(Triple("Un an", Abonare.AN_DETALIU, true), Triple("O lună", "Fără obligații", false))) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(2.dp, if (anual == a) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)).selectable(anual == a) { alege(a) }.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        RadioButton(anual == a, null); Column(Modifier.weight(1f)) { Text(t, fontWeight = FontWeight.Bold); Text(sub, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }; Text(Abonare.pret(a), style = stilSuma(true))
+    }
+}
+@Composable private fun ButonContur(t: String, activ: Boolean, culoare: Color = MaterialTheme.colorScheme.primary, f: () -> Unit) = OutlinedButton(f, Modifier.fillMaxWidth().heightIn(min = 52.dp), activ, RoundedCornerShape(16.dp), ButtonDefaults.outlinedButtonColors(contentColor = culoare), border = androidx.compose.foundation.BorderStroke(2.dp, culoare)) { Text(t, style = MaterialTheme.typography.titleMedium) }
+@Composable private fun Iesire(lucreaza: Boolean, fa: (suspend () -> Unit) -> Unit) { val d = LocalDepozit.current; val c = LocalContext.current; TextButton({ fa { d.iesiDinCont(c) } }, enabled = !lucreaza) { Text("Ieși din cont (${d.cont.stare?.email.orEmpty()})") } }
+
+/** Contul nou alege abonamentul și pune cardul. Azi plătește 0 lei, iar după 24 de ore se ia suma aleasă. */
+@Composable fun CardIntai() {
+    val d = LocalDepozit.current
+    val context = LocalContext.current
+    val c = rememberCoroutineScope()
+    val erori = rememberErori()
+    var anual by rememberSaveable { mutableStateOf(true) }
+    var lucreaza by remember { mutableStateOf(false) }
+    fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
+    @Composable fun pas(culoare: Color, t: String, s: String, lei: String) = Row(Modifier.padding(16.dp, 10.dp), Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.padding(top = 4.dp).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape).background(culoare)); Column(Modifier.weight(1f)) { Text(t, fontWeight = FontWeight.Bold); Text(s, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }; Text(lei, style = stilSuma(true))
+    }
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) {
+            Logo()
+            TitluAlb("Încearcă gratuit", "Ai 24 de ore gratuite, cu tot inclus. Alege ce urmează după ele.")
+            Planuri(anual) { anual = it }
+            Grup { pas(Cobalt, "Azi", "Folosești tot", "0 lei"); pas(Portocaliu, candva(System.currentTimeMillis() / 1000 + 86_400).replaceFirstChar { it.uppercase() }, "Începe abonamentul, dacă nu îl oprești până atunci", Abonare.pret(anual)) }
+            ButonMare("Începe cele 24 de ore gratuite", lucreaza = lucreaza) { fa { Export.pagina(context, d.cont.adresaPlata(anual)) } }
+            Nota(Abonare.EXPLICATIE)
+            TextButton({ fa { d.cont.improspateaza(); if (!d.cont.acces) throw EroareCuMesaj("Plata nu a ajuns încă. Încearcă peste câteva secunde.") } }, enabled = !lucreaza) { Text("Am pus cardul, verifică din nou") }
+            Iesire(lucreaza, ::fa)
+        }
+    }
+}
+
+/** Contul închis: datele rămân, se pot exporta, iar plata îl redeschide. */
+@Composable fun ContInchis() {
+    val nav = androidx.navigation.compose.rememberNavController()
+    NavHost(nav, "inchis") { composable("inchis") { Inchis { nav.du("sterge") } }; composable("sterge") { StergeTotEcran(nav) } }
+}
+@Composable private fun Inchis(sterge: () -> Unit) {
+    val d = LocalDepozit.current
+    val s = d.cont.stare ?: return
+    val st = d.cont.abonare ?: return
+    val context = LocalContext.current
+    val c = rememberCoroutineScope()
+    val erori = rememberErori()
+    var lucreaza by remember { mutableStateOf(false) }
+    fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
+    fun verifica() = fa { d.cont.improspateaza(); if (!d.cont.acces) throw EroareCuMesaj("Plata nu a ajuns încă. Încearcă peste câteva secunde.") }
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.safeDrawingPadding().padding(20.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(32.dp))
+            Patrat(Portocaliu, 76.dp) { Icon(Icons.Outlined.Lock, null, Modifier.size(36.dp)) }
+            Text("Contul este închis", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+            Text(Abonare.motiv(st, s.anual), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+            if (st == StareAbonament.deVerificat) ButonMare("Verifică din nou", lucreaza = lucreaza) { verifica() }
+            else {
+                fun text(a: Boolean) = "Plătește ${Abonare.pret(a)} ${if (a) "pe an" else "pe lună"}"
+                ButonMare(text(s.anual), lucreaza = lucreaza) { fa { Export.pagina(context, d.cont.adresaPlata(s.anual)) } }
+                ButonContur(text(!s.anual), !lucreaza) { fa { Export.pagina(context, d.cont.adresaPlata(!s.anual)) } }
+                TextButton({ verifica() }, enabled = !lucreaza) { Text("Am plătit, verifică din nou") }
+            }
+            Text("Datele tale sunt păstrate în siguranță.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            d.evidenta?.let { e -> TextButton({ erori.incearca { Export.trimite(context, Export.copie(context, e, d.azi)) } }) { Text("Exportă o copie a datelor") }; TextButton(sterge) { Text("Șterge contul") } }
+            Iesire(lucreaza, ::fa)
+        }
+    }
+}
+
 @Composable fun AbonamentEcran(nav: NavHostController) {
     val d = LocalDepozit.current
     val s = d.cont.stare
@@ -104,37 +181,47 @@ const val CONFIDENTIALITATE = "https://tincont.electrofield.ro/confidentialitate
     var anual by rememberSaveable { mutableStateOf(true) }
     var lucreaza by remember { mutableStateOf(false) }
     var retrage by remember { mutableStateOf(false) }
+    var opreste by remember { mutableStateOf(false) }
     fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
-    if (retrage) Confirma("Te retragi din contract?", "Abonamentul se oprește acum și primești banii înapoi pe cardul cu care ai plătit. Se poate în primele 14 zile. Datele rămân în cont și le poți descărca.", "Retrage-mă", renunta = { retrage = false }) { fa { d.cont.retrage() } }
+    if (retrage) Confirma("Te retragi din contract?", "Abonamentul se oprește acum, contul se închide și primești banii înapoi pe cardul cu care ai plătit. Se poate în primele 14 zile. Datele rămân în cont și le poți descărca.", "Retrage-mă", renunta = { retrage = false }) { fa { d.cont.retrage() } }
+    if (opreste && s != null) Confirma("Oprești abonamentul?", "Nu se ia niciun ban. Folosești aplicația până ${candva(s.seTaxeaza)}, iar datele rămân în cont.", "Oprește", renunta = { opreste = false }) { fa { d.cont.opreste(true) } }
+    @Composable fun card(continut: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Cobalt).padding(20.dp), Arrangement.spacedBy(12.dp), content = continut)
     Ecran("Abonament", { nav.inapoi() }) {
         if (s == null) return@Ecran
-        if (s.abonament) {
-            grup(subsol = if (s.seOpreste) "Abonamentul nu se mai reînnoiește. Până atunci ai acces la tot." else "Se reînnoiește singur. Îl oprești oricând.") { RandSuma("ȚinCont", "Activ", "Până pe ${ziua(s.accesPana)}", tare = true) }
-            grup {
-                RandText("Gestionează abonamentul", Icons.Outlined.CreditCard, "Cardul, facturile și oprirea, pe pagina Stripe", activ = !lucreaza) { fa { Export.pagina(context, d.cont.adresaPortal()) } }
-                RandText("Retrage-te din contract", Icons.AutoMirrored.Outlined.Undo, "În primele 14 zile, cu banii înapoi", activ = !lucreaza) { retrage = true }
+        when (d.cont.abonare) {
+            StareAbonament.proba -> {
+                item { card {
+                    Text("Gratuit până ${candva(s.seTaxeaza)}", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(if (s.seOpreste) "Ai oprit abonamentul. Nu se ia niciun ban, iar contul se închide atunci." else "După aceea se plătesc ${Abonare.pret(s.anual)} pentru ${if (s.anual) "un an" else "o lună"}.", color = Color.White)
+                } }
+                if (s.seOpreste) item { ButonMare("Continuă cu abonamentul", lucreaza = lucreaza) { fa { d.cont.opreste(false) } } }
+                grup { RandText("Cardul și facturile", Icons.Outlined.CreditCard, "Pe pagina Stripe", activ = !lucreaza) { fa { Export.pagina(context, d.cont.adresaPortal()) } } }
+                if (!s.seOpreste) {
+                    item { ButonContur("Oprește, nu vreau să plătesc", !lucreaza, MaterialTheme.colorScheme.error) { opreste = true } }
+                    item { Nota("Dacă oprești acum, nu se ia niciun ban. Folosești aplicația până la sfârșitul celor 24 de ore, iar datele rămân în cont.") }
+                }
             }
-            return@Ecran
-        }
-        item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Cobalt).padding(20.dp), Arrangement.spacedBy(12.dp)) {
-                Text(if (d.cont.acces) "Perioada gratuită: ${ramas(s.accesPana)}" else "Perioada gratuită s-a încheiat", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                for (t in listOf("Registrul, taxele și termenele, explicate pas cu pas", "Încasările vin singure din Oblio", "Extrasul bancar, pus pe categorii", "Bonuri și facturi citite automat", "Datele în siguranță în contul tău, pe orice telefon"))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Icon(Icons.Outlined.Check, null, tint = Portocaliu); Text(t, color = Color.White) }
+            StareAbonament.activ -> {
+                grup(subsol = if (s.seOpreste) "Abonamentul nu se mai reînnoiește. Până atunci ai acces la tot." else "Se reînnoiește singur. Îl oprești oricând.") { RandSuma("ȚinCont", Abonare.pret(s.anual), "Activ până pe ${ziua(s.accesPana)}", tare = true) }
+                grup {
+                    RandText("Gestionează abonamentul", Icons.Outlined.CreditCard, "Cardul, facturile și oprirea, pe pagina Stripe", activ = !lucreaza) { fa { Export.pagina(context, d.cont.adresaPortal()) } }
+                    RandText("Retrage-te din contract", Icons.AutoMirrored.Outlined.Undo, "În primele 14 zile, cu banii înapoi", activ = !lucreaza) { retrage = true }
+                }
+            }
+            else -> {
+                item { card {
+                    Text("Perioada gratuită: ${ramas(s.accesPana)}", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    for (t in listOf("Registrul, taxele și termenele, explicate pas cu pas", "Facturile din Oblio, legate de bancă", "Extrasul bancar, pus pe categorii", "Bonuri și facturi citite automat", "Datele în siguranță în contul tău, pe orice telefon"))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Icon(Icons.Outlined.Check, null, tint = Portocaliu); Text(t, color = Color.White) }
+                } }
+                item { Planuri(anual) { anual = it } }
+                item { ButonMare("Continuă la plată", lucreaza = lucreaza) { fa { Export.pagina(context, d.cont.adresaPlata(anual)) } } }
+                item { Nota("Plata se face pe pagina Stripe, în siguranță. Se reînnoiește singur și îl oprești oricând. Dacă nu continui, contul se închide la sfârșitul perioadei gratuite, iar datele rămân păstrate.") }
+                item { TextButton({ fa { d.cont.improspateaza() } }, enabled = !lucreaza) { Text("Am plătit, verifică din nou") } }
             }
         }
-        item {
-            @Composable fun plan(t: String, p: String, sub: String, a: Boolean) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(2.dp, if (anual == a) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)).selectable(anual == a) { anual = a }.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                RadioButton(anual == a, null); Column(Modifier.weight(1f)) { Text(t, fontWeight = FontWeight.Bold); Text(sub, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }; Text(p, style = stilSuma(true))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { plan("Un an", Preturi.AN, Preturi.AN_DETALIU, true); plan("O lună", Preturi.LUNA, "Fără obligații", false) }
-        }
-        item { ButonMare("Continuă la plată", lucreaza = lucreaza) { fa { Export.pagina(context, d.cont.adresaPlata(anual)) } } }
-        item { Nota("Plata se face pe pagina Stripe, în siguranță. Se reînnoiește singur și îl oprești oricând. Dacă nu continui, datele rămân în cont: le vezi și le exporți, dar nu mai poți adăuga.") }
-        item { TextButton({ fa { d.cont.improspateaza() } }, enabled = !lucreaza) { Text("Am plătit, verifică din nou") } }
     }
 }
-object Preturi { const val LUNA = "29,99 lei"; const val AN = "249,99 lei"; const val AN_DETALIU = "20,83 lei pe lună, cu 109,89 lei mai puțin" }
 fun ziua(s: Long) = Zi.din(Instant.ofEpochSecond(s).atZone(ZoneId.systemDefault()).toLocalDate()).text
 fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 1000).coerceAtLeast(0) / 60; return if (m >= 2 * 1440) "încă ${m / 1440} zile" else if (m >= 120) "încă ${m / 60} ore" else "încă $m minute" }
 

@@ -165,7 +165,7 @@ const curatHTML = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 /** Mesajul întreg, ca text și ca pagină simplă cu un buton. */
 function mesajEmail(env, m) {
   const hotar = `tincont-${crypto.randomUUID()}`, linii = (x) => b64(x).replace(/.{1,76}/g, "$&\r\n");
-  const html = `<!doctype html><html lang="ro"><body style="margin:0;background:#f1f2fa;font:17px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#11132b"><div style="max-width:480px;margin:0 auto;padding:28px 20px"><div style="background:#2337e0;color:#fff;font-weight:800;font-size:20px;padding:18px 24px;border-radius:18px 18px 0 0">ȚinCont</div><div style="background:#fff;padding:24px;border-radius:0 0 18px 18px">${m.text.split("\n\n").map((x) => `<p style="margin:0 0 16px">${curatHTML(x).replace(/\n/g, "<br>")}</p>`).join("")}${m.buton ? `<a href="${m.adresa}" style="display:block;background:#2337e0;color:#fff;text-align:center;text-decoration:none;font-weight:700;padding:16px;border-radius:14px">${curatHTML(m.buton)}</a>` : ""}</div></div></body></html>`;
+  const html = `<!doctype html><html lang="ro"><body style="margin:0;background:#f1f2fa;font:17px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#11132b"><div style="max-width:480px;margin:0 auto;padding:28px 20px"><div style="background:#2337e0;color:#fff;font-weight:800;font-size:20px;padding:18px 24px;border-radius:18px 18px 0 0">ȚinCont</div><div style="background:#fff;padding:24px;border-radius:0 0 18px 18px">${m.text.split("\n\n").map((x) => `<p style="margin:0 0 16px">${curatHTML(x).replace(/\n/g, "<br>")}</p>`).join("")}${m.buton ? `<a href="${curatHTML(m.adresa)}" style="display:block;background:#2337e0;color:#fff;text-align:center;text-decoration:none;font-weight:700;padding:16px;border-radius:14px">${curatHTML(m.buton)}</a>` : ""}</div></div></body></html>`;
   return [`From: ${antet("ȚinCont")} <${env.SMTP_CONT}>`, `To: <${m.to}>`, ...(env.EMAIL_CONTACT ? [`Reply-To: <${env.EMAIL_CONTACT}>`] : []), `Subject: ${antet(m.subject)}`, `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: <${crypto.randomUUID()}@${env.SMTP_CONT.split("@")[1]}>`, "Auto-Submitted: auto-generated", "MIME-Version: 1.0", `Content-Type: multipart/alternative; boundary="${hotar}"`, "",
     `--${hotar}`, "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64", "", linii(m.text + (m.buton ? `\n\n${m.buton}: ${m.adresa}` : "")),
@@ -209,7 +209,9 @@ async function trimiteCod(cerere, env) {
   try {
     await trimiteEmail(env, {
       to: email, subject: `${cod} este codul tău ȚinCont`,
-      text: `Codul tău de intrare în ȚinCont este ${cod}.\n\nEste bun 10 minute. Nu îl da nimănui: noi nu îl cerem niciodată.\nDacă nu ai cerut tu codul, ignoră mesajul.`,
+      text: `Apasă butonul ca să intri în ȚinCont. Dacă ești în aplicația de pe telefon, scrie acolo codul ${cod}.\n\nButonul și codul sunt bune 10 minute. Nu le da nimănui: noi nu le cerem niciodată.\nDacă nu ai cerut tu să intri, ignoră mesajul.`,
+      // Adresa și codul stau după #, deci nu ajung la niciun server când se deschide pagina.
+      buton: "Intră în cont", adresa: `https://tincont.electrofield.ro/app/#/intra/${encodeURIComponent(email)}/${cod}`,
     });
   } catch (e) { console.error("email", e?.code ?? e?.message); throw new Eroare(502, "Nu am putut trimite emailul. Verifică adresa sau încearcă mai târziu."); }
   return json({ ok: true });
@@ -429,7 +431,8 @@ const pagina = (titlu, mesaj) => new Response(`<!doctype html><html lang="ro"><m
 async function raspunde(cerere, env) {
   const u = new URL(cerere.url), ruta = `${cerere.method} ${u.pathname}`;
   switch (ruta) {
-    case "GET /": return json({ serviciu: "ȚinCont" });
+    // Aplicațiile arată intrarea cu email doar când emailurile chiar pleacă.
+    case "GET /": return json({ serviciu: "ȚinCont", email: !!(env.SMTP_PAROLA || env.EMAIL_PORNIT) });
     case "GET /gata": return u.searchParams.has("anulat") ? pagina("Plata nu s-a făcut", "Nu s-a luat niciun ban. Poți încerca din nou din aplicație.") : (await dupaPlata(env, u.searchParams.get("s")), pagina("Mulțumim!", "Contul tău este gata. Întoarce-te în aplicație."));
     case "POST /cod": return trimiteCod(cerere, env);
     case "POST /intra": return intra(cerere, env);

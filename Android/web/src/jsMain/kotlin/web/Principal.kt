@@ -12,6 +12,8 @@ private val file = listOf(Fila("acasa", "Acasă", "home"), Fila("registru", "Reg
 private var ruta = ""
 private var ecran: Ecran? = null
 private var plecarePermisa = false
+/** Butonul din email, apăsat înainte ca pagina să fie gata. */
+private var dinEmail: String? = null
 fun du(r: String) { window.location.hash = "/$r" }
 /** Pleacă fără să mai întrebe, după ce s-a salvat. */
 fun gataEcran(r: String) { plecarePermisa = true; if (r == ruta) { plecarePermisa = false; ecran = ecranul(r); deseneaza() } else du(r) }
@@ -31,6 +33,7 @@ private fun ecranul(r: String): Ecran {
 }
 private fun citesteRuta() {
     val r = window.location.hash.removePrefix("#/").ifEmpty { "acasa" }
+    if (r.startsWith("intra/")) { ruta = "acasa"; ecran = null; dinEmail = r; if (S.pornita) { dinEmail = null; intraDinEmail(r) }; return }
     if (r == ruta && ecran != null) return
     if (ecran?.schimbat == true && !plecarePermisa) {
         val tinta = r
@@ -105,6 +108,7 @@ fun porneste() {
     S.lucru.launch {
         try { S.improspateaza() } catch (e: Throwable) { if (e !is Refuz || e.cod != 401) { console.error(e); S.eroare = e.mesaj; deseneaza(); return@launch } }
         S.pornita = true; deseneaza()
+        dinEmail?.let { dinEmail = null; intraDinEmail(it) }
         S.verificaOblio()
     }
 }
@@ -115,7 +119,7 @@ fun main() {
     window.addEventListener("beforeunload", { if (ecran?.schimbat == true && S.cont != null) { it.preventDefault(); it.asDynamic().returnValue = "" } })
     // La întoarcerea în filă poate exista ceva nou de pe telefon sau un abonament abia plătit.
     document.addEventListener("visibilitychange", {
-        if (document.asDynamic().visibilityState == "visible" && S.pornita && S.cont != null && !S.lucreaza) S.lucru.launch { try { S.improspateaza(); deseneaza(); S.verificaOblio() } catch (_: Throwable) { deseneaza() } }
+        if (document.asDynamic().visibilityState == "visible" && S.pornita && !S.lucreaza) S.lucru.launch { try { S.improspateaza(); deseneaza(); S.verificaOblio() } catch (_: Throwable) { deseneaza() } }
     })
     porneste(); deseneaza()
 }

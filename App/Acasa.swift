@@ -15,7 +15,7 @@ struct Acasa: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         if e.profil.regim == .real { real(s, t?.total ?? .zero) } else { norma(e, s.venitBrut, t) }
-                        if let s = depozit.cont.stare, !s.abonament { anuntAbonament(s) }
+                        if let s = depozit.cont.stare { anuntAbonament(s) }
                         if let i = depozit.noiOblio { anuntOblio(i) }
                         if depozit.facturi != nil { anuntFacturi(depozit.deIncasat) }
                         DeFacut(evidenta: e)
@@ -46,8 +46,8 @@ struct Acasa: View {
         let text = tarzie.map { "\($0.client) întârzie \(zile($0.intarziere(depozit.azi)))" } ?? (l.isEmpty ? "Toate sunt plătite. Emite una nouă." : l.count == 1 ? "O factură neplătită încă" : "\(l.count) facturi neplătite încă")
         return anunt(titlu, text, "anunt-facturi") { abonament.cuAcces { facturi = true } }
     }
-    private func anuntAbonament(_ s: StareCont) -> some View {
-        anunt(depozit.cont.acces ? "Perioada gratuită: \(ramas(s.accesPana))" : "Perioada gratuită s-a încheiat", depozit.cont.acces ? "Vezi abonamentul" : "Datele sunt în siguranță. Alege un abonament ca să continui.", "anunt-abonament") { abonament.arataOferta = true }
+    @ViewBuilder private func anuntAbonament(_ s: StareCont) -> some View {
+        if let x = Abonare.anunt(s.abonare, anual: s.anual, seOpreste: s.seOpreste, ramas: ramas(s.abonare == .proba ? s.seTaxeaza ?? s.accesPana : s.accesPana), candva: candva(s.seTaxeaza ?? 0)) { anunt(x.titlu, x.text, "anunt-abonament") { abonament.arataOferta = true } }
     }
     private func anunt(_ titlu: String, _ text: String, _ id: String, _ f: @escaping () -> Void) -> some View {
         Button(action: f) {
