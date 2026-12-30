@@ -143,7 +143,7 @@ export default {
     if (p.startsWith("/web/")) return web(cerere, env, u);
     // Legăturile din emailuri: Android le deschide direct în aplicație, dacă e instalată. În rest, ajung aici.
     if (p === "/deschide" || p.startsWith("/deschide/")) return Response.redirect(`${u.origin}/app/${p === "/deschide/abonament" ? "#/abonament" : ""}`, 302);
-    if (p === "/.well-known/assetlinks.json") return Response.json([{ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: "ro.evidentapfa.app", sha256_cert_fingerprints: [SEMNATURA] } }]);
+    if (p === "/.well-known/assetlinks.json") return Response.json([{ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: "ro.tincont.app", sha256_cert_fingerprints: [SEMNATURA] } }]);
     if (p === "/google" && cerere.method === "POST") return dinGoogle(cerere);
     if (p === "/descarca") return Response.redirect(u.origin + "/TinCont.apk", 302);
     if (p === "/descarca-pc") return Response.redirect(u.origin + "/TinCont-PC.apk", 302);

@@ -118,7 +118,7 @@ const poza = (p, n) => p.screenshot({ path: `${P}/${n}.png` });
   const g = async (t) => (await fetch(U + "/google", { method: "POST", body: new URLSearchParams({ id_token: t }) })).text(); assert((await g("a.b-_1.c")).includes('url=tincont://google?bilet=a.b-_1.c"')); assert(!(await g('a.b.c"><script>')).includes("bilet="));
   // Legăturile din emailuri, când aplicația Android nu e instalată
   for (const [de, la] of [["/deschide", "/app/"], ["/deschide/abonament", "/app/#/abonament"]]) assert((await fetch(U + de, { redirect: "manual" })).headers.get("location").endsWith(la));
-  assert.equal((await (await fetch(U + "/.well-known/assetlinks.json")).json())[0].target.package_name, "ro.evidentapfa.app");
+  assert.equal((await (await fetch(U + "/.well-known/assetlinks.json")).json())[0].target.package_name, "ro.tincont.app");
 
   // Alt cont nu vede nimic; perioada încheiată lasă doar citirea
   const z = await nou(); await z.addInitScript(() => { window.emailProba = "ion@gmail.com"; }); await z.goto(U + "/app/"); await but(z, "Continuă cu Google").click(); await card(z, /Un an/, "Card fără bani"); await z.getByRole("heading", { name: "Ce formă ai?" }).waitFor(); console.log("alt cont: gol");
