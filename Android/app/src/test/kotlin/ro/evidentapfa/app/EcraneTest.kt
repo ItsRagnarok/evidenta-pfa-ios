@@ -143,7 +143,7 @@ private fun stareCont(stare: String, pana: Long, seOpreste: Boolean = false, anu
             r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { Radacina() } } }
             astept("50,82 lei"); poza("37a-panou-gol"); apasa("Clienți, 2"); astept("maria@exemplu.ro"); r.onAllNodesWithText("Fără card 0").assertCountEquals(0); r.onAllNodesWithText("Ce formă ai?").assertCountEquals(0); poza("37-administrare"); apasa("maria@exemplu.ro"); astept("249,99 lei, pe an"); poza("38-client")
             apasa("Oprește reînnoirea"); exista("Nu se mai iau bani."); r.onAllNodes(hasText("Oprește reînnoirea") and hasClickAction()).onLast().performClick(); r.waitUntil(10_000) { cereri.any { it.startsWith("POST /admin/actiune") && "opreste" in it && "a-1" in it } }
-            r.waitForIdle(); apasa("3 zile"); poza("38b-zile"); apasa("Salvează zilele"); r.waitUntil(10_000) { cereri.any { "gratuit-3" in it } }; r.waitForIdle()
+            r.waitUntil(10_000) { r.onAllNodes(hasText("Salvează zilele") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }; apasa("3 zile"); poza("38b-zile"); apasa("Salvează zilele"); r.waitUntil(10_000) { cereri.any { "gratuit-3" in it } }; r.waitForIdle()
             // Aplicația clientului, cu date inventate. O plată adăugată acolo nu ajunge nicăieri.
             apasa("Vezi ca el"); astept("Așa vede maria@exemplu.ro"); astept("după taxe"); val n = cereri.size; apasa("Registru"); astept("Studio Nord SRL"); assertEquals(n, cereri.size); assertNull(d.evidenta); apasa("Ieși"); r.waitForIdle(); r.onAllNodesWithText("Așa vede", substring = true).assertCountEquals(0)
             simbol("Înapoi"); astept("Fac și evidența mea"); apasa("Fac și evidența mea"); astept("Care e CUI-ul tău?")
