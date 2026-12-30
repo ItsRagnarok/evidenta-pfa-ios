@@ -21,6 +21,7 @@ fun acum() = (kotlin.js.Date.now() / 1000).toLong()
 /** Vorbește cu serverul prin adresa site-ului. Cheia contului stă într-un cookie pe care pagina nu îl poate citi. */
 object Server {
     suspend fun brut(metoda: String, cale: String, corp: dynamic = null, tip: String = "application/json"): org.w3c.fetch.Response {
+        if (S.previzualizare) throw EroareCuMesaj(PREVIZUALIZARE)
         val antete: dynamic = js("({})")
         antete["X-TinCont"] = "1"
         if (corp != null) antete["Content-Type"] = tip
@@ -35,9 +36,14 @@ object Server {
 fun JsonObject.text(k: String) = getValue(k).jsonPrimitive.content
 fun corp(vararg c: Pair<String, String>) = JsonObject(c.associate { (k, v) -> k to JsonPrimitive(v) })
 
+const val PREVIZUALIZARE = "Asta e doar o previzualizare, cu date de exemplu. Aici nu se plătește și nu se trimite nimic."
+
 /** Starea aplicației. În browser nu rămâne nimic salvat: datele sunt în cont, iar aici doar cât e pagina deschisă. */
 object S {
     val lucru = MainScope()
+    /** Administratorul vede aplicația ca un client: starea contului e a clientului, datele sunt inventate și nimic nu pleacă de aici. */
+    var previzualizare = false; private set
+    fun arataCa(c: JsonObject) { previzualizare = true; uitaOblio(); documente = emptySet(); evidenta = Exemplu.evidenta(azi); an = azi.an; pune(c); uitaEcranul() }
     var pornita = false
     var cont: StareCont? = null
     var evidenta: Evidenta? = null
@@ -67,6 +73,8 @@ object S {
         lucreaza = true; deseneaza()
         lucru.launch { try { f() } catch (e: Throwable) { if (e !is Refuz || e.cod != 401) { if (e.mesaj.startsWith("Ceva")) console.error(e); eroare = e.mesaj } } finally { lucreaza = false; deseneaza() } }
     }
+    /** Ce încarcă un ecran când se deschide. Dacă ecranul dinainte încă lucrează, îi așteaptă rândul, altfel ar rămâne gol. */
+    fun laDeschidere(f: suspend () -> Unit) { lucru.launch { while (lucreaza) delay(40); fa(f) } }
     fun incearca(f: () -> Unit) { try { f() } catch (e: Throwable) { eroare = e.mesaj }; deseneaza() }
     fun spune(t: String) { mesaj = t; deseneaza(); lucru.launch { delay(3_500); if (mesaj == t) { mesaj = null; deseneaza() } } }
 
@@ -75,6 +83,7 @@ object S {
     fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true) }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */
     suspend fun improspateaza() {
+        if (previzualizare) return
         azi = Zi.azi()
         val c = Server.cere("GET", "/cont")
         val r = c.text("revizie").toInt()
@@ -97,6 +106,7 @@ object S {
     suspend fun modifica(f: (Evidenta?) -> Evidenta) {
         if (eroareCitire != null) throw EroareCuMesaj(eroareCitire!!)
         if (!acces) throw EroareCuMesaj("Contul este închis până la plată. Datele tale rămân în cont.")
+        if (previzualizare) { evidenta = f(evidenta); return }
         repeat(4) {
             val n = f(evidenta)
             try {
@@ -160,7 +170,7 @@ object S {
     fun pornesteOblio() { lucru.launch { verificaOblio() } }
     /** Încasări noi și facturi netrimise, găsite singure cel mult o dată pe oră. Fără succes nu deranjează. */
     suspend fun verificaOblio() {
-        if (evidenta == null || !acces || acum() - ultimaOblio < 3_600) return
+        if (previzualizare || evidenta == null || !acces || acum() - ultimaOblio < 3_600) return
         ultimaOblio = acum()
         try {
             iaFirmaOblio(); if (firmaOblio == null) return

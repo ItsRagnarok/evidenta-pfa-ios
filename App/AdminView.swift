@@ -178,14 +178,22 @@ struct ClientView: View {
     @State private var lucreaza = false
     @State private var mesaj: String?
     @State private var eroare: String?
+    @State private var zile = ""
+    @State private var vedere: Vedere?
+    private struct Vedere: Identifiable { let id = UUID(), stare: StareCont }
 
     var body: some View {
         List {
             Section { Text(email).font(.headline).textSelection(.enabled) }
             if let date {
                 Section("Cont") { ForEach(date.randuri) { LabeledContent($0.nume, value: $0.valoare) } }
-                if !date.actiuni.isEmpty {
-                    Section { ForEach(date.actiuni) { a in Button(a.nume, systemImage: simbol(a.cheie), role: a.periculos ? .destructive : nil) { actiune = a } } }
+                if let v = date.vedere {
+                    Section { Button("Vezi ca el", systemImage: "eye") { vedere = Vedere(stare: v) } } footer: { Text("Se deschide aplicația exact cum e la el acum, cu date de exemplu în loc de registrul lui.") }
+                }
+                if let z = date.zile { zileGratuite(z).disabled(lucreaza) }
+                let actiuni = date.actiuni.filter { date.zile == nil || !$0.cheie.hasPrefix("gratuit") }
+                if !actiuni.isEmpty {
+                    Section { ForEach(actiuni) { a in Button(a.nume, systemImage: simbol(a.cheie), role: a.periculos ? .destructive : nil) { actiune = a } } }
                     header: { Text("Ce poți face") } footer: { Text("Registrul și documentele clientului nu se văd aici.") }
                         .disabled(lucreaza)
                 }
@@ -197,6 +205,7 @@ struct ClientView: View {
         }
         .navigationTitle("Client").navigationBarTitleDisplayMode(.inline)
         .task { await ia() }
+        .fullScreenCover(item: $vedere) { v in Previzualizare(stare: v.stare) }
         .alert(actiune.map { "\($0.nume)?" } ?? "", isPresented: Binding(get: { actiune != nil }, set: { if !$0 { actiune = nil } }), presenting: actiune) { a in
             Button(a.nume, role: a.periculos ? .destructive : nil) { fa(a) }
             Button("Renunță", role: .cancel) {}
@@ -204,20 +213,52 @@ struct ClientView: View {
         .alert(mesaj ?? "", isPresented: Binding(get: { mesaj != nil }, set: { if !$0 { mesaj = nil } })) { Button("OK", role: .cancel) { if date == nil { inchide() } } }
         .alert("Nu a mers", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
     }
-    private func ia() async { do { date = try await depozit.cont.client(id) } catch { if !Task.isCancelled { eroare = error.mesajCont } } }
-    private func fa(_ a: ContClient.Actiune) {
+    private func zileGratuite(_ z: ContClient.Zile) -> some View {
+        Section {
+            LabeledContent("Câte zile, de acum") { TextField("0", text: $zile).keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityIdentifier("zile-gratuite") }
+            HStack(spacing: 8) { ForEach([1, 2, 3, 7, 30], id: \.self) { n in
+                Button("\(n)") { zile = "\(n)" }.buttonStyle(.bordered).tint(zile == "\(n)" ? Color.accentColor : .secondary).frame(maxWidth: .infinity).accessibilityLabel(n == 1 ? "O zi" : "\(n) zile")
+            } }
+            Button("Salvează zilele", systemImage: "gift") { if let n = Int(zile) { trimite("gratuit-\(n)") } }.disabled(!(Int(zile).map { (z.min...z.max).contains($0) } ?? false))
+        } header: { Text("Zile gratuite") } footer: { Text(z.text) }
+    }
+    private func ia() async { do { let d = try await depozit.cont.client(id); date = d; zile = d.zile.map { "\($0.acum)" } ?? "" } catch { if !Task.isCancelled { eroare = error.mesajCont } } }
+    private func fa(_ a: ContClient.Actiune) { trimite(a.cheie) }
+    private func trimite(_ cheie: String) {
         lucreaza = true
         Task {
             defer { lucreaza = false }
             do {
-                let m = try await depozit.cont.administreaza(id, a.cheie)
+                let m = try await depozit.cont.administreaza(id, cheie)
                 // După ștergere nu mai e ce arăta: mesajul, apoi înapoi la listă.
-                if a.cheie == "sterge" { date = nil } else { await ia() }
+                if cheie == "sterge" { date = nil } else { await ia() }
                 mesaj = m; schimbat()
             } catch { eroare = error.mesajCont }
         }
     }
     private func simbol(_ c: String) -> String {
         switch c.split(separator: "-").first { case "gratuit": "gift"; case "opreste": "pause.circle"; case "reia": "arrow.clockwise"; case "inchide": "lock"; case "banii": "arrow.uturn.backward"; case "deconecteaza": "rectangle.portrait.and.arrow.right"; default: "trash" }
+    }
+}
+
+/// Aplicația, așa cum o vede un client. Totul stă în memorie și dispare la ieșire.
+struct Previzualizare: View {
+    @State private var depozit: Depozit
+    @State private var abonament = Abonament()
+    @Environment(\.dismiss) private var inchide
+    init(stare: StareCont) { _depozit = State(initialValue: .caClientul(stare)) }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Așa vede \(depozit.cont.stare?.email ?? "clientul"). Datele sunt de exemplu.").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                Button("Ieși") { inchide() }.buttonStyle(.borderedProminent).tint(Color(red: 0.14, green: 0.09, blue: 0)).accessibilityIdentifier("iesi-previzualizare")
+            }
+            .foregroundStyle(Color(red: 0.14, green: 0.09, blue: 0)).padding(.horizontal, 16).padding(.vertical, 6).background(Color(red: 1, green: 0.69, blue: 0.125).ignoresSafeArea(edges: .top))
+            Group {
+                if depozit.cont.stare?.abonare == .nou { CardIntai() } else if !depozit.cont.acces { ContInchis() } else { Principal() }
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .environment(depozit).environment(abonament).onAppear { abonament.cont = depozit.cont }
     }
 }

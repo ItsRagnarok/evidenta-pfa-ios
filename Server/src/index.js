@@ -460,7 +460,7 @@ async function raspunde(cerere, env) {
     case "POST /iesire": await env.DB.prepare("DELETE FROM sesiuni WHERE amprenta = ?").bind(c.sesiune).run(); return json({ ok: true });
     case "DELETE /cont": return stergeCont(env, c);
   }
-  if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, stripe, actualizeazaAbonament, stergeCont, anunta, tineIncasarea, corp, acum, Eroare }));
+  if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, vedere, stripe, actualizeazaAbonament, stergeCont, anunta, tineIncasarea, corp, acum, Eroare }));
   if (/^\/factur(are|i)(\/|$)/.test(u.pathname)) return facturare(cerere, env, u, c, { Eroare, corp, octeti, acum, sha, hmac, cripteaza, decripteaza, limiteaza, areAcces, json });
   const d = /^\/documente\/([1-9]\d{0,8})$/.exec(u.pathname);
   if (d) return documente(cerere, env, c, Number(d[1]));

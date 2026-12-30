@@ -40,6 +40,8 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     /** Serverul nu păstrează încă documente. */
     var documenteOprite by mutableStateOf(false); private set
 
+    /** Starea unui client, arătată administratorului. Contul acesta nu are cheie și nu vorbește cu serverul. */
+    internal var previzualizare = false; private set
     private var token: String? = null
     private var baza = 0
     private var murdar = false
@@ -65,6 +67,7 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
             }
         } catch (_: Exception) { token = null; stare = null }   // se cere din nou intrarea; evidența de pe telefon rămâne
     }
+    companion object { fun caClientul(j: JSONObject) = Cont(null, "previzualizare", null).also { it.previzualizare = true; it.stare = it.citesteStare(j); it.sincron = Sincron.salvat } }
     private fun citesteStare(j: JSONObject) = StareCont(j.getString("email"), j.getLong("accesPana"), j.getBoolean("proba"), j.getBoolean("abonament"), j.getBoolean("seOpreste"), if (j.isNull("stare")) null else j.optString("stare"), j.optString("plan") != "lunar", j.optLong("seTaxeaza"), j.optBoolean("admin"))
     private fun tineMinte() {
         val s = stare ?: return
@@ -74,6 +77,7 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
 
     class Refuz(val cod: Int, m: String, val date: JSONObject) : EroareCuMesaj(m)
     private suspend fun brut(metoda: String, cale: String, corp: ByteArray?, tip: String = "application/json"): ByteArray {
+        if (previzualizare) throw EroareCuMesaj("Asta e doar o previzualizare, cu date de exemplu. Aici nu se plătește și nu se trimite nimic.")
         val r = Retea.octeti("$server$cale", metoda, corp, tip, token?.let { "Bearer $it" })
         if (r.first == 200) return r.second
         val j = try { JSONObject(r.second.decodeToString()) } catch (_: Exception) { JSONObject() }

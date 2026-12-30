@@ -49,7 +49,11 @@ private fun citesteRuta() {
     deseneaza()
 }
 
+/** Reîncărcarea aduce sigur înapoi datele administratorului: în previzualizare nu s-a scris nimic nicăieri. */
+private fun iesiDinPrevizualizare() { window.location.reload() }
+
 fun Fel.pagina() {
+    if (S.previzualizare) div("previz") { simbol("visibility", "s mic"); t("span", null, "Așa vede ${S.cont?.email}. Datele sunt de exemplu."); e("button", null, "type" to "button") { +"Ieși"; apasa { iesiDinPrevizualizare() } } }
     when {
         !S.pornita -> div("pornire") { logo(); if (S.eroare != null) { t("p", null, S.eroare!!); buton("Încearcă din nou", plin = true) { S.eroare = null; porneste() } } else t("p", null, "Se deschide evidența ta…") }
         S.cont == null -> intrare()
@@ -119,7 +123,7 @@ fun main() {
     if (jsTypeOf(js("globalThis.document")) == "undefined") return   // în teste rulează doar motorul
     citesteRuta()
     window.addEventListener("hashchange", { citesteRuta() })
-    window.addEventListener("beforeunload", { if (ecran?.schimbat == true && S.cont != null) { it.preventDefault(); it.asDynamic().returnValue = "" } })
+    window.addEventListener("beforeunload", { if (ecran?.schimbat == true && S.cont != null && !S.previzualizare) { it.preventDefault(); it.asDynamic().returnValue = "" } })
     // La întoarcerea în filă poate exista ceva nou de pe telefon sau un abonament abia plătit.
     document.addEventListener("visibilitychange", {
         if (document.asDynamic().visibilityState == "visible" && S.pornita && !S.lucreaza) S.lucru.launch { try { S.improspateaza(); deseneaza(); S.verificaOblio() } catch (_: Throwable) { deseneaza() } }

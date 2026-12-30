@@ -133,8 +133,8 @@ export async function facturare(cerere, env, u, c, k) {
   };
 
   if (ruta === "GET /facturi") {
-    const [z, t] = (u.searchParams.get("dupa") ?? "").split("|"), tip = u.searchParams.get("tip"), l = (await sql(`SELECT * FROM facturi WHERE cont = ?1 AND (?2 = '' OR emisa < ?2 OR emisa = ?2 AND creat < ?3) AND (?4 IS NULL OR tip = ?4 OR ?4 = 'factura' AND tip = 'storno') ORDER BY emisa DESC, creat DESC, numar DESC LIMIT 101`, id, z ?? "", Number(t) || 0, tip).all()).results, mai = l.length > 100, y = l.slice(0, 100);
-    return json({ facturi: (await Promise.all(y.map(deschide))).map(rezumat), dupa: mai ? `${y.at(-1).emisa}|${y.at(-1).creat}` : null });
+    const [z, t] = (u.searchParams.get("dupa") ?? "").split("|"), tip = u.searchParams.get("tip"), l = (await sql(`SELECT rowid AS rand, * FROM facturi WHERE cont = ?1 AND (?2 = '' OR emisa < ?2 OR emisa = ?2 AND rowid < ?3) AND (?4 IS NULL OR tip = ?4 OR ?4 = 'factura' AND tip = 'storno') ORDER BY emisa DESC, rowid DESC LIMIT 101`, id, z ?? "", Number(t) || 0, tip).all()).results, mai = l.length > 100, y = l.slice(0, 100);
+    return json({ facturi: (await Promise.all(y.map(deschide))).map(rezumat), dupa: mai ? `${y.at(-1).emisa}|${y.at(-1).rand}` : null });
   }
   if (ruta === "GET /facturi/lista") {
     // Aceeași formă ca lista Oblio, ca potrivirea cu extrasul de cont și „De încasat” să meargă la fel pentru amândouă.

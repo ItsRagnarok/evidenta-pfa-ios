@@ -118,6 +118,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
 
     /** Scoate telefonul din cont, după ce tot ce e nou a ajuns acolo. */
     suspend fun iesiDinCont(c: Context) {
+        if (cont.previzualizare) throw EroareCuMesaj("Asta e doar o previzualizare. Apasă Ieși, sus.")
         cont.sincronizeaza(this)
         if (cont.nesalvat && !cont.documenteOprite && cont.acces) throw EroareCuMesaj("Modificările nu au ajuns în cont. Verifică internetul și încearcă din nou.")
         if (cont.documenteOprite && evidenta?.registru?.operatiuni.orEmpty().any { document(it.id) != null }) throw EroareCuMesaj("Documentele atașate sunt doar pe acest telefon, deci nu te scot din cont ca să nu le pierzi.")
@@ -129,11 +130,13 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         bonuri?.let { check(!it.exists() || it.deleteRecursively()) { "Documentele nu au putut fi șterse." } }
         seif?.sterge()
         fisier?.let { it.delete(); check(!it.baseFile.exists()) { "Registrul nu a putut fi șters." } }
-        context?.let { File(it.cacheDir, "exporturi").deleteRecursively(); Amintiri.anuleaza(it) }
+        context?.takeIf { !cont.previzualizare }?.let { File(it.cacheDir, "exporturi").deleteRecursively(); Amintiri.anuleaza(it) }
         primit = null; uitaOblio(); an = azi.an; versiuneDocumente++; evidenta = null
     }
 
     companion object {
+        /** Aplicația unui client, cu date inventate, doar în memorie. Nu atinge nimic din ce e pe telefon. */
+        fun caClientul(j: org.json.JSONObject): Depozit { val azi = Zi.azi(); return Depozit(Exemplu.evidenta(azi), azi, null, null, Cont.caClientul(j)) }
         fun dePeTelefon(c: Context): Depozit {
             val d = Depozit(null, Zi.azi(), c.filesDir, Seif(c, "oblio"), Cont(c))
             val f = AtomicFile(File(c.filesDir, "evidenta.json"))

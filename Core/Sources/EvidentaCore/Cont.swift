@@ -26,7 +26,10 @@ public struct Administrare: Decodable, Sendable {
 public struct ContClient: Decodable, Sendable {
     public struct Rand: Decodable, Sendable, Identifiable { public let nume: String, valoare: String, detaliu: String?; public var id: String { nume } }
     public struct Actiune: Decodable, Sendable, Identifiable { public let cheie: String, nume: String, intrebare: String, periculos: Bool; public var id: String { cheie } }
+    public struct Zile: Decodable, Sendable { public let acum: Int, min: Int, max: Int, text: String }
     public let id: String, email: String, randuri: [Rand], actiuni: [Actiune], plati: [Rand], nota: String?
+    /// Zilele gratuite care se pot da acum și contul așa cum îl primește clientul. Lipsesc la un server mai vechi.
+    public let zile: Zile?, vedere: StareCont?
 }
 
 /// Serverul a refuzat cererea, cu un mesaj pentru om.
@@ -103,6 +106,13 @@ public struct EroareCont: LocalizedError, Sendable {
     }
     /// Doar pe telefon, fără cont: teste și versiuni fără server.
     public static var oprit: Cont { Cont(trimite: nil, pastrare: nil, sha: { _ in "" }) }
+
+    /// Starea unui client, arătată administratorului. Contul acesta nu are cheie și nu vorbește cu serverul.
+    public static func caClientul(_ s: StareCont) -> Cont {
+        let c = Cont(trimite: { _, _, _, _, _ in throw EroareCont("Asta e doar o previzualizare, cu date de exemplu. Aici nu se plătește și nu se trimite nimic.") }, pastrare: nil, sha: { _ in "" })
+        c.stare = s; c.sincron = .salvat; c.previzualizare = true; return c
+    }
+    public private(set) var previzualizare = false
 
     public var conectat: Bool { !pornit || stare != nil }
     public var acces: Bool { !pornit || (stare?.accesPana ?? 0) > Int64(Date().timeIntervalSince1970) }

@@ -30,7 +30,7 @@ class AdminEcran : Ecran() {
     }
     override fun Fel.actiuni() { e("button", "rotund", "type" to "button", "aria-label" to "Reîncarcă", "title" to "Reîncarcă") { simbol("refresh"); apasa { S.fa { ia() } } } }
     override fun Fel.continut() {
-        if (!pornit) { pornit = true; S.lucru.launch { S.fa { ia() } } }
+        if (!pornit) { pornit = true; S.laDeschidere { ia() } }
         val d = date ?: return
         val toti = d.lista("filtre").firstOrNull()?.text("n") ?: "0"
         if (exemplu) div("exemplu") { simbol("info"); t("span", null, "Date de exemplu. Nu sunt clienții tăi."); buton("Arată datele mele", plin = true) { exemplu = false; S.fa { ia() } } }
@@ -82,20 +82,30 @@ class ClientEcran(private val id: String) : Ecran() {
     override val inapoi = "admin"
     private var date: JsonObject? = null
     private var pornit = false
-    private suspend fun ia() { date = Server.cere("GET", "/admin/cont?id=${encodeURIComponent(id)}") }
+    private var zile = ""
+    private suspend fun ia() { date = Server.cere("GET", "/admin/cont?id=${encodeURIComponent(id)}"); zile = (date!!["zile"] as? JsonObject)?.text("acum") ?: "" }
+    private fun Fel.zileGratuite(z: JsonObject) = grup("Zile gratuite", z.text("text")) {
+        campText("Câte zile, de acum", zile, "text", "inputmode" to "numeric", "maxlength" to "4") { zile = it.filter { c -> c in '0'..'9' } }
+        div("filtre") { for (n in listOf(1, 2, 3, 7, 30)) e("button", null, "type" to "button", "aria-pressed" to "${zile == "$n"}") { +if (n == 1) "1 zi" else if (n < 20) "$n zile" else "$n de zile"; apasa { zile = "$n"; deseneaza() } } }
+        val n = zile.toIntOrNull(); val bun = n != null && n in z.text("min").toInt()..z.text("max").toInt()
+        randText("Salvează zilele", "event_available", activ = bun && !S.lucreaza) { S.fa { val r = Server.cere("POST", "/admin/actiune", corp("id" to id, "cheie" to "gratuit-$n")); ia(); S.spune(r.text("mesaj")) } }
+    }
     private fun fa(a: JsonObject) = confirma("${a.text("nume")}?", a.text("intrebare"), a.text("nume"), a.text("periculos") == "true") { S.fa {
         val r = Server.cere("POST", "/admin/actiune", corp("id" to id, "cheie" to a.text("cheie")))
         S.spune(r.text("mesaj")); if (a.text("cheie") == "sterge") gataEcran("admin") else ia()
     } }
     override fun Fel.continut() {
-        if (!pornit) { pornit = true; S.lucru.launch { S.fa { ia() } } }
+        if (!pornit) { pornit = true; S.laDeschidere { ia() } }
         val d = date ?: return
         div("coloane") {
             div {
                 grup("Cont") { for (r in d.lista("randuri")) randSuma(r.text("nume"), r.text("valoare")) }
                 grup("Plăți", d.poate("nota")) { val p = d.lista("plati"); if (p.isEmpty()) randText("Nicio plată încă", "payments"); for (r in p) randSuma(r.text("nume"), r.text("valoare"), r.text("detaliu")) }
             }
-            div { val a = d.lista("actiuni"); if (a.isNotEmpty()) grup("Ce poți face", "Registrul și documentele clientului nu se văd aici.") { for (x in a) randText(x.text("nume"), SIMBOLURI[x.text("cheie").substringBefore("-")] ?: "edit", rosu = x.text("periculos") == "true", activ = !S.lucreaza) { fa(x) } } }
+            div {
+                (d["vedere"] as? JsonObject)?.let { v -> grup(null, "Se deschide aplicația exact cum e la el acum, cu date de exemplu în loc de registrul lui.") { randText("Vezi ca el", "visibility") { S.arataCa(v); du("acasa"); deseneaza() } } }
+                (d["zile"] as? JsonObject)?.let { zileGratuite(it) }
+                val a = d.lista("actiuni").filter { !it.text("cheie").startsWith("gratuit") || d["zile"] == null }; if (a.isNotEmpty()) grup("Ce poți face", "Registrul și documentele clientului nu se văd aici.") { for (x in a) randText(x.text("nume"), SIMBOLURI[x.text("cheie").substringBefore("-")] ?: "edit", rosu = x.text("periculos") == "true", activ = !S.lucreaza) { fa(x) } } }
         }
     }
     private companion object { val SIMBOLURI = mapOf("gratuit" to "event_available", "opreste" to "pause_circle", "reia" to "refresh", "inchide" to "lock", "banii" to "undo", "deconecteaza" to "logout", "sterge" to "delete_forever") }

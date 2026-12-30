@@ -1,0 +1,123 @@
+import Foundation
+
+// Facturarea din ȚinCont: ce trimite și ce primește serverul. Aceleași nume și aceleași reguli ca în Facturare.kt.
+// Sumele sunt în bani, cantitățile în miimi. Numerele, PDF-ul și fișierul e-Factura le face serverul.
+
+/// Furnizorul (denumire) sau clientul (nume) de pe factură.
+public struct ParteFactura: Codable, Equatable, Sendable {
+    public var denumire = "", nume = "", cui = "", regCom = "", adresa = "", oras = "", judet = "", tara = "RO", email = "", telefon = "", iban = "", banca = ""
+    public var id: String?, atentie: String?
+    public init() {}
+    public init(nume: String, cui: String = "", oras: String = "") { self.nume = nume; self.cui = cui; self.oras = oras }
+    enum Chei: String, CodingKey { case denumire, nume, cui, regCom, adresa, oras, judet, tara, email, telefon, iban, banca, id, atentie }
+    public init(from d: any Decoder) throws {
+        let c = try d.container(keyedBy: Chei.self); func t(_ k: Chei) throws -> String { try c.decodeIfPresent(String.self, forKey: k) ?? "" }
+        denumire = try t(.denumire); nume = try t(.nume); cui = try t(.cui); regCom = try t(.regCom); adresa = try t(.adresa); oras = try t(.oras); judet = try t(.judet); email = try t(.email); telefon = try t(.telefon); iban = try t(.iban); banca = try t(.banca)
+        let r = try t(.tara); tara = r.isEmpty ? "RO" : r; id = try c.decodeIfPresent(String.self, forKey: .id); atentie = try c.decodeIfPresent(String.self, forKey: .atentie)
+    }
+    public func encode(to e: any Encoder) throws {
+        var c = e.container(keyedBy: Chei.self)
+        for (k, v) in [(Chei.denumire, denumire), (.nume, nume), (.cui, cui), (.regCom, regCom), (.adresa, adresa), (.oras, oras), (.judet, judet), (.tara, tara), (.email, email), (.telefon, telefon), (.iban, iban), (.banca, banca)] { try c.encode(v, forKey: k) }
+        try c.encodeIfPresent(id, forKey: .id)
+    }
+    public var detaliu: String { [cui.isEmpty ? "" : "CUI \(cui)", oras].filter { !$0.isEmpty }.joined(separator: ", ") }
+}
+public struct SerieFacturare: Codable, Equatable, Sendable, Identifiable {
+    public var serie: String, tip: String, urmator: Int, cifre: Int, implicita: Bool, inchisa: Bool, text: String
+    public var id: String { serie }
+}
+public struct NumeCheie: Codable, Equatable, Sendable, Identifiable { public let cheie: String, nume: String; public var id: String { cheie } }
+public struct Facturare: Codable, Equatable, Sendable {
+    public var gata: Bool, emitent: ParteFactura, model: String, culoare: String, mentiuni: String, scadentaZile: Int, stoc: Bool, um: String
+    public var sigla: String?, serii: [SerieFacturare], modele: [NumeCheie], culori: [String], judete: [String: String], trimite: Bool
+    public func seriiDe(_ tip: String) -> [SerieFacturare] { serii.filter { $0.tip == tip && !$0.inchisa } }
+    /// Ce lipsește ca să se poată emite; nil dacă e tot.
+    public var lipsa: String? {
+        if emitent.denumire.gol { return "Scrie numele tău de pe factură." }
+        if !cifValid(emitent.cui) { return "CUI-ul tău nu este corect. Verifică cifrele." }
+        return emitent.adresa.gol || emitent.oras.gol || emitent.judet.gol ? "Scrie adresa ta: strada, localitatea și județul." : nil
+    }
+}
+public struct ProdusFacturare: Codable, Equatable, Sendable, Identifiable {
+    public var id: String?, nume = "", um = "buc", pret: Int64 = 0, cod = "", stoc = false, cantitate: Int64?
+    public init() {}
+    public struct Lista: Decodable, Sendable { public let produse: [ProdusFacturare] }
+}
+public struct ListaClienti: Decodable, Sendable { public let clienti: [ParteFactura] }
+public struct MiscareStoc: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String, zi: String, cant: Int64, pret: Int64?, nota: String?, document: String?
+    public struct Lista: Decodable, Sendable { public let miscari: [MiscareStoc] }
+}
+
+/// Cantități în miimi: 1,5 = 1500.
+public enum Cantitate {
+    public static func text(_ m: Int64) -> String {
+        let a = abs(m); var z = String(a % 1000); z = String(repeating: "0", count: 3 - z.count) + z; while z.hasSuffix("0") { z.removeLast() }
+        var intreg = ""; for (i, c) in String(a / 1000).reversed().enumerated() { if i > 0, i % 3 == 0 { intreg.append(".") }; intreg.append(c) }
+        return (m < 0 ? "-" : "") + String(intreg.reversed()) + (z.isEmpty ? "" : ",\(z)")
+    }
+    public static func citeste(_ t: String) -> Int64? {
+        let x = t.filter { !$0.isWhitespace }.replacingOccurrences(of: ".", with: ","), p = x.split(separator: ",", omittingEmptySubsequences: false)
+        guard (1...2).contains(p.count), !p[0].isEmpty, p[0].count <= 7, x.allSatisfy({ ("0"..."9").contains($0) || $0 == "," }) else { return nil }
+        let z = p.count > 1 ? String(p[1]) : ""; guard z.count <= 3, let a = Int64(p[0]), let b = Int64(z + String(repeating: "0", count: 3 - z.count)) else { return nil }
+        let r = a * 1000 + b; return r > 0 ? r : nil
+    }
+}
+public struct LinieFactura: Codable, Equatable, Sendable {
+    public var nume: String, um: String, cant: Int64, pret: Int64, produs: String?
+    /// Pusă de server pe documentele emise.
+    public var valoare: Int64?
+    public init(nume: String = "", um: String = "buc", cant: Int64 = 1000, pret: Int64 = 0, produs: String? = nil) { self.nume = nume; self.um = um; self.cant = cant; self.pret = pret; self.produs = produs }
+    public var suma: Bani { valoare.map { Bani($0) } ?? Bani(pret).ori(cant, din: 1000) }
+}
+extension [LinieFactura] { public var totalFactura: Bani { reduce(.zero) { $0 + $1.suma } } }
+
+/// Un document înainte de emitere.
+public struct DocumentNou: Encodable, Sendable {
+    public var tip: String, client: ParteFactura, linii: [LinieFactura], emisa: Zi, scadenta: Zi, serie: String?, moneda = "RON", curs = "", mentiuni = "", model: String?, dinProforma: String?, pesteStoc = false
+    /// Serverul nu emite de două ori aceeași cheie.
+    public var cheie: String
+    public init(tip: String, client: ParteFactura, linii: [LinieFactura], emisa: Zi, scadenta: Zi, serie: String?, cheie: String) { self.tip = tip; self.client = client; self.linii = linii; self.emisa = emisa; self.scadenta = scadenta; self.serie = serie; self.cheie = cheie }
+    public var lipsa: String? {
+        if client.nume.gol { return "Scrie numele clientului." }
+        if !client.cui.gol, client.tara == "RO", !(client.cui.count == 13 && client.cui.allSatisfy { ("0"..."9").contains($0) }), !cifValid(client.cui) { return "CUI-ul clientului nu este corect. Verifică cifrele." }
+        if linii.isEmpty { return "Adaugă cel puțin un produs sau serviciu." }
+        if linii.contains(where: { $0.nume.gol }) { return "Scrie ce vinzi, pe fiecare rând." }
+        if linii.totalFactura <= .zero { return "Scrie prețul." }
+        return scadenta < emisa ? "Data plății nu poate fi înaintea facturii." : nil
+    }
+    private enum Chei: String, CodingKey { case tip, client, linii, emisa, scadenta, serie, moneda, curs, mentiuni, model, dinProforma, pesteStoc, cheie }
+    public func encode(to e: any Encoder) throws {
+        var c = e.container(keyedBy: Chei.self)
+        try c.encode(tip, forKey: .tip); try c.encode(client, forKey: .client); try c.encode(linii, forKey: .linii); try c.encode(emisa.iso, forKey: .emisa); try c.encode(scadenta.iso, forKey: .scadenta); try c.encodeIfPresent(serie, forKey: .serie); try c.encode(moneda, forKey: .moneda)
+        try c.encodeIfPresent(Double(curs.replacingOccurrences(of: ",", with: ".")), forKey: .curs); try c.encode(mentiuni, forKey: .mentiuni); try c.encodeIfPresent(model, forKey: .model); try c.encodeIfPresent(dinProforma, forKey: .dinProforma); try c.encode(pesteStoc, forKey: .pesteStoc); try c.encode(cheie, forKey: .cheie)
+    }
+}
+
+public struct DocumentFactura: Decodable, Equatable, Sendable, Identifiable, Hashable {
+    public struct Trimis: Decodable, Equatable, Sendable, Hashable { public let la: Int64, catre: String }
+    public let id: String, tip: String, serie: String, numar: String, document: String, emisa: String, scadenta: String?, client: String, total: Int64, moneda: String, rest: Int64, stare: String, trimisa: Trimis?
+    public static let nume = ["factura": "Factură", "proforma": "Proformă", "storno": "Storno", "chitanta": "Chitanță"]
+    public var numeTip: String { Self.nume[tip] ?? tip }
+    public var suma: String { Bani(total).text + (moneda == "RON" ? " lei" : " \(moneda)") }
+    public func eticheta(_ azi: Zi) -> String? {
+        switch stare {
+        case "platita": return "Încasată"; case "partial": return "Încasată parțial"; case "stornata": return "Stornată"; case "facturata": return "Are factură"
+        case "intarziata": guard let s = scadenta.flatMap({ Zi(iso: $0) }) else { return "Întârziată" }; let z = azi.numar - s.numar; return z == 1 ? "Întârzie o zi" : "Întârzie \(z) zile"
+        default: return nil
+        }
+    }
+    /// Documentele și de unde continuă lista; nil la capăt.
+    public struct Lista: Decodable, Sendable { public let facturi: [DocumentFactura], dupa: String? }
+}
+public struct PlataFactura: Codable, Equatable, Sendable { public let data: String, suma: Int64, tip: String, document: String, chitanta: String? }
+public struct DetaliiFactura: Decodable, Sendable {
+    public struct Continut: Decodable, Sendable { public let furnizor: ParteFactura, client: ParteFactura, linii: [LinieFactura], mentiuni: String?, pentru: String?, referinta: String?, curs: String?, totalLei: Int64? }
+    public let continut: Continut, incasari: [PlataFactura], stornata: String?, facturata: String?, lipsaXml: String?
+}
+/// Mutarea din Oblio: clienții de acolo, gata de trimis la server.
+public struct MutareOblio: Encodable, Sendable {
+    public let clienti: [ParteFactura]
+    public init(_ l: [ClientFactura]) { clienti = l.map { c in var p = ParteFactura(nume: c.nume, cui: c.cif, oras: c.oras); p.regCom = c.rc; p.judet = c.judet; p.adresa = c.adresa; p.email = c.email; p.telefon = c.telefon; return p } }
+}
+private extension String { var gol: Bool { allSatisfy(\.isWhitespace) } }

@@ -42,7 +42,7 @@ import ro.evidentapfa.core.*
     val c = LocalContext.current
     val t = d.termeneViitoare(e)
     var stare by rememberSaveable { mutableStateOf<String?>(null) }
-    fun programeaza() { stare = Amintiri.programeaza(c, t.filter { !e.esteGata(it) }) }
+    fun programeaza() { stare = if (d.cont.previzualizare) "Asta e doar o previzualizare." else Amintiri.programeaza(c, t.filter { !e.esteGata(it) }) }
     val permisiune = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { programeaza() }
     Ecran("Termene") {
         grup(subsol = "Apasă pe un termen ca să vezi ce ai de făcut, pas cu pas.") { for (x in t) RandTermen(x, d.azi, e.esteGata(x), Modifier.padding(horizontal = 12.dp)) { nav.du("termen/${x.cheie}") } }

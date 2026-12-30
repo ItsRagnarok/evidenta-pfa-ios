@@ -118,6 +118,8 @@ final class Depozit {
         guard let f = facturi, let e = evidenta else { return [] }
         return FacturaDeIncasat.gaseste(f, registru: e.registru)
     }
+    /// Aplicația unui client, cu date inventate, doar în memorie. Nu atinge nimic din ce e pe telefon.
+    static func caClientul(_ s: StareCont) -> Depozit { Depozit(evidenta: Exemplu.evidenta(.azi), azi: .azi, fisier: nil, cont: .caClientul(s)) }
     #if DEBUG
     @ObservationIgnored private var contDemo: ContOblio?
     private static var demo: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
@@ -126,9 +128,11 @@ final class Depozit {
         #if DEBUG
         if Self.demo { return contDemo ?? (ProcessInfo.processInfo.arguments.contains("-oblio-auto") ? ContOblio(email: "a", cheie: "cheie", firma: .init(cif: "12345674", company: "Ana Marin PFA")) : nil) }
         #endif
+        if cont.previzualizare { return nil }
         return try SeifOblio.citeste()
     }
     func puneContOblio(_ c: ContOblio?) throws {
+        if cont.previzualizare { throw EroareCont("Asta e doar o previzualizare.") }
         if c == nil { uitaOblio() }
         #if DEBUG
         if Self.demo { contDemo = c; return }

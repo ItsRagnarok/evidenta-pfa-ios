@@ -147,11 +147,15 @@ private fun simbol(cheie: String): ImageVector = when (cheie.substringBefore("-"
     var date by remember { mutableStateOf<JSONObject?>(null) }
     var actiune by remember { mutableStateOf<JSONObject?>(null) }
     var lucreaza by remember { mutableStateOf(true) }
-    LaunchedEffect(id) { erori.incearca { date = d.cont.client(id) }; lucreaza = false }
+    var zile by remember { mutableStateOf("") }
+    var vedere by remember { mutableStateOf<JSONObject?>(null) }
+    suspend fun ia() { val x = d.cont.client(id); date = x; zile = x.optJSONObject("zile")?.getInt("acum")?.toString().orEmpty() }
+    LaunchedEffect(id) { erori.incearca { ia() }; lucreaza = false }
+    vedere?.let { Previzualizare(it) { vedere = null } }
     actiune?.let { a -> Confirma("${a.getString("nume")}?", a.getString("intrebare"), a.getString("nume"), a.getBoolean("periculos"), renunta = { actiune = null }) { lucreaza = true; lucru.launch {
         erori.incearca {
             val m = d.cont.administreaza(id, a.getString("cheie")); android.widget.Toast.makeText(context, m, android.widget.Toast.LENGTH_LONG).show()
-            if (a.getString("cheie") == "sterge") nav.popBackStack() else date = d.cont.client(id)
+            if (a.getString("cheie") == "sterge") nav.popBackStack() else ia()
         }
         lucreaza = false
     } } }
@@ -159,7 +163,14 @@ private fun simbol(cheie: String): ImageVector = when (cheie.substringBefore("-"
         val x = date
         if (x == null) { item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { if (lucreaza) CircularProgressIndicator() } }; return@Ecran }
         grup("Cont") { for (r in x.lista("randuri")) RandSuma(r.getString("nume"), r.getString("valoare")) }
-        val a = x.lista("actiuni")
+        x.optJSONObject("vedere")?.let { v -> grup(null, "Se deschide aplicația exact cum e la el acum, cu date de exemplu în loc de registrul lui.") { RandText("Vezi ca el", Icons.Outlined.Visibility) { vedere = v } } }
+        x.optJSONObject("zile")?.let { z -> grup("Zile gratuite", z.getString("text")) {
+            CampText("Câte zile, de acum", zile, androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)) { t -> zile = t.filter { it in '0'..'9' }.take(4) }
+            FlowRow(Modifier.padding(18.dp, 4.dp), Arrangement.spacedBy(8.dp)) { for (n in listOf(1, 2, 3, 7, 30)) FilterChip(zile == "$n", { zile = "$n" }, { Text(if (n == 1) "1 zi" else if (n < 20) "$n zile" else "$n de zile") }) }
+            val n = zile.toIntOrNull()
+            RandText("Salvează zilele", Icons.Outlined.EventAvailable, activ = !lucreaza && n != null && n in z.getInt("min")..z.getInt("max")) { lucreaza = true; lucru.launch { erori.incearca { val m = d.cont.administreaza(id, "gratuit-$n"); android.widget.Toast.makeText(context, m, android.widget.Toast.LENGTH_LONG).show(); ia() }; lucreaza = false } }
+        } }
+        val a = x.lista("actiuni").filter { !it.getString("cheie").startsWith("gratuit") || !x.has("zile") }
         if (a.isNotEmpty()) grup("Ce poți face", "Registrul și documentele clientului nu se văd aici.") { for (y in a) RandText(y.getString("nume"), simbol(y.getString("cheie")), rosu = y.getBoolean("periculos"), activ = !lucreaza) { actiune = y } }
         grup("Plăți", x.poate("nota")) { val p = x.lista("plati"); if (p.isEmpty()) RandText("Nicio plată încă", Icons.Outlined.Payments); for (r in p) RandSuma(r.getString("nume"), r.getString("valoare"), r.getString("detaliu")) }
     }

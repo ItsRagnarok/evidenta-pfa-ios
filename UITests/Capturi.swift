@@ -333,8 +333,12 @@ final class Capturi: XCTestCase {
             let b = a.buttons[n]; for _ in 0..<6 where !(b.exists && b.isHittable) { a.swipeUp(); sleep(1) }; b.tap()
             let da = a.alerts.buttons[n]; XCTAssertTrue(da.waitForExistence(timeout: 10)); captura("39-intrebare"); da.tap(); XCTAssertTrue(a.alerts.buttons["Renunță"].waitForNonExistence(timeout: 10))
         }
-        XCTAssertTrue(a.buttons["Dă acces gratuit 30 de zile"].waitForExistence(timeout: 20)); captura("39-client"); apasa("Dă acces gratuit 30 de zile")
-        let gata = a.alerts.firstMatch; XCTAssertTrue(gata.waitForExistence(timeout: 20)); XCTAssertTrue(gata.label.hasPrefix("Acces gratuit până pe"), gata.label); gata.buttons["OK"].tap()
+        // Ce vede clientul acum (fără card), apoi trei zile gratuite și din nou.
+        let ca = a.buttons["Vezi ca el"], iesi = a.buttons["iesi-previzualizare"], gata = a.alerts.firstMatch
+        XCTAssertTrue(ca.waitForExistence(timeout: 20)); captura("39-client"); ca.tap(); XCTAssertTrue(iesi.waitForExistence(timeout: 20)); XCTAssertTrue(a.buttons["Începe cele 24 de ore gratuite"].waitForExistence(timeout: 10)); captura("39b-ca-el"); iesi.tap(); XCTAssertTrue(iesi.waitForNonExistence(timeout: 10))
+        let salveaza = a.buttons["Salvează zilele"]; for _ in 0..<4 where !(salveaza.exists && salveaza.isHittable) { a.swipeUp(); sleep(1) }
+        a.buttons["3 zile"].tap(); captura("39c-zile"); salveaza.tap(); XCTAssertTrue(gata.waitForExistence(timeout: 20)); XCTAssertTrue(gata.label.hasPrefix("Acces gratuit până pe"), gata.label); gata.buttons["OK"].tap()
+        for _ in 0..<4 where !(ca.exists && ca.isHittable) { a.swipeDown(); sleep(1) }; ca.tap(); XCTAssertTrue(iesi.waitForExistence(timeout: 20)); XCTAssertTrue(a.staticTexts.matching(NSPredicate(format: "label CONTAINS 'după taxe'")).firstMatch.waitForExistence(timeout: 20)); captura("39d-ca-el-gratuit"); iesi.tap(); XCTAssertTrue(iesi.waitForNonExistence(timeout: 10))
         apasa("Șterge contul"); XCTAssertTrue(gata.waitForExistence(timeout: 20)); XCTAssertEqual(gata.label, "Contul este șters."); gata.buttons["OK"].tap()
         XCTAssertTrue(a.navigationBars["Administrare"].waitForExistence(timeout: 20)); XCTAssertTrue(c.waitForNonExistence(timeout: 20))
         // Fără niciun client, panoul se poate vedea cu date de exemplu.

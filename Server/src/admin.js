@@ -15,7 +15,8 @@ export async function administrare(cerere, env, ruta, u, eu, x) {
     case "POST /admin/actiune": {
       const c = await x.corp(cerere), cont = await gaseste(env, c.id, x);
       // Se acceptă doar ce era voie și pe ecran.
-      const d = await detalii(env, cont, eu, x), a = d.actiuni.find((y) => y.cheie === c.cheie);
+      // Zilele gratuite se aleg liber, între limitele trimise.
+      const d = await detalii(env, cont, eu, x), zile = /^gratuit-(0|[1-9]\d{0,3})$/.exec(c.cheie ?? ""), n = zile && Number(zile[1]), a = zile && d.zile && n >= d.zile.min && n <= d.zile.max ? { cheie: c.cheie } : d.actiuni.find((y) => y.cheie === c.cheie);
       if (!a) throw new x.Eroare(409, "Acțiunea nu se mai poate face. Deschide din nou contul.");
       const mesaj = await fa(env, cont, a, x);
       return { mesaj };
@@ -82,13 +83,17 @@ async function detalii(env, c, eu, x) {
     if (s.n) pune("deconecteaza", "Deconectează toate dispozitivele", "Clientul intră din nou cu emailul sau cu Google. Nu pierde nimic din ce e salvat în cont.");
     pune("sterge", "Șterge contul", `Se șterg definitiv contul ${c.email}, registrul și documentele lui${deschis ? ", iar abonamentul se oprește" : ""}. Nu se pot recupera.`, true);
   }
-  return { id: c.id, email: c.email, stare, stareText: alMeu ? "Administrator" : STARI[stare], randuri, actiuni: a,
+  const inProba = stare === "proba" && deschis, sfarsit = inProba ? c.taxare : c.proba_pana, ramase = Math.max(0, Math.ceil((sfarsit - t) / ZI));
+  const zile = alMeu || platit && !inProba ? undefined : { acum: ramase, min: inProba || !ramase ? 1 : 0, max: inProba ? 700 : 3650, text: inProba ? `Prima plată este pe ${cuOra(c.taxare)}. Ce scrii aici se numără de acum, iar banii se iau după aceea.` : ramase ? `Acum e gratuit până pe ${cuOra(c.proba_pana)}. Ce scrii aici se numără de acum: poți da mai mult sau mai puțin, iar 0 închide contul.` : "Contul nu are acces gratuit. Ce scrii aici se numără de acum." };
+  return { ...(zile ? { zile } : {}), ...(alMeu ? {} : { vedere: x.vedere(env, c, 0) }), id: c.id, email: c.email, stare, stareText: alMeu ? "Administrator" : STARI[stare], randuri, actiuni: a,
     plati: p.map((y) => ({ nume: ziua(y.created), valoare: lei(y.amount), detaliu: y.refunded ? "întoarsă clientului" : y.amount_refunded ? `întors ${lei(y.amount_refunded)}` : PLATI[y.status] ?? y.status })), ...(faraStripe ? { nota: "Stripe nu răspunde acum, deci plățile nu se văd." } : {}) };
 }
 async function fa(env, c, a, x) {
   const t = x.acum(), abonament = c.abonament && `subscriptions/${encodeURIComponent(c.abonament)}`;
   if (a.cheie.startsWith("gratuit-")) {
-    const z = Number(a.cheie.slice(8)); await env.DB.prepare("UPDATE conturi SET proba_pana = ? WHERE id = ?").bind(z ? t + z * ZI : t, c.id).run();
+    const z = Number(a.cheie.slice(8));
+    if (c.platit_pana > t) { await x.stripe(env, "POST", abonament, { trial_end: String(t + z * ZI), proration_behavior: "none" }); await x.actualizeazaAbonament(env, c.abonament); return `Prima plată se mută pe ${cuOra(t + z * ZI)}.`; }
+    await env.DB.prepare("UPDATE conturi SET proba_pana = ? WHERE id = ?").bind(z ? t + z * ZI : t, c.id).run();
     return z ? `Acces gratuit până pe ${ziua(t + z * ZI)}.` : "Accesul gratuit este oprit.";
   }
   switch (a.cheie) {

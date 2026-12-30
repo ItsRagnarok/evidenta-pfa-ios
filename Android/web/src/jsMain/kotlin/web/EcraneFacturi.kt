@@ -19,7 +19,7 @@ class FacturiEcran : Ecran() {
     private var pornit = false
     override fun Fel.actiuni() { if (S.firmaOblio != null) buton("Actualizează", "refresh") { S.fa { S.reiaFacturi() } } }
     override fun Fel.continut() {
-        if (!pornit) { pornit = true; if (S.facturi == null) S.fa { pregateste() } }
+        if (!pornit) { pornit = true; if (S.facturi == null) S.laDeschidere { pregateste() } }
         if (S.facturi == null) { if (S.firmaOblio == null && !S.lucreaza) faraOblio() else if (!S.lucreaza) gol("error_outline", "Facturile nu au venit", "Apasă Actualizează ca să încerci din nou."); return }
         val l = S.deIncasat
         if (l.isEmpty()) gol("check_circle", "Nimic de încasat", "Toate facturile tale din Oblio sunt plătite.")
@@ -52,7 +52,7 @@ class FacturaEcran(private val id: String) : Ecran() {
     private var pornit = false
     private var data = S.azi; private var mod = Mod.banca; private var suma: String? = null
     override fun Fel.continut() {
-        if (!pornit) { pornit = true; if (S.facturi == null) S.fa { pregateste() } }
+        if (!pornit) { pornit = true; if (S.facturi == null) S.laDeschidere { pregateste() } }
         val f = factura
         if (f == null) {
             val o = S.facturi?.firstOrNull { it.id == id }

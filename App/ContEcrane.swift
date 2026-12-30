@@ -235,6 +235,7 @@ func candva(_ s: Int64) -> String {
 extension Depozit {
     /// Scoate telefonul din cont, după ce tot ce e nou a ajuns acolo. Golirea telefonului o face apelantul.
     func pregatesteIesirea() async throws {
+        if cont.previzualizare { throw EroareCont("Asta e doar o previzualizare. Apasă Ieși, sus.") }
         await cont.sincronizeaza(self)
         if cont.nesalvat, cont.acces { throw EroareCont("Modificările nu au ajuns în cont. Verifică internetul și încearcă din nou.") }
         try await cont.iesi()

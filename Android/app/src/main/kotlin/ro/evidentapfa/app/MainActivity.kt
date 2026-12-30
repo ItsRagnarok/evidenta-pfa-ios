@@ -137,6 +137,20 @@ class MainActivity : FragmentActivity() {
 }
 @Composable fun Logo(m: Modifier = Modifier) = Image(painterResource(R.drawable.logo), null, m.size(84.dp).clip(RoundedCornerShape(22.dp)).background(Cobalt))
 
+/** Aplicația, așa cum o vede un client. Totul stă în memorie și dispare la ieșire. */
+@Composable fun Previzualizare(vedere: org.json.JSONObject, inchide: () -> Unit) {
+    val d = remember(vedere) { Depozit.caClientul(vedere) }
+    Dialog(inchide, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false, dismissOnBackPress = false)) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Row(Modifier.fillMaxWidth().background(Color(0xFFFFB020)).statusBarsPadding().padding(16.dp, 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Text("Așa vede ${d.cont.stare?.email}. Datele sunt de exemplu.", Modifier.weight(1f), Color(0xFF241800), style = MaterialTheme.typography.bodyMedium)
+                Button(inchide, colors = ButtonDefaults.buttonColors(Color(0xFF241800), Color.White)) { Text("Ieși") }
+            }
+            Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) { CompositionLocalProvider(LocalDepozit provides d) { Radacina() } }
+        }
+    }
+}
+
 @Composable fun Radacina() {
     val d = LocalDepozit.current
     var incepe by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }

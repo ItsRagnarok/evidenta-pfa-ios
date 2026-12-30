@@ -29,6 +29,7 @@ globalThis.fetch = async (url, o) => {
   const a = st.abonamente[p[1]];
   if (!a) return Response.json({ error: { code: "resource_missing" } }, { status: 404 });
   if (o.method === "DELETE") a.status = "canceled";
+  if (o.method === "POST" && corp.trial_end) { a.trial_end = Number(corp.trial_end); if (a.items?.data?.[0]) a.items.data[0].current_period_end = a.trial_end; if ("current_period_end" in a) a.current_period_end = a.trial_end; }
   if (o.method === "POST" && corp.cancel_at_period_end) a.cancel_at_period_end = corp.cancel_at_period_end === "true";
   return Response.json(a);
 };
@@ -342,8 +343,13 @@ test("administrarea: lista, căutarea, detaliile și acțiunile", async () => {
   // Acces gratuit, apoi oprit
   assert.deepEqual(await chei(nou.id), ["gratuit-7", "gratuit-30", "gratuit-365", "deconecteaza", "sterge"]); assert.match((await act(nou.id, "gratuit-30")).j.mesaj, /^Acces gratuit până pe \d+ \p{L}+ \d{4}\.$/u);
   let v = await stare(nou.token); assert.equal(v.stare, "gratuit"); assert.ok(Math.abs(v.accesPana - acum() - 30 * 86400) < 5); assert.equal((await act(nou.id, "gratuit-0")).cod, 200); assert.equal((await stare(nou.token)).stare, "incheiat"); assert.equal((await act(nou.id, "gratuit-0")).cod, 409); assert.equal((await act(nou.id, "orice")).cod, 409); assert.equal((await act("nimeni", "sterge")).cod, 404);
+  // Oricâte zile, și mai puține decât are deja; ce vede clientul vine odată cu detaliile.
+  const zile = async (id) => (await ad(`/admin/cont?id=${id}`)).zile; assert.equal((await zile(nou.id)).acum, 0); for (const n of [7, 2, 1, 400]) { assert.equal((await act(nou.id, `gratuit-${n}`)).cod, 200); assert.ok(Math.abs((await stare(nou.token)).accesPana - acum() - n * 86400) < 5); assert.equal((await zile(nou.id)).acum, n); } for (const n of ["3651", "-1", "1.5", "02", ""]) assert.equal((await act(nou.id, `gratuit-${n}`)).cod, 409);
+  let w = (await ad(`/admin/cont?id=${nou.id}`)).vedere; assert.equal(w.stare, "gratuit"); assert.equal(w.email, "adm.nou@exemplu.ro"); await act(nou.id, "gratuit-0"); assert.equal((await ad(`/admin/cont?id=${nou.id}`)).vedere.stare, "incheiat");
+  // În proba cu cardul pus se mută prima plată.
+  assert.equal((await zile(p.id)).min, 1); assert.match((await act(p.id, "gratuit-3")).j.mesaj, /^Prima plată se mută pe/); assert.ok(Math.abs((await stare(p.token)).seTaxeaza - acum() - 3 * 86400) < 5); assert.equal((await act(p.id, "gratuit-0")).cod, 409);
   // Abonamentul
-  await dupa24(p); const venit = (await ad("/admin")).cifre[0]; assert.match(venit.detaliu, /^\d+ pe lună, \d+ pe an/); assert.deepEqual(await chei(p.id), ["opreste", "inchide", "deconecteaza", "sterge"]);
+  await dupa24(p); assert.equal(await zile(p.id), undefined); const venit = (await ad("/admin")).cifre[0]; assert.match(venit.detaliu, /^\d+ pe lună, \d+ pe an/); assert.deepEqual(await chei(p.id), ["opreste", "inchide", "deconecteaza", "sterge"]);
   await act(p.id, "opreste"); assert.equal((await stare(p.token)).seOpreste, true); await act(p.id, "reia"); assert.equal((await stare(p.token)).seOpreste, false);
   st.plati = [{ id: "ch_adm", paid: true, refunded: false, amount: 2999, status: "succeeded", created: acum() }, { id: "ch_nu", paid: false, refunded: false, amount: 2999, status: "failed", created: acum() }];
   const d = await ad(`/admin/cont?id=${p.id}`); assert.deepEqual(d.plati.map((y) => [y.valoare, y.detaliu]), [["29,99 lei", "plătit"], ["29,99 lei", "refuzată de bancă"]]); assert.equal(d.actiuni.find((a) => a.cheie === "banii").nume, "Dă înapoi 29,99 lei");
