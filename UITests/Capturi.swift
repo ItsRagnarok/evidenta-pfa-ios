@@ -318,7 +318,7 @@ final class Capturi: XCTestCase {
         func cere(_ cale: String) { let e = expectation(description: cale); URLSession.shared.dataTask(with: URL(string: server + cale)!) { _, _, _ in e.fulfill() }.resume(); wait(for: [e], timeout: 20) }
         func plateste(_ a: XCUIApplication, _ buton: String, refuza: Bool = false) {
             let b = a.buttons[buton]; XCTAssertTrue(b.waitForExistence(timeout: 20)); for _ in 0..<3 where !b.isHittable { a.swipeUp() }; b.tap()
-            XCTAssertTrue(a.wait(for: .runningBackground, timeout: 20) || a.state != .runningForeground, "pagina de plată nu s-a deschis"); sleep(2)
+            XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 30), "pagina de plată nu s-a deschis"); sleep(2)
             cere("/test/ultim" + (refuza ? "?refuza=1" : "")); a.activate()
         }
         XCTAssertTrue(a.navigationBars["Încearcă gratuit"].waitForExistence(timeout: 20)); XCTAssertFalse(a.textFields["nume"].exists); captura("30a-card-intai"); a.buttons["plan-luna"].tap(); XCTAssertTrue(text(a, "0 lei").exists)
