@@ -14,8 +14,14 @@ class FacturaOblio private constructor(o: JsonObject) {
     val moneda = o.text("currency").uppercase()
     val activa = o.text("canceled") !in da && o.text("draft") !in da
     val emisa = Zi.iso(o.text("issueDate"))
+    val scadenta = Zi.iso(o.text("dueDate"))
+    val total = o.bani("total")
+    val link = linkBun(o.text("link"))
     /** Trimisă în SPV din Oblio; null dacă Oblio nu e legat la SPV, deci nu știm. */
-    val inSPV: Boolean? = (o["einvoiceStatus"] as? JsonObject)?.let { s -> if (s.text("code").isEmpty() || s.text("code") == "-1") null else s.text("sent") in da }
+    val inSPV: Boolean? = (o["einvoiceStatus"] as? JsonObject)?.let { s ->
+        val nelegat = s.text("text").let { it.isEmpty() || "neconfigurat" in it.lowercase() }
+        if (s.text("code").isEmpty() || (s.text("code") == "-1" && nelegat)) null else s.text("code") != "-1" && s.text("sent") in da
+    }
     val client = (o["client"] as? JsonObject)?.text("name") ?: ""
     /** null când Oblio nu a trimis deloc lista de încasări. */
     val incasari: List<Incasare>? = when (val c = o["collects"]) {
@@ -25,10 +31,16 @@ class FacturaOblio private constructor(o: JsonObject) {
         is JsonObject -> c.entries.sortedBy { it.key.toIntOrNull() ?: 0 }.map { Incasare(it.value.jsonObject) }
         else -> error("încasări necitibile")
     }
+    /** Cât a rămas de plată; null dacă Oblio nu a trimis suma sau încasările. */
+    val rest: Bani? get() = total?.let { t -> incasari?.let { l -> t - l.mapNotNull { it.valoare }.total() } }
+    fun areIncasare(data: Zi, suma: Bani) = incasari.orEmpty().any { it.data == data && it.valoare == suma }
     val document get() = listOf(serie, numar).filter { it.isNotEmpty() }.joinToString(" ")
 
     companion object {
         private val da = setOf("1", "true")
+        internal val LEI = setOf("RON", "LEI", "")
+        /** Deschidem doar adrese de la Oblio. */
+        internal fun linkBun(s: String) = s.takeIf { it.startsWith("https://www.oblio.eu/") && it.none { c -> c.isWhitespace() || c == '"' || c == '<' } }
         private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull ?: ""
         private fun JsonObject.bani(k: String): Bani? = text(k).toDoubleOrNull()?.takeIf { it.isFinite() && kotlin.math.abs(it) < 1e12 }?.let { Bani(Math.round(kotlin.math.abs(it) * 100) * (if (it < 0) -1 else 1)) }
         private fun date(json: String) = Json.parseToJsonElement(json).jsonObject.getValue("data").jsonArray
@@ -95,14 +107,16 @@ data class ImportOblio(
             val aceeasi = r.operatiuni.filter { it.sursa == cheie && it.storneaza == null }
             return when {
                 aceeasi.any { !r.esteStornata(it.id) } -> PropunereImport.Stare.importata
-                f.moneda !in setOf("RON", "LEI", "") -> PropunereImport.Stare.valuta
+                // Trecută din extras sau de mână cu numărul facturii, apoi marcată în Oblio: e aceeași încasare.
+                r.operatiuni.any { o -> o.fel.esteIncasare && o.storneaza == null && !r.esteStornata(o.id) && o.sursa?.startsWith("oblio:") != true && o.suma == suma && o.data == data && o.document == f.document && f.document.isNotEmpty() } -> PropunereImport.Stare.importata
+                f.moneda !in FacturaOblio.LEI -> PropunereImport.Stare.valuta
                 suma < Bani.zero -> PropunereImport.Stare.negativa
                 r.esteInchisa(data.an, data.luna) -> PropunereImport.Stare.lunaInchisa
                 aceeasi.isNotEmpty() -> PropunereImport.Stare.stornata
                 r.operatiuni.any { o ->
                     o.fel.esteIncasare && o.storneaza == null && o.suma == suma && !r.esteStornata(o.id) &&
-                        // Scrisă de mână: același document sau o dată apropiată. Importată și modificată apoi în Oblio: cheia veche nu mai există.
-                        (o.sursa?.let { it.startsWith("oblio:${f.id}:") && it !in chei } ?: (o.document == f.document || kotlin.math.abs(o.data.numar - data.numar) <= 3))
+                        // Scrisă de mână sau luată din extras: același document sau o dată apropiată. Importată și modificată apoi în Oblio: cheia veche nu mai există.
+                        (if (o.sursa?.startsWith("oblio:") == true) o.sursa.startsWith("oblio:${f.id}:") && o.sursa !in chei else o.document == f.document || kotlin.math.abs(o.data.numar - data.numar) <= if (o.sursa == null) 3 else 5)
                 } -> PropunereImport.Stare.posibilDublu
                 else -> PropunereImport.Stare.noua
             }

@@ -9,6 +9,10 @@ const b64 = (x) => Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).to
 const bilet = async (email) => { const c = `${b64({ alg: "RS256", kid: "proba" })}.${b64({ iss: "https://accounts.google.com", aud: CLIENT, sub: "g-" + email, email, email_verified: true, exp: Date.now() / 1000 + 3000, jti: Math.random() })}`; return `${c}.${Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", chei.privateKey, Buffer.from(c))).toString("base64url")}`; };
 const inapoi = globalThis.fetch;
 export const cereri = [];
+const factura = (id, name, total, dueDate, collects, issueDate = "2026-12-04") => ({ id, seriesName: "AM", number: id.padStart(4, "0"), currency: "RON", canceled: "0", draft: "0", issueDate, dueDate, total, link: `https://www.oblio.eu/utils/show_file/?id=${id}`, einvoiceStatus: { text: "Netrimisă", sent: false, code: -1 }, client: { name }, collects });
+const facturi = [{ ...factura("9", "Client din Oblio", "1500.5000", "2026-11-12", [{ issueDate: "2026-11-05", type: "Ordin de plata", number: "1", value: "1500.50" }], "2026-11-02"), number: "7", einvoiceStatus: { text: "ok", sent: true, code: 1 } },
+  factura("14", "Studio Nord", "5200.0000", "2026-12-18", []), factura("15", "Atelier Brad", "4000.0000", "2027-01-05", []), factura("16", "Casa Lemn", "3200.0000", "2027-01-12", [])], emise = new Map();
+let numar = 17;
 globalThis.fetch = async (a, o) => {
   const u = String(a.url ?? a);
   if (u.startsWith("https://www.googleapis.com/oauth2/v3/certs")) return Response.json({ keys: [jwk] });
@@ -18,7 +22,24 @@ globalThis.fetch = async (a, o) => {
     if (c === "authorize/token") return String(o.body).includes("client_secret=buna") ? Response.json({ access_token: "tok" }) : Response.json({}, { status: 400 });
     if (o.headers.Authorization !== "Bearer tok") return Response.json({}, { status: 401 });
     if (c === "nomenclature/companies") return Response.json({ status: 200, data: [{ cif: "12345674", company: "Ana Marin" }] });
-    return Response.json({ status: 200, data: [{ id: "9", seriesName: "AM", number: "7", currency: "RON", canceled: "0", draft: "0", issueDate: "2026-11-02", client: { name: "Client din Oblio" }, collects: [{ issueDate: "2026-11-05", type: "Ordin de plata", number: "1", value: "1500.50" }] }] });
+    const q = new URLSearchParams(c.split("?")[1] ?? ""), bun = (data) => Response.json({ status: 200, data }), rau = (m) => Response.json({ status: 400, statusMessage: m }, { status: 400 });
+    if (c.startsWith("nomenclature/series")) return bun([{ type: "Proforma", name: "PR", next: "1", default: true }, { type: "Factura", name: "AM", next: String(numar).padStart(4, "0"), default: true }]);
+    if (c.startsWith("nomenclature/clients")) return bun([{ cif: "RO37311090", name: "Studio Nord", state: "Cluj", city: "Cluj-Napoca", address: "Strada Lungă 1", email: "contact@exemplu.ro" }, { cif: "", name: "Atelier Brad", state: "Brașov", city: "Brașov", address: "Strada Scurtă 2" }]);
+    if (c.startsWith("docs/invoice/list")) return bun(facturi.filter((f) => !q.has("number") || (f.seriesName === q.get("seriesName") && f.number === q.get("number"))));
+    if (c === "docs/invoice" && o.method === "POST") {
+      const x = JSON.parse(o.body); cereri.push(x);
+      if (x.products[0].name === "refuza") return rau("Seria nu este <b>activă</b>.");
+      const vechi = emise.get(x.idempotencyKey);
+      const f = vechi ?? { ...factura(String(100 + numar), x.client.name, x.products[0].price.toFixed(4), x.dueDate, []), number: String(numar++).padStart(4, "0"), issueDate: x.issueDate, seriesName: x.seriesName };
+      if (!vechi) { emise.set(x.idempotencyKey, f); facturi.push(f); }
+      if (x.products[0].name === "pica" && !vechi) return new Response("", { status: 504 });
+      return bun({ seriesName: f.seriesName, number: f.number, link: f.link });
+    }
+    const y = new URLSearchParams(String(o.body)), f = facturi.find((z) => z.seriesName === y.get("seriesName") && z.number === y.get("number"));
+    if (!f) return rau("Factura nu există.");
+    if (c === "docs/einvoice") { cereri.push("spv " + f.number); f.einvoiceStatus = { text: "Trimisă", sent: true, code: 0 }; return bun(f.einvoiceStatus); }
+    if (c === "docs/invoice/collect" && o.method === "PUT") { cereri.push(Object.fromEntries(y)); f.collects.push({ issueDate: y.get("collect[issueDate]"), type: y.get("collect[type]"), number: y.get("collect[documentNumber]"), value: Number(y.get("collect[value]")) }); return bun({ seriesName: f.seriesName, number: f.number, collects: f.collects }); }
+    return rau("Cerere necunoscută.");
   }
   return inapoi(a, o);
 };

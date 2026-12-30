@@ -23,7 +23,7 @@ private fun ecranul(r: String): Ecran {
     val id = p.getOrNull(1)
     return when (p[0]) {
         "registru" -> RegistruEcran(id?.toIntOrNull()); "taxe" -> TaxeEcran(); "termene" -> TermeneEcran()
-        "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> SetariEcran(); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "abonament" -> AbonamentEcran()
+        "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> SetariEcran(); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "facturi" -> FacturiEcran(); "factura" -> FacturaEcran(id.orEmpty()); "facturanoua" -> FacturaNouaEcran(); "abonament" -> AbonamentEcran()
         "termen" -> GhidTermen(id.orEmpty()); "inventar" -> InventarEcran(id?.toIntOrNull() ?: S.azi.an); "declaratie" -> DeclaratieEcran(id?.toIntOrNull() ?: S.an)
         "cumfac" -> CumFacEcran(); "subiect" -> SubiectEcran(id.orEmpty())
         else -> AcasaEcran()

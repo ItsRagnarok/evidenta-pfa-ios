@@ -185,6 +185,10 @@ public struct PropunereExtras: Identifiable, Equatable, Sendable {
     public var procent = 100
     /// Știm ce e (regulă clară sau același partener ca data trecută), deci poate fi bifată din start.
     public let sigura: Bool
+    /// Factura din Oblio plătită prin încasarea asta.
+    public var factura: FacturaDeIncasat?
+    /// Intră în registru cu numărul facturii și se marchează încasată în Oblio.
+    public var seLeaga: Bool { factura.map { !estePlata && esteVenit && linie.suma <= $0.rest } ?? false }
     public var estePlata: Bool { linie.suma < .zero }
     public var sePoateAlege: Bool { stare == .noua || stare == .seamana }
     public var nume: String { linie.partener.isEmpty ? (linie.detalii.isEmpty ? "Fără detalii" : String(linie.detalii.prefix(60))) : linie.partener }
@@ -210,12 +214,13 @@ public enum ReguliExtras {
         // La început de cuvânt, ca „ATM” să nu se potrivească în interiorul altuia.
         return cunoscute.first { r in r.2.contains { cuvinte.contains(" " + $0) } }.map { ($0.0, $0.1) }
     }
-    private static func cheieNume(_ s: String) -> String {
+    static func cheieNume(_ s: String) -> String {
         BonCitit.simplu(s).split { !$0.isLetter && !$0.isNumber }.map(String.init)
             .filter { !["SRL", "SA", "PFA", "II", "IF", "S", "R", "L", "A", "SC", "LTD", "LIMITED"].contains($0) }.joined(separator: " ")
     }
 
-    public static func propuneri(_ linii: [LinieExtras], evidenta e: Evidenta) -> [PropunereExtras] {
+    public static func propuneri(_ linii: [LinieExtras], evidenta e: Evidenta, deIncasat: [FacturaDeIncasat] = []) -> [PropunereExtras] {
+        var platite = Set<String>()
         let ops = e.registru.operatiuni.filter { $0.storneaza == nil && !e.registru.esteStornata($0.id) }
         let titular = Set(cheieNume(e.nume).split(separator: " "))
         var folosite = Set<Int>(), aparitii: [String: Int] = [:]
@@ -241,7 +246,10 @@ public enum ReguliExtras {
             let trecut = nume.count < 3 ? nil : ops.last { $0.fel.esteIncasare != plata && cheieNume($0.explicatie) == nume }
             let propriu = titular.count >= 2 && titular.isSubset(of: Set(cheieNume(l.partener).split(separator: " ")))
             var p = PropunereExtras(id: id, linie: l, stare: stare, categorie: .altele, origine: .romania, esteVenit: true, sigura: false)
-            if let o = trecut {
+            if stare == .noua, let f = PotrivireFacturi.gaseste(l, deIncasat, folosite: platite) {
+                platite.insert(f.id); p = .init(id: id, linie: l, stare: stare, categorie: .altele, origine: .romania, esteVenit: true, sigura: true); p.factura = f
+            }
+            else if let o = trecut {
                 p = .init(id: id, linie: l, stare: stare, categorie: o.categorie ?? .altele, origine: o.origine, esteVenit: o.fel != .incasareNeimpozabila, sigura: true)
                 if case .cheltuiala(.parteActivitate(let x)) = o.fel { p.procent = x }
             }
@@ -265,6 +273,7 @@ extension Evidenta {
             guard !e.registru.operatiuni.contains(where: { $0.sursa == p.id && !e.registru.esteStornata($0.id) }) else { continue }
             let l = p.linie, doc = "Extras \(l.data.luna < 10 ? "0" : "")\(l.data.luna).\(l.data.an)", suma = Bani(abs(l.suma.valoare))
             if p.estePlata { try e.plata(data: l.data, document: doc, explicatie: p.nume, suma: suma, mod: .banca, categorie: p.categorie, procent: p.categorie.cereProcent ? p.procent : 100, origine: p.origine, sursa: p.id) }
+            else if p.seLeaga, let f = p.factura { try e.incasare(data: l.data, document: f.document, explicatie: f.client.isEmpty ? p.nume : f.client, suma: suma, mod: .banca, esteVenit: true, sursa: p.id) }
             else { try e.incasare(data: l.data, document: doc, explicatie: p.nume, suma: suma, mod: .banca, esteVenit: p.esteVenit, sursa: p.id) }
         }
         self = e

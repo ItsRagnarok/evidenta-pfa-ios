@@ -22,18 +22,30 @@ public struct FacturaOblio: Decodable, Sendable {
     let inSPV: Bool?
     /// `nil` când Oblio nu a trimis deloc lista de încasări.
     let incasari: [Incasare]?
+    let scadenta: Zi?, total: Bani?, link: String?
+    static let lei: Set<String> = ["RON", "LEI", ""]
+    /// Deschidem doar adrese de la Oblio.
+    static func linkBun(_ s: String) -> String? { s.hasPrefix("https://www.oblio.eu/") && !s.contains { $0.isWhitespace || $0 == "\"" || $0 == "<" } ? s : nil }
+    /// Cât a rămas de plată; `nil` dacă Oblio nu a trimis suma sau încasările.
+    var rest: Bani? { guard let total, let incasari else { return nil }; return total - incasari.compactMap(\.valoare).reduce(.zero, +) }
+    func areIncasare(_ d: Zi, _ s: Bani) -> Bool { (incasari ?? []).contains { $0.data == d && $0.valoare == s } }
+    public var document: String { [serie, numar].filter { !$0.isEmpty }.joined(separator: " ") }
+    public var cod: String { id }
+    public var adresa: String? { link }
 
-    enum CodingKeys: String, CodingKey { case id, seriesName, number, currency, canceled, draft, client, collects, issueDate, type, einvoiceStatus }
+    enum CodingKeys: String, CodingKey { case id, seriesName, number, currency, canceled, draft, client, collects, issueDate, type, einvoiceStatus, dueDate, total, link }
     enum ClientKeys: String, CodingKey { case name }
-    enum StareKeys: String, CodingKey { case sent, code }
+    enum StareKeys: String, CodingKey { case sent, code, text }
     public init(from d: any Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.text(.id); serie = c.text(.seriesName); numar = c.text(.number)
         guard !id.isEmpty else { throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "factură fără id") }
         moneda = c.text(.currency).uppercased()
         activa = !["1", "true"].contains(c.text(.canceled)) && !["1", "true"].contains(c.text(.draft))
-        emisa = Zi(iso: c.text(.issueDate))
-        if let s = try? c.nestedContainer(keyedBy: StareKeys.self, forKey: .einvoiceStatus), !s.text(.code).isEmpty, s.text(.code) != "-1" { inSPV = ["1", "true"].contains(s.text(.sent)) } else { inSPV = nil }
+        emisa = Zi(iso: c.text(.issueDate)); scadenta = Zi(iso: c.text(.dueDate)); total = c.bani(.total); link = Self.linkBun(c.text(.link))
+        if let s = try? c.nestedContainer(keyedBy: StareKeys.self, forKey: .einvoiceStatus), !s.text(.code).isEmpty {
+            if s.text(.code) == "-1" { inSPV = s.text(.text).isEmpty || s.text(.text).lowercased().contains("neconfigurat") ? nil : false } else { inSPV = ["1", "true"].contains(s.text(.sent)) }
+        } else { inSPV = nil }
         client = (try? c.nestedContainer(keyedBy: ClientKeys.self, forKey: .client).text(.name)) ?? ""
         // PHP trimite o listă cu goluri ca obiect cu chei numerice.
         if let l = try? c.decode([Incasare].self, forKey: .collects) { incasari = l }
@@ -44,7 +56,7 @@ public struct FacturaOblio: Decodable, Sendable {
     }
 }
 
-private extension KeyedDecodingContainer {
+extension KeyedDecodingContainer {
     func text(_ k: Key) -> String {
         if let s = try? decode(String.self, forKey: k) { return s }
         if let i = try? decode(Int.self, forKey: k) { return String(i) }
@@ -123,14 +135,16 @@ public struct ImportOblio: Equatable, Sendable {
                               registru: Registru) -> PropunereImport.Stare {
         let aceeasi = registru.operatiuni.filter { $0.sursa == cheie && $0.storneaza == nil }
         if aceeasi.contains(where: { !registru.esteStornata($0.id) }) { return .importata }
-        if !["RON", "LEI", ""].contains(f.moneda) { return .valuta(f.moneda) }
+        // Trecută din extras sau de mână cu numărul facturii, apoi marcată în Oblio: e aceeași încasare.
+        if !document.isEmpty, registru.operatiuni.contains(where: { $0.fel.esteIncasare && $0.storneaza == nil && !registru.esteStornata($0.id) && $0.sursa?.hasPrefix("oblio:") != true && $0.suma == suma && $0.data == data && $0.document == document }) { return .importata }
+        if !FacturaOblio.lei.contains(f.moneda) { return .valuta(f.moneda) }
         if suma < .zero { return .negativa }
         if registru.esteInchisa(an: data.an, luna: data.luna) { return .lunaInchisa }
         if !aceeasi.isEmpty { return .stornata }
         let seamana = registru.operatiuni.contains { o in
             guard o.fel.esteIncasare, o.storneaza == nil, o.suma == suma, !registru.esteStornata(o.id) else { return false }
-            // Scrisă de mână: același document sau o dată apropiată.
-            guard let s = o.sursa else { return o.document == document || abs(o.data.numar - data.numar) <= 3 }
+            // Scrisă de mână sau luată din extras: același document sau o dată apropiată.
+            guard let s = o.sursa, s.hasPrefix("oblio:") else { return o.document == document || abs(o.data.numar - data.numar) <= (o.sursa == nil ? 3 : 5) }
             // Importată mai demult și modificată apoi în Oblio: cheia veche nu mai există în factură.
             return s.hasPrefix("oblio:\(f.id):") && !chei.contains(s)
         }

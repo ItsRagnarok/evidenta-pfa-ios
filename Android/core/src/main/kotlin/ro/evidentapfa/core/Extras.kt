@@ -178,7 +178,11 @@ data class PropunereExtras(
     val sigura: Boolean = false,
     /** Partea folosită în activitate, la categoriile care o cer. */
     val procent: Int = 100,
+    /** Factura din Oblio plătită prin încasarea asta. */
+    val factura: FacturaDeIncasat? = null,
 ) {
+    /** Intră în registru cu numărul facturii și se marchează încasată în Oblio. */
+    val seLeaga get() = factura != null && !estePlata && esteVenit && linie.suma <= factura.rest
     enum class Stare { noua, inRegistru, seamana, lunaInchisa, valuta }
     val estePlata get() = linie.suma < Bani.zero
     val sePoateAlege get() = stare == Stare.noua || stare == Stare.seamana
@@ -206,9 +210,10 @@ object ReguliExtras {
         return cunoscute.firstOrNull { r -> r.semne.any { " $it" in cuvinte } }
     }
     private val formeJuridice = setOf("SRL", "SA", "PFA", "II", "IF", "S", "R", "L", "A", "SC", "LTD", "LIMITED")
-    private fun cheieNume(s: String) = simplu(s).bucati { !it.isLetterOrDigit() }.filter { it !in formeJuridice }.joinToString(" ")
+    internal fun cheieNume(s: String) = simplu(s).bucati { !it.isLetterOrDigit() }.filter { it !in formeJuridice }.joinToString(" ")
 
-    fun propuneri(linii: List<LinieExtras>, e: Evidenta): List<PropunereExtras> {
+    fun propuneri(linii: List<LinieExtras>, e: Evidenta, deIncasat: List<FacturaDeIncasat> = emptyList()): List<PropunereExtras> {
+        val platite = mutableSetOf<String>()
         val ops = e.registru.operatiuni.filter { it.storneaza == null && !e.registru.esteStornata(it.id) }
         val titular = cheieNume(e.nume).split(' ').filter { it.isNotEmpty() }.toSet()
         val folosite = mutableSetOf<Int>()
@@ -235,7 +240,9 @@ object ReguliExtras {
             val propriu = titular.size >= 2 && cheieNume(l.partener).split(' ').toSet().containsAll(titular)
             val p = PropunereExtras(id, l, stare)
             val regula = if (plata) potrivire(l.text) else null
+            val factura = if (stare == PropunereExtras.Stare.noua) PotrivireFacturi.gaseste(l, deIncasat, platite) else null
             when {
+                factura != null -> { platite += factura.id; p.copy(sigura = true, factura = factura) }
                 trecut != null -> p.copy(categorie = trecut.categorie ?: Categorie.altele, origine = trecut.origine, esteVenit = trecut.fel != FelOperatiune.IncasareNeimpozabila, sigura = true,
                     procent = ((trecut.fel as? FelOperatiune.Cheltuiala)?.deducere as? Deducere.ParteActivitate)?.procent ?: 100)
                 propriu -> p.copy(categorie = Categorie.retragere, esteVenit = false, sigura = true)
@@ -255,6 +262,7 @@ fun Evidenta.importaExtras(alese: List<PropunereExtras>): Evidenta = alese.filte
     val l = p.linie
     val doc = "Extras %02d.%d".format(java.util.Locale.ROOT, l.data.luna, l.data.an)
     if (p.estePlata) e.plata(l.data, doc, p.nume, l.suma.abs, Mod.banca, p.categorie, if (p.categorie.cereProcent) p.procent else 100, origine = p.origine, sursa = p.id).first
+    else if (p.seLeaga) e.incasare(l.data, p.factura!!.document, p.factura.client.ifEmpty { p.nume }, l.suma, Mod.banca, true, p.id).first
     else e.incasare(l.data, doc, p.nume, l.suma.abs, Mod.banca, p.esteVenit, p.id).first
 }
 

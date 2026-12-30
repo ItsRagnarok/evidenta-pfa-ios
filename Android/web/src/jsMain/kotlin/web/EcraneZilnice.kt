@@ -47,6 +47,10 @@ class AcasaEcran : Ecran() {
         div("langa") {
             S.cont!!.takeIf { !it.abonament }?.let { x -> anunt("abonament", if (S.acces) "Perioada gratuită: ${ramas(x.accesPana)}" else "Perioada gratuită s-a încheiat", if (S.acces) "Vezi abonamentul" else "Datele sunt în siguranță. Alege un abonament ca să continui.", "hourglass_top") }
             S.noiOblio?.let { i -> anunt("oblio", if (i.noi.size == 1) "O încasare nouă în Oblio" else "Încasări noi în Oblio: ${i.noi.size}", "${i.noi.totalDe { it.suma }.text} lei. Verifică și adaugă.", "download") }
+            if (S.facturi != null) S.deIncasat.let { l ->
+                val x = l.filter { it.dinRegistru == null }.maxByOrNull { it.intarziere(S.azi) }?.takeIf { it.intarziere(S.azi) > 0 }
+                anunt("facturi", if (l.isEmpty()) "Facturile tale" else "De încasat: ${FacturaDeIncasat.totalLei(l).text} lei", if (x != null) "${x.client} întârzie ${zile(x.intarziere(S.azi))}" else if (l.isEmpty()) "Toate sunt plătite. Emite una nouă." else if (l.size == 1) "O factură neplătită încă" else "${l.size} facturi neplătite încă", "description")
+            }
             if (e.registru.operatiuni.isEmpty()) e("section") {
                 t("h2", null, "Începe de aici")
                 anunt("extras", "Importă extrasul bancar", "Din internet banking, în format CSV, XML sau MT940.", "account_balance"); anunt("oblio", "Adu încasările din Oblio", "Legi contul o singură dată.", "download"); anunt("adauga/0", "Adaugă o încasare sau o plată", "Sau alege un bon ori o factură și se completează singură.", "add")
@@ -66,10 +70,10 @@ class AcasaEcran : Ecran() {
         val brut = e.situatie(azi.an).venitBrut
         val tva = brut >= Praguri.tva.procent(80)
         if (S.netrimise.isEmpty() && faraFactura == 0 && luna == null && !tva) return
-        fun Fel.rand(id: String, t: String, s: String, i: String, urgent: Boolean) = e("a", "termen", "href" to "#/subiect/$id") { div("zi" + if (urgent) " aproape" else "") { simbol(i) }; div("text") { t("b", null, t); t("span", null, s) }; simbol("chevron_right", "s sters") }
+        fun Fel.rand(id: String, t: String, s: String, i: String, urgent: Boolean, ruta: String = "subiect/$id") = e("a", "termen", "href" to "#/$ruta") { div("zi" + if (urgent) " aproape" else "") { simbol(i) }; div("text") { t("b", null, t); t("span", null, s) }; simbol("chevron_right", "s sters") }
         e("section") {
             t("h2", null, "De făcut")
-            S.netrimise.firstOrNull()?.let { f -> rand("efactura", if (S.netrimise.size == 1) "Trimite factura ${f.document} în e-Factura" else "Trimite ${S.netrimise.size} facturi în e-Factura", (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", "send", f.termen.numar - azi.numar <= 2) }
+            S.netrimise.firstOrNull()?.let { f -> rand("efactura", if (S.netrimise.size == 1) "Trimite factura ${f.document} în e-Factura" else "Trimite ${S.netrimise.size} facturi în e-Factura", (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", "send", f.termen.numar - azi.numar <= 2, if (S.netrimise.size == 1) "factura/${f.id}" else "facturi") }
             if (tva) rand("tva", if (brut >= Praguri.tva) "Ai trecut de plafonul de TVA" else "Te apropii de plafonul de TVA", "${brut.lei} din ${Praguri.tva.lei} lei", "speed", brut >= Praguri.tva)
             if (faraFactura > 0) rand("cheltuieli", if (faraFactura == 1) "O plată nu are factură" else "Plăți fără factură: $faraFactura", "Atașeaz-o din Registru, altfel nu e cheltuială", "note_add", false)
             if (luna != null) rand("lunar", "Închide luna ${Zi.luni[luna.second - 1]}", "După ce ai verificat-o, din Registru", "lock", false)
@@ -89,6 +93,7 @@ class RegistruEcran(luna: Int?) : Ecran() {
         meniu("Acțiuni") {
             e("a", null, "href" to if (S.acces) "#/extras" else "#/abonament") { simbol("account_balance"); +"Importă extrasul bancar" }
             e("a", null, "href" to if (S.acces) "#/oblio" else "#/abonament") { simbol("download"); +"Importă din Oblio" }
+            e("a", null, "href" to if (S.acces) "#/facturi" else "#/abonament") { simbol("description"); +"Facturi" }
             fun act(i: String, t: String, f: () -> Unit) = e("button", null, "type" to "button") { simbol(i); +t; apasa(f) }
             if (ops.isNotEmpty()) { act("picture_as_pdf", "Registrul lunii (PDF)") { Export.registru(e, an, l) }; act("table_chart", "Exportă luna (CSV)") { Export.csv(e, an, l) } }
             if (!e.registru.esteInchisa(an, l)) { val (a, m) = an to l; act("lock", "Închide luna") { confirma("Închizi luna ${Zi.luni[m - 1]}?", "Nu vei mai putea adăuga, modifica sau șterge operațiuni în ea sau în lunile dinainte. Nu se poate redeschide.", "Închide luna", false) { S.fa { S.schimba { it.inchideLuna(a, m) }; S.spune("Luna este închisă") } } } }

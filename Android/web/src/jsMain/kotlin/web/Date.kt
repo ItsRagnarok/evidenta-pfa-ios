@@ -53,6 +53,9 @@ object S {
     var mesaj: String? = null
     var firmaOblio: FirmaOblio? = null
     var noiOblio: ImportOblio? = null
+    /** Facturile din Oblio, așa cum au venit ultima oară; null până la prima citire. */
+    var facturi: List<FacturaOblio>? = null
+    val deIncasat get() = facturi?.let { f -> evidenta?.let { FacturaDeIncasat.gaseste(f, it.registru) } }.orEmpty()
     var netrimise = emptyList<FacturaNetrimisa>()
     private var ultimaOblio = 0L
     val acces get() = (cont?.accesPana ?: 0) > acum()
@@ -66,7 +69,7 @@ object S {
     fun incearca(f: () -> Unit) { try { f() } catch (e: Throwable) { eroare = e.mesaj }; deseneaza() }
     fun spune(t: String) { mesaj = t; deseneaza(); lucru.launch { delay(3_500); if (mesaj == t) { mesaj = null; deseneaza() } } }
 
-    fun iesit() { cont = null; evidenta = null; revizie = 0; documente = emptySet(); firmaOblio = null; noiOblio = null; netrimise = emptyList(); ultimaOblio = 0; dialog = null; mesaj = null; an = azi.an; deseneaza() }
+    fun iesit() { cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
     private fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true") }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */
@@ -129,6 +132,30 @@ object S {
             delay(700)
         }
     }
+    fun uitaOblio() { firmaOblio = null; noiOblio = null; facturi = null; netrimise = emptyList(); ultimaOblio = 0 }
+    suspend fun reiaFacturi() {
+        val f = facturiOblio(azi.an)
+        facturi = f; ultimaOblio = acum()
+        noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, azi.an, azi).takeIf { it.noi.isNotEmpty() }
+        netrimise = FacturaNetrimisa.gaseste(f, azi)
+    }
+    /** Marchează încasarea în Oblio. Se uită întâi dacă nu e deja acolo. */
+    suspend fun marcheaza(i: IncasareOblio) {
+        val f = FacturaOblio.lista(Server.brut("GET", "/oblio/factura?serie=${encodeURIComponent(i.serie)}&numar=${encodeURIComponent(i.numar)}").text().await())
+        when (i.verifica(f)) {
+            IncasareOblio.Verificare.dejaMarcata -> return
+            IncasareOblio.Verificare.platita -> throw EroareCuMesaj("Factura ${i.serie} ${i.numar} are deja altă încasare în Oblio.")
+            IncasareOblio.Verificare.lipsa -> throw EroareCuMesaj("Nu mai găsesc factura ${i.serie} ${i.numar} în Oblio.")
+            IncasareOblio.Verificare.sePoate -> Server.brut("PUT", "/oblio/incasare", i.json())
+        }
+    }
+    /** Încasările sunt deja în registru; aici se marchează și în Oblio. Ce nu merge rămâne de marcat din Facturi. */
+    suspend fun marcheazaToate(l: List<IncasareOblio>) {
+        if (l.isEmpty()) return
+        val picate = l.mapNotNull { i -> try { marcheaza(i); null } catch (e: Throwable) { if (e is Refuz && e.cod == 401) throw e; i to e.mesaj } }
+        try { reiaFacturi() } catch (e: Refuz) { if (e.cod == 401) throw e } catch (_: EroareCuMesaj) { }
+        if (picate.isNotEmpty()) eroare = "Încasarea e în registru, dar în Oblio nu s-a marcat: ${picate.joinToString { "${it.first.serie} ${it.first.numar}" }}. ${picate[0].second} Încearcă din nou din Facturi."
+    }
     fun pornesteOblio() { lucru.launch { verificaOblio() } }
     /** Încasări noi și facturi netrimise, găsite singure cel mult o dată pe oră. Fără succes nu deranjează. */
     suspend fun verificaOblio() {
@@ -136,13 +163,13 @@ object S {
         ultimaOblio = acum()
         try {
             iaFirmaOblio(); if (firmaOblio == null) return
-            val f = facturiOblio(azi.an)
-            noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, azi.an, azi).takeIf { it.noi.isNotEmpty() }
-            netrimise = FacturaNetrimisa.gaseste(f, azi)
+            reiaFacturi()
         } catch (_: Exception) { ultimaOblio = 0 }
         deseneaza()
     }
 }
+
+private external fun encodeURIComponent(s: String): String
 
 /** Cursul oficial, luat prin site pentru că BNR nu răspunde direct paginilor web. Pleacă doar anul. */
 suspend fun cursBNR(moneda: String, zi: Zi): CursBNR? {

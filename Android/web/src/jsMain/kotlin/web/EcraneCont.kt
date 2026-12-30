@@ -232,7 +232,7 @@ class OblioEcran : Ecran() {
     private var rezultat = S.noiOblio
     private var alese = S.noiOblio?.noi?.map { it.id }?.toSet().orEmpty()
     private var cautata = false
-    private suspend fun tine(f: FirmaOblio) { Server.cere("POST", "/oblio/conecteaza", corp("email" to email.trim(), "cheie" to cheie.trim(), "cif" to f.cif, "company" to f.company)); S.firmaOblio = f; cheie = ""; firme = emptyList() }
+    private suspend fun tine(f: FirmaOblio) { Server.cere("POST", "/oblio/conecteaza", corp("email" to email.trim(), "cheie" to cheie.trim(), "cif" to f.cif, "company" to f.company)); S.firmaOblio = f; cheie = ""; firme = emptyList(); try { S.reiaFacturi() } catch (_: EroareCuMesaj) { } }
     override fun Fel.actiuni() { rezultat?.takeIf { S.firmaOblio != null }?.let { r -> buton("Importă ${alese.size}", activ = alese.isNotEmpty(), plin = true) { S.fa { val a = r.propuneri.filter { it.id in alese }; S.schimba { it.importa(a) }; S.noiOblio = null; S.spune("Încasările sunt în registru"); gataEcran("registru") } } } }
     override fun Fel.continut() {
         if (!cautata) { cautata = true; if (S.firmaOblio == null) S.fa { S.iaFirmaOblio() } }
@@ -248,7 +248,7 @@ class OblioEcran : Ecran() {
                 } } }
             }
             grup("Cum e protejată cheia") {
-                randText("Se păstrează doar în acest browser, unde pagina nu o poate citi", "lock"); randText("Trece criptat prin serverul nostru către oblio.eu și nu se salvează la noi", "shield"); randText("Aplicația doar citește facturile, nu le modifică", "visibility"); randText("Se șterge când ieși din cont", "logout")
+                randText("Se păstrează doar în acest browser, unde pagina nu o poate citi", "lock"); randText("Trece criptat prin serverul nostru către oblio.eu și nu se salvează la noi", "shield"); randText("Nimic nu se emite și nu se schimbă în Oblio fără să apeși tu", "touch_app"); randText("Se șterge când ieși din cont", "logout")
             }
             nota("Cheia Oblio dă acces la tot contul, Oblio nu oferă una doar pentru citire. Dacă o pierzi din mână, resetează parola Oblio și cheia se schimbă.")
             return
@@ -256,8 +256,9 @@ class OblioEcran : Ecran() {
         if (x == null) { grup("Alege firma") { for (f in firme) randText(f.company, "business", f.cif) { S.fa { tine(f) } } }; return }
         grup(subsol = "Caută în facturile emise din ${S.an - 2} încoace. Venitul se trece la data încasării, nu la data facturii.") {
             randText(x.company, "business", "CIF ${x.cif}")
-            div("camp") { butonMare("Caută încasările din ${S.an}") { S.fa { rezultat = null; alese = emptySet(); val r = ImportOblio.din(S.facturiOblio(S.an), S.evidenta!!.registru, S.an, S.azi); rezultat = r; alese = r.noi.map { it.id }.toSet() } } }
-            randText("Deconectează", "link_off", rosu = true, activ = !S.lucreaza) { confirma("Deconectezi Oblio?", "Cheia se șterge din acest browser. Încasările importate rămân în registru.", "Deconectează") { S.fa { Server.brut("POST", "/oblio/deconecteaza"); S.firmaOblio = null; S.noiOblio = null; rezultat = null; alese = emptySet() } } }
+            randText("Facturile tale", "description", "Cine nu a plătit și factură nouă", sageata = true) { du("facturi") }
+            div("camp") { butonMare("Caută încasările din ${S.an}") { S.fa { rezultat = null; alese = emptySet(); S.facturi = S.facturiOblio(minOf(S.an, S.azi.an)); val r = ImportOblio.din(S.facturi!!, S.evidenta!!.registru, S.an, S.azi); rezultat = r; alese = r.noi.map { it.id }.toSet() } } }
+            randText("Deconectează", "link_off", rosu = true, activ = !S.lucreaza) { confirma("Deconectezi Oblio?", "Cheia se șterge din acest browser. Încasările importate rămân în registru.", "Deconectează") { S.fa { Server.brut("POST", "/oblio/deconecteaza"); S.uitaOblio(); rezultat = null; alese = emptySet() } } }
         }
         rezultat?.let { r ->
             if (r.faraDetalii) nota("Oblio nu a trimis nicio încasare pentru aceste facturi. Verifică în Oblio dacă sunt marcate ca încasate.")
@@ -279,10 +280,13 @@ class ExtrasEcran : Ecran() {
     private var propuneri = emptyList<PropunereExtras>()
     private var alese = emptySet<String>()
     override val schimbat get() = propuneri.isNotEmpty() && alese.isNotEmpty()
-    override fun Fel.actiuni() { if (propuneri.isNotEmpty()) buton("Importă ${alese.size}", activ = alese.isNotEmpty(), plin = true) { S.fa { val a = propuneri.filter { it.id in alese }; S.schimba { it.importaExtras(a) }; val z = a.maxOf { it.linie.data }; S.spune("Mișcările sunt în registru"); gataEcran("registru/${z.an * 12 + z.luna - 1}") } } }
+    override fun Fel.actiuni() { if (propuneri.isNotEmpty()) buton("Importă ${alese.size}", activ = alese.isNotEmpty(), plin = true) { S.fa { val a = propuneri.filter { it.id in alese }; S.schimba { it.importaExtras(a) }; S.marcheazaToate(IncasareOblio.din(a)); val z = a.maxOf { it.linie.data }; if (S.eroare == null) S.spune("Mișcările sunt în registru"); gataEcran("registru/${z.an * 12 + z.luna - 1}") } } }
     private fun citeste(f: File) = S.fa {
         val t = window.asDynamic().tincontText(f).unsafeCast<Promise<String?>>().await() ?: throw EroareExtras(true)
-        propuneri = ReguliExtras.propuneri(ExtrasBancar.citeste(t), S.evidenta!!)
+        val l = ExtrasBancar.citeste(t)
+        // Fără Oblio sau fără internet, extrasul merge ca înainte, doar că nu leagă facturile.
+        if (S.firmaOblio != null && S.facturi == null) try { S.reiaFacturi() } catch (e: Refuz) { if (e.cod == 401) throw e } catch (_: EroareCuMesaj) { }
+        propuneri = ReguliExtras.propuneri(l, S.evidenta!!, S.deIncasat)
         alese = propuneri.filter { it.stare == PropunereExtras.Stare.noua && it.sigura }.map { it.id }.toSet()
     }
     private fun deschide(id: String) {
@@ -295,7 +299,11 @@ class ExtrasEcran : Ecran() {
                 alegere("Categorie", p.categorie, Categorie.entries.map { it to it.nume }) { pune(p().copy(categorie = it)) }
                 if (p.categorie.cereProcent) pas("Pentru activitate: ${p.procent}%", p.procent, 0..100, 5) { pune(p().copy(procent = it)) }
                 alegere("Furnizor din", p.origine, ORIGINI) { pune(p().copy(origine = it)) }
-            } else grup(subsol = "Oprește pentru bani puși de tine sau împrumuturi.") { comutator("Este venit din activitate", p.esteVenit) { pune(p().copy(esteVenit = it)) } }
+            } else {
+                grup(subsol = "Oprește pentru bani puși de tine sau împrumuturi.") { comutator("Este venit din activitate", p.esteVenit) { pune(p().copy(esteVenit = it)) } }
+                val f = S.deIncasat.filter { it.inLei && it.dinRegistru == null && it.rest >= p.linie.suma && propuneri.none { x -> x.id != id && x.factura?.id == it.id } }
+                if (p.esteVenit && f.isNotEmpty()) grup(subsol = "Încasarea ia numărul facturii și se marchează în Oblio.") { alegere("Factura plătită", p.factura?.id, listOf<Pair<String?, String>>(null to "Niciuna") + f.map { it.id to "${it.document}, ${it.client}, ${it.rest.text} lei" }) { v -> pune(p().copy(factura = f.firstOrNull { it.id == v })) } }
+            }
         }
     }
     override fun Fel.continut() {
@@ -305,11 +313,13 @@ class ExtrasEcran : Ecran() {
             return
         }
         fun Fel.rand(p: PropunereExtras) = randAles(p.nume, "${p.linie.data.zi} ${p.linie.data.lunaScurta}, " + when (p.stare) {
-            PropunereExtras.Stare.noua -> if (!p.estePlata) (if (p.esteVenit) "venit" else "bani puși de tine") else if (p.categorie == Categorie.altele && p.id !in alese) "alege categoria" else p.categorie.nume
+            PropunereExtras.Stare.noua -> if (!p.estePlata) (if (p.seLeaga) "plătește factura ${p.factura!!.document}" else if (p.esteVenit) "venit" else "bani puși de tine") else if (p.categorie == Categorie.altele && p.id !in alese) "alege categoria" else p.categorie.nume
             PropunereExtras.Stare.inRegistru -> "deja importată"; PropunereExtras.Stare.seamana -> "pare să fie deja în registru"; PropunereExtras.Stare.lunaInchisa -> "luna este închisă"; PropunereExtras.Stare.valuta -> "în ${p.linie.moneda}, adaug-o manual în lei"
         }, null, (if (p.estePlata) "−" else "+") + p.linie.suma.abs.text, p.id in alese, p.sePoateAlege, p.id, { if (p.id in alese) alese = alese - p.id else if (p.estePlata && p.categorie == Categorie.altele) deschide(p.id) else alese = alese + p.id }) { deschide(p.id) }
         val (noi, restul) = propuneri.partition { it.stare == PropunereExtras.Stare.noua }
-        val (sigure, neclare) = noi.partition { it.sigura }
+        val (cuFactura, fara) = noi.partition { it.seLeaga }
+        val (sigure, neclare) = fara.partition { it.sigura }
+        if (cuFactura.isNotEmpty()) grup("Facturi plătite", "Intră în registru cu numărul facturii și se marchează încasate în Oblio.") { cuFactura.forEach { rand(it) } }
         if (sigure.isNotEmpty()) grup("Recunoscute", "Apasă pe o linie ca să schimbi categoria. Bifa alege ce intră în registru.") { sigure.forEach { rand(it) } }
         if (neclare.isNotEmpty()) grup("Spune ce sunt", "Alege o dată categoria. Data viitoare, pentru același partener, o pun singură.") { neclare.forEach { rand(it) } }
         if (restul.isNotEmpty()) grup("Deja în registru sau de verificat") { restul.forEach { rand(it) } }

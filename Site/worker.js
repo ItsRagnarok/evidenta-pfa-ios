@@ -60,6 +60,11 @@ async function oblio(cerere, env, u, cale, token) {
     let r; try { r = await fetch("https://www.oblio.eu/api/" + c, { redirect: "manual", ...o }); } catch { throw eroare(502, "Oblio nu răspunde acum. Încearcă mai târziu."); }
     if (r.status === 200) return r;
     if ([401, 403].includes(r.status) || (r.status === 400 && c === "authorize/token")) throw eroare(422, "Oblio nu a acceptat emailul sau cheia. Cheia se schimbă când îți resetezi parola Oblio.");
+    // La emitere și încasare, Oblio spune ce nu e bine: seria, clientul, factura deja încasată.
+    if (r.status >= 400 && r.status < 500 && r.status !== 429 && o?.method && c !== "authorize/token") {
+      let m = ""; try { m = String((await r.json()).statusMessage ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300); } catch {}
+      throw eroare(422, m ? `Oblio a refuzat: ${m}` : "Oblio a refuzat cererea. Verifică datele.");
+    }
     throw eroare(502, r.status === 429 ? "Prea multe cereri către Oblio. Încearcă din nou peste un minut." : `Oblio nu a putut răspunde acum (cod ${r.status}). Încearcă mai târziu.`);
   };
   const autentifica = async (x) => { try { return (await (await cheama("authorize/token", { method: "POST", body: new URLSearchParams({ client_id: x.email, client_secret: x.cheie }) })).json()).access_token; } catch (e) { throw e instanceof Response ? e : eroare(502, "Oblio a trimis un răspuns neașteptat."); } };
@@ -76,15 +81,43 @@ async function oblio(cerere, env, u, cale, token) {
       if (cale === "/firme") return text(await cheama("nomenclature/companies", { headers: { Authorization: `Bearer ${await autentifica(x)}` } }));
       return cu(Response.json({ ok: true }), cookie(OBLIO, inB64(JSON.stringify({ cont: email, email: x.email, cheie: x.cheie, cif: x.cif, company: x.company })), LUNA * 6));
     }
-    if (cerere.method === "GET" && cale === "/facturi") {
-      if (!salvat) return eroare(409, "Conectează întâi contul Oblio.");
-      const [de, pana, offset] = ["de", "pana", "offset"].map((k) => u.searchParams.get(k) ?? "");
-      if (!/^\d{4}-\d\d-\d\d$/.test(de) || !/^\d{4}-\d\d-\d\d$/.test(pana) || !/^\d{1,5}$/.test(offset)) return eroare(400, "Cerere greșită.");
-      const q = new URLSearchParams({ cif: salvat.cif, issuedAfter: de, issuedBefore: pana, draft: "0", canceled: "0", withCollects: "1", withEinvoiceStatus: "1", orderBy: "id", orderDir: "ASC", limitPerPage: "100", offset });
-      return text(await cheama("docs/invoice/list?" + q, { headers: { Authorization: `Bearer ${await autentifica(salvat)}` } }));
+    const cerut = `${cerere.method} ${cale}`;
+    if (!["GET /facturi", "GET /serii", "GET /clienti", "GET /factura", "POST /factura", "PUT /incasare", "POST /spv"].includes(cerut)) return eroare(404, "Pagina nu există.");
+    if (!salvat) return eroare(409, "Conectează întâi contul Oblio.");
+    const antet = async () => ({ Authorization: `Bearer ${await autentifica(salvat)}` });
+    const scurt = (v, max = 60) => typeof v === "string" && v.length > 0 && v.length <= max;
+    const LISTA = { draft: "0", canceled: "0", withCollects: "1", withEinvoiceStatus: "1" };
+    if (cerut === "GET /serii") return text(await cheama("nomenclature/series?" + new URLSearchParams({ cif: salvat.cif }), { headers: await antet() }));
+    if (cerut === "GET /clienti") {
+      const offset = u.searchParams.get("offset") ?? "0";
+      if (!/^\d{1,5}$/.test(offset)) return eroare(400, "Cerere greșită.");
+      return text(await cheama("nomenclature/clients?" + new URLSearchParams({ cif: salvat.cif, offset }), { headers: await antet() }));
     }
+    if (cerut === "GET /factura") {
+      const [serie, numar] = ["serie", "numar"].map((k) => u.searchParams.get(k) ?? "");
+      if (!scurt(serie) || !scurt(numar, 20)) return eroare(400, "Cerere greșită.");
+      return text(await cheama("docs/invoice/list?" + new URLSearchParams({ cif: salvat.cif, seriesName: serie, number: numar, ...LISTA }), { headers: await antet() }));
+    }
+    if (cerere.method !== "GET") {
+      const b = await cerere.text(); let x; try { x = JSON.parse(b); } catch {}
+      if (!x || typeof x !== "object" || Array.isArray(x) || b.length > 20_000) return eroare(400, "Cerere greșită.");
+      if (cerut === "POST /factura") {
+        const p = x.products;
+        if (!scurt(x.idempotencyKey, 80) || !scurt(x.seriesName) || !scurt(x.client?.name, 300) || !Array.isArray(p) || p.length !== 1 || !scurt(p[0]?.name, 1000) || !(p[0].price > 0)) return eroare(400, "Cerere greșită.");
+        // Firma vine din contul legat, nu din pagină.
+        return text(await cheama("docs/invoice", { method: "POST", headers: { ...(await antet()), "Content-Type": "application/json" }, body: JSON.stringify({ ...x, cif: salvat.cif }) }));
+      }
+      if (!scurt(x.serie) || !scurt(x.numar, 20)) return eroare(400, "Cerere greșită.");
+      const act = { cif: salvat.cif, seriesName: x.serie, number: x.numar };
+      if (cerut === "POST /spv") return text(await cheama("docs/einvoice", { method: "POST", headers: await antet(), body: new URLSearchParams(act) }));
+      if (!["Ordin de plata", "Alta incasare numerar"].includes(x.tip) || !scurt(x.document, 30) || !/^\d{1,9}\.\d\d$/.test(x.valoare ?? "") || !/^\d{4}-\d\d-\d\d$/.test(x.data ?? "")) return eroare(400, "Cerere greșită.");
+      return text(await cheama("docs/invoice/collect", { method: "PUT", headers: await antet(), body: new URLSearchParams({ ...act, "collect[type]": x.tip, "collect[documentNumber]": x.document, "collect[value]": x.valoare, "collect[issueDate]": x.data }) }));
+    }
+    const [de, pana, offset] = ["de", "pana", "offset"].map((k) => u.searchParams.get(k) ?? "");
+    if (!/^\d{4}-\d\d-\d\d$/.test(de) || !/^\d{4}-\d\d-\d\d$/.test(pana) || !/^\d{1,5}$/.test(offset)) return eroare(400, "Cerere greșită.");
+    const q = new URLSearchParams({ cif: salvat.cif, issuedAfter: de, issuedBefore: pana, ...LISTA, orderBy: "id", orderDir: "ASC", limitPerPage: "100", offset });
+    return text(await cheama("docs/invoice/list?" + q, { headers: await antet() }));
   } catch (e) { if (e instanceof Response) return e; throw e; }
-  return eroare(404, "Pagina nu există.");
 }
 
 const STRICT = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

@@ -9,7 +9,7 @@ const poza = (p, n) => p.screenshot({ path: `${P}/${n}.png` });
     // În locul scriptului Google: un buton care dă un bilet semnat cu cheia de probă.
     await c.route(/accounts\.google\.com\/gsi\/client/, (r) => r.fulfill({ contentType: "text/javascript", body: `window.google={accounts:{id:{disableAutoSelect(){},initialize(o){this.o=o},renderButton(e){const b=document.createElement("button");b.textContent="Continuă cu Google";b.onclick=async()=>this.o.callback({credential:await(await fetch("/test/bilet?email="+(window.emailProba||"ana@gmail.com"))).text()});e.append(b)}}}}` }));
     const p = await c.newPage(); p.setDefaultTimeout(12000);
-    p.on("console", (m) => { if (m.type() === "error" && !/401|409|422/.test(m.text())) erori.push(m.text()); }); p.on("pageerror", (e) => erori.push("pagina: " + e.message));
+    p.on("console", (m) => { if (m.type() === "error" && !/401|409|422|502/.test(m.text())) erori.push(m.text()); }); p.on("pageerror", (e) => erori.push("pagina: " + e.message));
     return p;
   };
   const camp = (p, n) => p.getByLabel(n, { exact: false }).first();
@@ -63,9 +63,34 @@ const poza = (p, n) => p.screenshot({ path: `${P}/${n}.png` });
   await p.goto(U + "/app/#/oblio"); await camp(p, "Emailul din Oblio").fill("ana@exemplu.ro"); await camp(p, "Cheia secretă").fill("gresita"); await but(p, "Conectează").click(); await p.getByText("Oblio nu a acceptat").waitFor(); await but(p, "Am înțeles").click();
   await camp(p, "Cheia secretă").fill("buna"); await but(p, "Conectează").click(); await p.getByText("CIF 12345674").waitFor(); await but(p, "Caută încasările din 2026").click(); await p.getByText("Client din Oblio").waitFor(); await poza(p, "08-oblio"); await but(p, "Importă 1").click(); await p.getByText("Încasările sunt în registru").waitFor();
 
+  // Facturile din Oblio: cine nu a plătit, extras legat de factură, emitere și încasare de mână
+  const oblio = async () => (await fetch(U + "/test/oblio")).json(), incasate = async () => (await oblio()).filter((x) => x["collect[type]"]), suna = async (t) => p.getByText(t).first().waitFor();
+  await p.goto(U + "/app/#/acasa"); await suna("De încasat: 12.400,00 lei"); await suna("Studio Nord întârzie"); await poza(p, "20-acasa-facturi"); await p.getByRole("link", { name: /De încasat/ }).click();
+  await suna("12.400,00 lei de încasat"); await suna("3 facturi emise"); await suna("Întârziată"); await poza(p, "21-facturi");
+  await p.goto(U + "/app/#/extras"); await p.locator("input[type=file]").first().setInputFiles({ name: "extras2.csv", mimeType: "text/csv", buffer: Buffer.from("Data;Partener;Detalii;Debit;Credit;Referinta\n28.12.2026;ATELIER BRAD SRL;plata servicii;;4.000,00;OP77\n29.12.2026;Ion Pop;diverse;;3.200,00;OP78\n") });
+  await suna("plătește factura AM 0015"); assert(await p.getByRole("checkbox", { name: /ATELIER BRAD/ }).isChecked()); await poza(p, "22-extras-factura");
+  await p.getByRole("button", { name: /Ion Pop/ }).click(); await camp(p, "Factura plătită").selectOption({ label: "AM 0016, Casa Lemn, 3.200,00 lei" }); await but(p, "Gata").click(); await suna("plătește factura AM 0016"); await p.getByRole("checkbox", { name: /Ion Pop/ }).click();
+  await but(p, "Importă 1").click(); await suna("Mișcările sunt în registru"); await suna("AM 0015");
+  assert.deepEqual(await incasate(), [{ cif: "12345674", seriesName: "AM", number: "0015", "collect[type]": "Ordin de plata", "collect[documentNumber]": "OP77", "collect[value]": "4000.00", "collect[issueDate]": "2026-12-28" }]);
+  await p.goto(U + "/app/#/oblio"); await but(p, "Caută încasările din 2026").click(); await p.locator(".ales", { hasText: "AM 0015" }).getByText("Deja în registru").waitFor(); assert(await p.getByRole("button", { name: "Importă 0" }).isDisabled());
+  // Încasare trecută de mână, numerar, parțial
+  await p.goto(U + "/app/#/facturi"); await suna("8.400,00 lei de încasat"); await p.getByRole("link", { name: /Casa Lemn/ }).click(); await suna("A fost plătită"); await poza(p, "23-factura");
+  await camp(p, "Suma, lei").fill("9000"); await but(p, "Trece încasarea").click(); await suna("Suma e mai mare"); await but(p, "Am înțeles").click(); await camp(p, "Suma, lei").fill("1.200,50"); await p.getByRole("radio", { name: "Numerar" }).click(); await but(p, "Trece încasarea").click();
+  await suna("7.199,50 lei de încasat"); assert.deepEqual((await incasate()).slice(1).map((x) => [x["collect[type]"], x["collect[value]"]]), [["Alta incasare numerar", "1200.50"]]);
+  await p.getByRole("link", { name: /Casa Lemn/ }).click(); await suna("Rest de plată din 3.200,00"); await but(p, "Trimite în SPV").click(); await suna("Factura a plecat în SPV"); assert((await oblio()).includes("spv 0016"));
+  // Factură nouă: lipsuri, refuz, apoi emisă
+  await p.goto(U + "/app/#/facturanoua"); await camp(p, "Numele clientului").fill("studio"); await p.getByRole("button", { name: /Studio Nord/ }).click(); await but(p, "Emite factura").click(); await suna("Scrie pentru ce este factura."); await but(p, "Am înțeles").click();
+  await camp(p, "Pentru ce").fill("refuza"); await camp(p, "Suma, lei").fill("5.000,50"); await poza(p, "24-factura-noua"); await but(p, "Emite factura").click(); await poza(p, "25-confirma"); await but(p, "Emite").click(); await suna("Oblio a refuzat: Seria nu este activă ."); await but(p, "Am înțeles").click();
+  await camp(p, "Pentru ce").fill("Design, decembrie"); await but(p, "Emite factura").click(); await but(p, "Emite").click(); await suna("Factura AM 0017 e emisă"); await suna("12.200,00 lei de încasat");
+  const emise = async () => (await oblio()).filter((x) => x.products); assert.equal((await emise())[1].cif, "12345674"); assert.equal((await emise())[1].products[0].price, 5000.5); assert.notEqual((await emise())[0].idempotencyKey, (await emise())[1].idempotencyKey); assert((await oblio()).includes("spv 0017"));
+  // Oblio emite, dar răspunsul se pierde: factura se regăsește, nu se emite din nou
+  await p.goto(U + "/app/#/facturanoua"); await camp(p, "Numele clientului").fill("Ion Pop"); await camp(p, "Pentru ce").fill("pica"); await camp(p, "Suma, lei").fill("100"); await but(p, "Emite factura").click(); await suna("Pentru o persoană fizică trebuie"); await but(p, "Am înțeles").click();
+  await camp(p, "Județ").fill("Cluj"); await camp(p, "Localitate").fill("Turda"); await camp(p, "Adresă").fill("Strada Mică 3"); await but(p, "Emite factura").click(); await but(p, "Emite").click(); await suna("Oblio nu a răspuns. Apasă"); await but(p, "Am înțeles").click(); await poza(p, "26-verifica");
+  const cate = (await emise()).length; await but(p, "Verifică factura").click(); await suna("Factura AM 0018 e emisă"); assert.equal((await emise()).length, cate); await suna("12.300,00 lei de încasat");
+
   // Toate ecranele, pe calculator și pe telefon
   const stare = await p.context().storageState(), m = await nou({ storageState: stare, viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
-  for (const [n, r] of [["acasa", "acasa"], ["registru", "registru/24321"], ["adauga", "adauga/2"], ["taxe", "taxe"], ["termene", "termene"], ["declaratie", "declaratie/2026"], ["inventar", "inventar/2026"], ["cumfac", "cumfac"], ["subiect", "subiect/efactura"], ["setari", "setari"], ["abonament", "abonament"], ["sterge", "sterge"]]) for (const [q, k] of [[p, "c"], [m, "m"]]) {
+  for (const [n, r] of [["acasa", "acasa"], ["registru", "registru/24321"], ["adauga", "adauga/2"], ["taxe", "taxe"], ["termene", "termene"], ["declaratie", "declaratie/2026"], ["inventar", "inventar/2026"], ["cumfac", "cumfac"], ["subiect", "subiect/efactura"], ["setari", "setari"], ["abonament", "abonament"], ["facturi", "facturi"], ["factura", "factura/14"], ["facturanoua", "facturanoua"], ["sterge", "sterge"]]) for (const [q, k] of [[p, "c"], [m, "m"]]) {
     await q.goto(`${U}/app/#/${r}`); await q.locator("main").waitFor(); await q.waitForTimeout(120); await q.screenshot({ path: `${P}/${k}-${n}.png` });
     const x = await q.evaluate(() => ({ lat: document.documentElement.scrollWidth - innerWidth, gol: [...document.querySelectorAll("button,a,input,select")].filter((e) => !(e.textContent.trim() || e.getAttribute("aria-label") || e.closest("label")?.textContent.trim())).length })); assert(x.lat <= 0 && x.gol === 0, `${k}-${n} ${JSON.stringify(x)}`);
   }

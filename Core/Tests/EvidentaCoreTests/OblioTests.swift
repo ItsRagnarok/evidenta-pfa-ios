@@ -80,3 +80,62 @@ final class OblioTests: XCTestCase {
         XCTAssertEqual(n.map(\.document), ["FCT 1"]); XCTAssertEqual(n.first?.termen, Zi(2026, 12, 28))
     }
 }
+
+/// Aceleași cazuri sunt verificate și în Kotlin, în FacturiOblioTest.
+final class FacturiOblioTests: XCTestCase {
+    private let azi = Zi(2026, 12, 30)
+    private var gol: Evidenta { Evidenta(nume: "Ana Marin", profil: .init(forma: .pfa, regim: .real)) }
+    private func f(_ id: Int, _ client: String, _ total: String, _ collects: String = "[]", emisa: String = "2026-12-01", scadenta: String = "2026-12-18", moneda: String = "RON", spv: String = #"{"text":"Neconfigurat","sent":false,"code":-1}"#) -> String {
+        #"{"id":"\#(id)","draft":"0","canceled":"0","seriesName":"AM","number":"00\#(id)","currency":"\#(moneda)","issueDate":"\#(emisa)","dueDate":"\#(scadenta)","total":"\#(total)","link":"https://www.oblio.eu/f/\#(id)","einvoiceStatus":\#(spv),"client":{"name":"\#(client)"},"collects":\#(collects)}"#
+    }
+    private func c(_ d: String, _ v: String) -> String { #"[{"issueDate":"\#(d)","type":"Ordin de plata","number":"1","value":\#(v)}]"# }
+    private func citeste(_ x: String...) throws -> [FacturaOblio] { try JSONDecoder().decode(RaspunsOblio<[FacturaOblio]>.self, from: Data(#"{"data":[\#(x.joined(separator: ","))]}"#.utf8)).data }
+    private func deIncasat(_ x: [FacturaOblio], _ e: Evidenta? = nil) -> [FacturaDeIncasat] { FacturaDeIncasat.gaseste(x, registru: (e ?? gol).registru) }
+    private func l(_ d: Zi, _ s: Int64, _ p: String, _ t: String = "") -> LinieExtras { LinieExtras(data: d, suma: Bani(s), moneda: "RON", partener: p, detalii: t, referinta: "R\(d.zi)") }
+
+    func testDeIncasat() throws {
+        let x = deIncasat(try citeste(f(14, "Studio Nord SRL", "5200.0000"), f(15, "Atelier Brad", "4000", c("2026-12-20", "1000.55"), scadenta: "2027-01-05"), f(16, "Platita", "100", c("2026-12-20", "100")),
+                                      f(17, "Stornata", "900"), f(18, "Stornata", "-900.0000", emisa: "2026-12-05"), f(19, "Gmbh", "70", scadenta: "2026-12-29", moneda: "EUR")))
+        XCTAssertEqual(x.map(\.document), ["AM 0014", "AM 0019", "AM 0015"]); XCTAssertEqual(x.map(\.rest), [.lei(5200), .lei(70), Bani(299_945)])
+        XCTAssertEqual(x.map { $0.intarziere(azi) }, [12, 1, 0]); XCTAssertEqual(FacturaDeIncasat.totalLei(x), Bani(819_945)); XCTAssertNil(x[0].inSPV)
+        XCTAssertEqual(x[0].mesaj(nume: "Ana Marin"), "Bună ziua,\n\nVă reamintesc de factura AM 0014 din 1 decembrie 2026, cu suma de plată de 5.200,00 lei, scadentă pe 18 decembrie 2026.\nO găsiți aici: https://www.oblio.eu/f/14\n\nDacă ați plătit-o deja, vă rog să ignorați mesajul.\n\nMulțumesc,\nAna Marin")
+        XCTAssertTrue(x[2].mesaj(nume: "A").contains("cu un rest de plată de 2.999,45 lei"))
+        XCTAssertEqual(try citeste(f(1, "a", "1", spv: #"{"text":"Netrimisa","sent":false,"code":-1}"#))[0].inSPV, false); XCTAssertNil(FacturaOblio.linkBun("https://www.oblio.eu.rau.ro/x")); XCTAssertNil(FacturaOblio.linkBun("javascript:alert(1)"))
+    }
+    func testPotrivireCuBanca() throws {
+        let x = deIncasat(try citeste(f(14, "Studio Nord SRL", "5200"), f(15, "Atelier Brad", "4000"), f(16, "Casa Lemn", "4000"), f(7, "Alt Client", "300"), f(21, "Doi", "250"), f(22, "Doi", "250", emisa: "2026-12-02")))
+        func p(_ l: LinieExtras...) -> [String?] { ReguliExtras.propuneri(l, evidenta: gol, deIncasat: x).map { $0.factura?.document } }
+        XCTAssertEqual(p(l(Zi(2026, 12, 20), 520_000, "STUDIO NORD S.R.L.")), ["AM 0014"])
+        XCTAssertEqual(p(l(Zi(2026, 12, 20), 400_000, "Ion Pop", "plata factura AM 16")), ["AM 0016"]); XCTAssertEqual(p(l(Zi(2026, 12, 20), 400_000, "Ion Pop", "CV AM0015")), ["AM 0015"])
+        XCTAssertEqual(p(l(Zi(2026, 12, 20), 400_000, "Ion Pop", "plata")), [nil]); XCTAssertEqual(p(l(Zi(2026, 12, 20), 400_001, "Atelier Brad")), [nil]); XCTAssertEqual(p(l(Zi(2026, 12, 20), -400_000, "Atelier Brad")), [nil])
+        XCTAssertEqual(p(l(Zi(2026, 12, 20), 30_000, "Ion Pop", "chirie 7")), [nil]); XCTAssertEqual(p(l(Zi(2026, 12, 20), 30_000, "Ion Pop", "factura 7")), ["AM 007"])
+        XCTAssertEqual(p(l(Zi(2026, 12, 20), 25_000, "Doi SRL Impex"), l(Zi(2026, 12, 21), 25_000, "Doi Impex")), [nil, nil]); XCTAssertEqual(p(l(Zi(2026, 11, 20), 520_000, "Studio Nord")), [nil])
+    }
+    func testNuSeDubleaza() throws {
+        let inainte = try citeste(f(14, "Studio Nord SRL", "5200"), f(15, "Atelier Brad", "4000"))
+        var e = gol; let p = ReguliExtras.propuneri([l(Zi(2026, 12, 20), 520_000, "Studio Nord"), l(Zi(2026, 12, 21), 400_000, "Necunoscut")], evidenta: e, deIncasat: deIncasat(inainte))
+        XCTAssertEqual(p.map(\.seLeaga), [true, false]); try e.importaExtras(p); try e.importaExtras(p)
+        XCTAssertEqual(e.registru.operatiuni.map(\.document), ["AM 0014", "Extras 12.2026"]); XCTAssertEqual(e.registru.operatiuni[0].explicatie, "Studio Nord SRL")
+        XCTAssertEqual(IncasareOblio.din(p).map { FormularOblio.codifica($0.campuri(cif: "1")) }, ["cif=1&seriesName=AM&number=0014&collect%5Btype%5D=Ordin%20de%20plata&collect%5BdocumentNumber%5D=R20&collect%5Bvalue%5D=5200.00&collect%5BissueDate%5D=2026-12-20"])
+        // Până se marchează în Oblio, factura spune că plata e deja în registru și nu se mai așteaptă.
+        let d = deIncasat(inainte, e); XCTAssertEqual(d.map { $0.dinRegistru?.suma }, [.lei(5200), nil]); XCTAssertEqual(FacturaDeIncasat.totalLei(d), .lei(4000))
+        // După marcare, importul din Oblio o recunoaște; cea fără factură rămâne de verificat, nu nouă.
+        let dupa = try citeste(f(14, "Studio Nord SRL", "5200", c("2026-12-20", "5200")), f(15, "Atelier Brad", "4000", c("2026-12-21", "4000")))
+        XCTAssertEqual(ImportOblio(dupa, registru: e.registru, an: 2026, azi: azi).propuneri.map(\.stare), [.importata, .posibilDublu]); XCTAssertEqual(deIncasat(dupa, e), [])
+        let i = IncasareOblio(serie: "AM", numar: "0014", data: Zi(2026, 12, 20), suma: .lei(5200), mod: .banca, document: "")
+        XCTAssertEqual([i.verifica(inainte), i.verifica(dupa), i.verifica([]), i.verifica(try citeste(f(14, "x", "5200", c("2026-12-19", "1"))))], [.sePoate, .dejaMarcata, .lipsa, .platita])
+    }
+    func testFacturaNoua() throws {
+        var n = FacturaNoua(client: .init(nume: " Studio Nord ", cif: "RO37311090", nou: true), descriere: "Design, decembrie", suma: Bani(500_050), emisa: Zi(2026, 12, 30), scadenta: Zi(2027, 1, 14), serie: "AM", cheie: "k1")
+        XCTAssertNil(n.lipsa)
+        let j = JSONEncoder(); j.outputFormatting = [.sortedKeys]
+        XCTAssertEqual(String(decoding: try j.encode(n.cerere(cif: "1")), as: UTF8.self), #"{"cif":"1","client":{"autocomplete":1,"cif":"RO37311090","name":"Studio Nord"},"currency":"RON","dueDate":"2027-01-14","idempotencyKey":"k1","issueDate":"2026-12-30","language":"RO","precision":2,"products":[{"measuringUnit":"buc","name":"Design, decembrie","price":5000.5,"productType":"Serviciu","quantity":1,"save":0,"vatIncluded":1}],"seriesName":"AM"}"#)
+        XCTAssertEqual(n.regasita(try citeste(f(9, "Studio Nord", "5000.5", emisa: "2026-12-30")), stiute: [])?.id, "9"); XCTAssertNil(n.regasita(try citeste(f(9, "Studio Nord", "5000.5", emisa: "2026-12-30")), stiute: ["9"]))
+        n.client.cif = "RO37311091"; XCTAssertEqual(n.lipsa, "CUI-ul nu este corect. Verifică cifrele."); n.client.cif = ""; XCTAssertEqual(n.lipsa, "Pentru o persoană fizică trebuie județul, localitatea și adresa.")
+        n.client = .init(nume: "Ion", nou: false); XCTAssertNil(n.lipsa); n.scadenta = Zi(2026, 12, 29); XCTAssertNotNil(n.lipsa); n.scadenta = n.emisa; n.suma = .zero; XCTAssertEqual(n.lipsa, "Scrie suma.")
+        let d = JSONDecoder()
+        XCTAssertEqual(SerieOblio.deFacturi(try d.decode(RaspunsOblio<[SerieOblio]>.self, from: Data(#"{"data":[{"type":"Proforma","name":"PR","default":true},{"type":"Factura","name":"B","next":"3","default":false},{"type":"Factura","name":"AM","next":"0017","default":true}]}"#.utf8)).data).map(\.nume), ["AM", "B"])
+        XCTAssertEqual(try d.decode(StareSPV.self, from: Data(#"{"text":"ok","sent":true,"code":0}"#.utf8)).trimisa, true); XCTAssertEqual(try d.decode(StareSPV.self, from: Data(#"{"text":"Are erori","sent":true,"code":2}"#.utf8)).trimisa, false)
+        XCTAssertEqual(try d.decode(MotivOblio.self, from: Data(#"{"statusMessage":"Seria <b>AM</b>  nu exista"}"#.utf8)).text, "Seria AM nu exista")
+    }
+}
