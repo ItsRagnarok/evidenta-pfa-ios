@@ -1,5 +1,6 @@
 import SwiftUI
 import StoreKit
+import EvidentaCore
 
 /// Abonamentul din App Store. Registrul scris de mână, taxele, termenele și exportul rămân gratuite,
 /// ca nimeni să nu piardă accesul la propriile date.
