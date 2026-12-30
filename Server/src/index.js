@@ -261,14 +261,14 @@ async function plata(cerere, env, c, baza) {
     client_reference_id: c.id, "subscription_data[metadata][cont]": c.id, "subscription_data[description]": "ȚinCont",
     ...(c.client_stripe ? { customer: c.client_stripe } : { customer_email: c.email }),
     "branding_settings[display_name]": "ȚinCont", "branding_settings[button_color]": "#2337e0",
-    billing_address_collection: "required", allow_promotion_codes: "true",
+    billing_address_collection: "required", allow_promotion_codes: "true", "adaptive_pricing[enabled]": "false", // mereu în lei, ca în aplicație
     success_url: `${baza}/gata`, cancel_url: `${baza}/gata?anulat=1`,
   });
   return json({ adresa: s.url });
 }
 async function portal(env, c, baza) {
   if (!c.client_stripe) throw new Eroare(404, "Nu ai un abonament.");
-  return json({ adresa: (await stripe(env, "POST", "billing_portal/sessions", { customer: c.client_stripe, return_url: `${baza}/gata`, locale: "ro" })).url });
+  return json({ adresa: (await stripe(env, "POST", "billing_portal/sessions", { customer: c.client_stripe, return_url: `${baza}/gata`, locale: "ro", ...(env.PORTAL ? { configuration: env.PORTAL } : {}) })).url });
 }
 /** Retragerea din contract în 14 zile de la prima plată: abonamentul se oprește pe loc și banii se întorc. */
 async function retragere(env, c) {
