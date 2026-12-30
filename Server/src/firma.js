@@ -26,6 +26,19 @@ export function numeFrumos(denumire) {
   for (const [r, cu] of [[/\bPERSOANA FIZICA AUTORIZATA\b/, "PFA"], [/\bINTREPRINDERE INDIVIDUALA\b/, "II"], [/\bINTREPRINDERE FAMILIALA\b/, "IF"]]) { const m = r.exec(f); if (m) { n = `${d.slice(0, m.index)} ${d.slice(m.index + m[0].length)}`.replace(/\s+/g, " ").replace(/^[\s,-]+|[\s,-]+$/g, "") + ` ${cu}`; break; } }
   return n.split(" ").map((c) => /^(PFA|II|IF|P\.F\.A\.|I\.I\.|I\.F\.)$/i.test(c) ? c : c.toLowerCase().replace(/(^|[-."„(])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())).join(" ");
 }
+export const JUDETE = { AB: "Alba", AR: "Arad", AG: "Argeș", BC: "Bacău", BH: "Bihor", BN: "Bistrița-Năsăud", BT: "Botoșani", BV: "Brașov", BR: "Brăila", B: "București", BZ: "Buzău", CS: "Caraș-Severin", CL: "Călărași", CJ: "Cluj", CT: "Constanța", CV: "Covasna", DB: "Dâmbovița", DJ: "Dolj", GL: "Galați", GR: "Giurgiu", GJ: "Gorj", HR: "Harghita", HD: "Hunedoara", IL: "Ialomița", IS: "Iași", IF: "Ilfov", MM: "Maramureș", MH: "Mehedinți", MS: "Mureș", NT: "Neamț", OT: "Olt", PH: "Prahova", SM: "Satu Mare", SJ: "Sălaj", SB: "Sibiu", SV: "Suceava", TR: "Teleorman", TM: "Timiș", TL: "Tulcea", VS: "Vaslui", VL: "Vâlcea", VN: "Vrancea" };
+/** Codul județului dintr-un nume scris oricum; "" dacă nu se recunoaște. */
+export function codJudet(j) { const n = fara(j).replace(/^(JUDETUL|JUD\.?|MUNICIPIUL|MUN\.?)\s+/, "").trim(); return JUDETE[n] ? n : Object.keys(JUDETE).find((k) => fara(JUDETE[k]) === n) ?? (/BUCURESTI|SECTOR/.test(n) ? "B" : ""); }
+const titlu = (s) => curat(s).toLowerCase().replace(/(^|[-\s."„(])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
+/** Adresa pe bucăți, cum o cere e-Factura. La București localitatea e sectorul. */
+export function adresaDin(x) {
+  const a = x.adresa_domiciliu_fiscal ?? {}, s = x.adresa_sediu_social ?? {}, ia = (k) => curat(a[`d${k}`]) || curat(s[`s${k}`]), judet = codJudet(ia("cod_JudetAuto")) || codJudet(ia("denumire_Judet")), loc = ia("denumire_Localitate"), nr = ia("numar_Strada"), det = ia("detalii_Adresa");
+  const oras = judet === "B" ? `Sector ${/sector\w*\s*(\d)/i.exec(loc)?.[1] ?? "1"}` : titlu(loc.replace(/\s*(Mun\.|Orş\.|Oraş|Oraș|Com\.|Sat)\s*/g, " ").trim());
+  return { judet, oras, adresa: [ia("denumire_Strada") && titlu(ia("denumire_Strada")), nr && `nr. ${nr}`, det].filter(Boolean).join(", ") || curat(x.date_generale.adresa) };
+}
+/** Orice firmă sau persoană cu CUI, ca să fie client pe factură. */
+export const clientDin = (x) => { const g = x.date_generale, tva = !!x.inregistrare_scop_Tva?.scpTVA; return { nume: curat(g.denumire), cui: `${tva ? "RO" : ""}${g.cui}`, regCom: curat(g.nrRegCom), ...adresaDin(x), tara: "RO", ...(x.stare_inactiv?.statusInactivi ? { atentie: "ANAF îl arată ca inactiv fiscal." } : {}) }; };
+
 /** Răspunsul ANAF, adus la ce îi trebuie aplicației. */
 export function dinAnaf(x) {
   const g = x.date_generale, regCom = curat(g.nrRegCom), forma = formaDin(g.denumire, regCom), org = fara(`${g.forma_organizare} ${g.forma_juridica}`);
@@ -35,12 +48,13 @@ export function dinAnaf(x) {
   const atentie = !mesaj && x.stare_inactiv?.statusInactivi ? "ANAF te arată ca inactiv fiscal. Verifică în SPV ce trebuie depus." : null, caen = curat(g.cod_CAEN);
   return { cui: String(g.cui), denumire: curat(g.denumire), nume: numeFrumos(g.denumire), forma, regCom, adresa: curat(g.adresa).slice(0, 300), caen: /^\d{3,4}$/.test(caen) && Number(caen) ? caen : "", deLa: /^\d{4}-\d\d-\d\d$/.test(g.data_inregistrare ?? "") ? g.data_inregistrare : "", potrivit: !mesaj, ...(mesaj ?? atentie ? { mesaj: mesaj ?? atentie } : {}) };
 }
-export async function cautaFirma(cui, azi, Eroare) {
+export const cautaFirma = async (cui, azi, Eroare) => dinAnaf(await intreabaAnaf(cui, azi, Eroare));
+export async function intreabaAnaf(cui, azi, Eroare) {
   const c = String(cui ?? "").toUpperCase().replace(/^\s*RO/, "").replace(/\D/g, "");
   if (!cuiValid(c)) throw new Eroare(400, "CUI-ul nu este corect. Verifică cifrele.");
   let r; try { r = await fetch("https://webservicesp.anaf.ro/api/PlatitorTvaRest/v9/tva", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify([{ cui: Number(c), data: azi }]), signal: AbortSignal.timeout(12_000) }); r = r.ok || r.status === 404 ? await r.json() : null; } catch { r = null; }
   if (!r) throw new Eroare(502, "ANAF nu răspunde acum. Încearcă din nou sau completează singur.");
   const x = r.found?.find((y) => String(y.date_generale?.cui) === String(Number(c)));
   if (!x) throw new Eroare(404, "ANAF nu are acest CUI. Verifică cifrele sau completează singur.");
-  return dinAnaf(x);
+  return x;
 }

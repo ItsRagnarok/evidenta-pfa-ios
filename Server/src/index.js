@@ -2,6 +2,7 @@
 // Fiecare cerere vede doar datele contului din token. Evidența stă criptată în bază, cu o cheie diferită pentru fiecare cont.
 
 import { administrare, fotografiaZilei } from "./admin.js";
+import { facturare, TABELE } from "./facturare.js";
 import { cautaFirma } from "./firma.js";
 import { EMAILURI, PRETURI, sePoate, trimite } from "./emailuri.js";
 
@@ -26,7 +27,12 @@ function egale(a, b) {
 }
 
 // Criptarea datelor
-async function cheieCont(env, cont) {
+const cheiCont = new Map();
+/** Cheia unui cont; ținută minte cât trăiește serverul, fiindcă o listă de facturi o cere de sute de ori. */
+function cheieCont(env, cont) {
+  const n = `${env.CHEIE_DATE}|${cont}`; let k = cheiCont.get(n); if (!k) { if (cheiCont.size > 500) cheiCont.clear(); cheiCont.set(n, k = cheieNoua(env, cont)); k.catch(() => cheiCont.delete(n)); } return k;
+}
+async function cheieNoua(env, cont) {
   const k = await crypto.subtle.importKey("raw", Uint8Array.from(atob(env.CHEIE_DATE), (c) => c.charCodeAt(0)), "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: text.encode(cont) }, k, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
 }
@@ -412,7 +418,7 @@ async function stergeCont(env, c) {
   // Și o plată picată trebuie oprită: Stripe ar mai încerca să ia banii.
   if (c.abonament && !["canceled", "incomplete_expired"].includes(c.stare)) await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(c.abonament)}`);
   await depozit(env).stergeTot(c.id);
-  await env.DB.batch(["istoric", "evidente", "documente", "sesiuni"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE cont = ?`).bind(c.id)).concat(env.DB.prepare("DELETE FROM conturi WHERE id = ?").bind(c.id)));
+  await env.DB.batch([...TABELE, "istoric", "evidente", "documente", "sesiuni"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE cont = ?`).bind(c.id)).concat(env.DB.prepare("DELETE FROM conturi WHERE id = ?").bind(c.id)));
   if (sePoate(env)) try { await trimite(env, c.email, EMAILURI.sters(!!c.abonament)); } catch (e) { console.error("email sters", e?.message); }
   return json({ ok: true });
 }
@@ -455,6 +461,7 @@ async function raspunde(cerere, env) {
     case "DELETE /cont": return stergeCont(env, c);
   }
   if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, stripe, actualizeazaAbonament, stergeCont, anunta, tineIncasarea, corp, acum, Eroare }));
+  if (/^\/factur(are|i)(\/|$)/.test(u.pathname)) return facturare(cerere, env, u, c, { Eroare, corp, octeti, acum, sha, hmac, cripteaza, decripteaza, limiteaza, areAcces, json });
   const d = /^\/documente\/([1-9]\d{0,8})$/.exec(u.pathname);
   if (d) return documente(cerere, env, c, Number(d[1]));
   throw new Eroare(404, "Adresa nu există.");

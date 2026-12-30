@@ -49,11 +49,12 @@ export const simplu = (m, contact) => [m.titlu, ...m.text, m.cod, m.rand?.map(([
 
 const antet = (s) => /^[\x20-\x7e]*$/.test(s) ? s : (s.match(/.{1,12}/gsu) ?? []).map((x) => `=?UTF-8?B?${b64(x)}?=`).join("\r\n ");
 function mesaj(env, catre, m) {
-  const hotar = `tincont-${crypto.randomUUID()}`, linii = (x) => b64(x).replace(/.{1,76}/g, "$&\r\n");
-  return [`From: ${antet("ȚinCont")} <${env.SMTP_CONT}>`, `To: <${catre}>`, ...(env.EMAIL_CONTACT ? [`Reply-To: <${env.EMAIL_CONTACT}>`] : []), `Subject: ${antet(m.subiect)}`, `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
-    `Message-ID: <${crypto.randomUUID()}@${env.SMTP_CONT.split("@")[1]}>`, "Auto-Submitted: auto-generated", "MIME-Version: 1.0", `Content-Type: multipart/alternative; boundary="${hotar}"`, "",
-    `--${hotar}`, "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64", "", linii(simplu(m, env.EMAIL_CONTACT)),
-    `--${hotar}`, "Content-Type: text/html; charset=utf-8", "Content-Transfer-Encoding: base64", "", linii(html(m, env.EMAIL_CONTACT)), `--${hotar}--`].join("\r\n");
+  const hotar = `tincont-${crypto.randomUUID()}`, afara = `tincont-a-${crypto.randomUUID()}`, contact = m.faraContact ? "" : env.EMAIL_CONTACT, brut = (b) => { let r = ""; for (let i = 0; i < b.length; i += 57) r += btoa(String.fromCharCode(...b.subarray(i, i + 57))) + "\r\n"; return r; }, linii = (x) => b64(x).replace(/.{1,76}/g, "$&\r\n");
+  return [`From: ${antet(m.dela ? m.dela.replace(/[",<>@:;()\\[\]]/g, " ") : "ȚinCont")} <${env.SMTP_CONT}>`, `To: <${catre}>`, ...(m.raspuns ?? env.EMAIL_CONTACT ? [`Reply-To: <${m.raspuns ?? env.EMAIL_CONTACT}>`] : []), `Subject: ${antet(m.subiect)}`, `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
+    `Message-ID: <${crypto.randomUUID()}@${env.SMTP_CONT.split("@")[1]}>`, "Auto-Submitted: auto-generated", "MIME-Version: 1.0", ...(m.atasament ? [`Content-Type: multipart/mixed; boundary="${afara}"`, "", `--${afara}`] : []), `Content-Type: multipart/alternative; boundary="${hotar}"`, "",
+    `--${hotar}`, "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64", "", linii(simplu(m, contact)),
+    `--${hotar}`, "Content-Type: text/html; charset=utf-8", "Content-Transfer-Encoding: base64", "", linii(html(m, contact)), `--${hotar}--`,
+    ...(m.atasament ? ["", `--${afara}`, `Content-Type: ${m.atasament.tip}; name="${m.atasament.nume}"`, "Content-Transfer-Encoding: base64", `Content-Disposition: attachment; filename="${m.atasament.nume}"`, "", brut(m.atasament.b), `--${afara}--`] : [])].join("\r\n");
 }
 /** Trimite prin căsuța de email a domeniului, pe conexiune criptată. */
 async function smtp(env, catre, m) {
@@ -81,4 +82,4 @@ async function smtp(env, catre, m) {
 }
 /** Până nu e pusă parola căsuței, nu pleacă niciun email. */
 export const sePoate = (env) => !!(env.SMTP_PAROLA || env.EMAIL_PORNIT);
-export const trimite = (env, catre, m) => env.SMTP_PAROLA ? smtp(env, catre, m) : env.EMAIL.send({ from: { email: env.EXPEDITOR, name: "ȚinCont" }, to: catre, subject: m.subiect, text: simplu(m, env.EMAIL_CONTACT) });
+export const trimite = (env, catre, m) => env.SMTP_PAROLA ? smtp(env, catre, m) : env.EMAIL.send({ from: { email: env.EXPEDITOR, name: m.dela ?? "ȚinCont" }, to: catre, subject: m.subiect, text: simplu(m, m.faraContact ? "" : env.EMAIL_CONTACT), ...(m.raspuns ? { replyTo: m.raspuns } : {}), ...(m.atasament ? { attachments: [{ filename: m.atasament.nume, type: m.atasament.tip, disposition: "attachment", content: m.atasament.b }] } : {}) });
