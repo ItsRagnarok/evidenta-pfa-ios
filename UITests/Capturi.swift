@@ -318,6 +318,25 @@ final class Capturi: XCTestCase {
         c.tap(); c.typeText(bun); XCTAssertTrue(a.navigationBars["Încearcă gratuit"].waitForExistence(timeout: 30))
     }
 
+    /// Administratorul vede conturile clienților și poate lucra cu ele, fără card și fără evidența lui.
+    func testAdministrare() async throws {
+        guard let server = ProcessInfo.processInfo.environment["SERVER_PROBA"], !server.isEmpty else { throw XCTSkip("fără server de probă") }
+        let client = "adm.\(UUID().uuidString.prefix(8).lowercased())@gmail.com"
+        let bilet = String(decoding: try await URLSession.shared.data(from: URL(string: "\(server)/test/bilet?email=\(client)")!).0, as: UTF8.self)
+        var r = URLRequest(url: URL(string: server + "/api/google")!); r.httpMethod = "POST"; r.httpBody = try JSONEncoder().encode(["bilet": bilet]); _ = try await URLSession.shared.data(for: r)
+        let a = porneste("-server", server, "-bilet-proba", "sef@gmail.com", "-curat"), g = a.buttons["Continuă cu Google"]; XCTAssertTrue(g.waitForExistence(timeout: 20)); g.tap()
+        XCTAssertTrue(a.navigationBars["Administrare"].waitForExistence(timeout: 30)); let c = a.buttons.matching(NSPredicate(format: "label CONTAINS %@", client)).firstMatch; XCTAssertTrue(c.waitForExistence(timeout: 20)); captura("38-administrare"); c.tap()
+        func apasa(_ n: String) {
+            let b = a.buttons[n]; XCTAssertTrue(b.waitForExistence(timeout: 20)); for _ in 0..<4 where !b.isHittable { a.swipeUp() }; b.tap(); sleep(1)
+            let toate = a.buttons.matching(identifier: n).allElementsBoundByIndex.filter(\.isHittable); XCTAssertFalse(toate.isEmpty); captura("39-intrebare"); toate.last?.tap()
+        }
+        XCTAssertTrue(a.buttons["Dă acces gratuit 30 de zile"].waitForExistence(timeout: 20)); captura("39-client"); apasa("Dă acces gratuit 30 de zile")
+        let gata = a.alerts.firstMatch; XCTAssertTrue(gata.waitForExistence(timeout: 20)); XCTAssertTrue(gata.label.hasPrefix("Acces gratuit până pe"), gata.label); gata.buttons["OK"].tap()
+        apasa("Șterge contul"); XCTAssertTrue(gata.waitForExistence(timeout: 20)); XCTAssertEqual(gata.label, "Contul este șters."); gata.buttons["OK"].tap()
+        XCTAssertTrue(a.navigationBars["Administrare"].waitForExistence(timeout: 20)); XCTAssertTrue(c.waitForNonExistence(timeout: 20))
+        let e = a.buttons["Fac și evidența mea"]; for _ in 0..<4 where !(e.exists && e.isHittable) { a.swipeUp() }; e.tap(); XCTAssertTrue(a.textFields["nume"].waitForExistence(timeout: 10))
+    }
+
     /// Contul, cu serverul adevărat pornit lângă simulator: intrare, salvare, telefon golit, datele revin, ștergerea contului.
     func testCont() throws {
         guard let server = ProcessInfo.processInfo.environment["SERVER_PROBA"], !server.isEmpty else { throw XCTSkip("fără server de probă") }

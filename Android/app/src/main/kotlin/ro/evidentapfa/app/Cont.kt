@@ -17,7 +17,7 @@ import ro.evidentapfa.core.StareAbonament
 import java.io.File
 import java.security.MessageDigest
 
-data class StareCont(val email: String, val accesPana: Long, val proba: Boolean, val abonament: Boolean, val seOpreste: Boolean, val stare: String? = null, val anual: Boolean = true, val seTaxeaza: Long = 0)
+data class StareCont(val email: String, val accesPana: Long, val proba: Boolean, val abonament: Boolean, val seOpreste: Boolean, val stare: String? = null, val anual: Boolean = true, val seTaxeaza: Long = 0, val admin: Boolean = false)
 
 /**
  * Contul utilizatorului și copia evidenței din el. Telefonul lucrează mereu pe copia lui, și fără internet;
@@ -65,11 +65,11 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
             }
         } catch (_: Exception) { token = null; stare = null }   // se cere din nou intrarea; evidența de pe telefon rămâne
     }
-    private fun citesteStare(j: JSONObject) = StareCont(j.getString("email"), j.getLong("accesPana"), j.getBoolean("proba"), j.getBoolean("abonament"), j.getBoolean("seOpreste"), if (j.isNull("stare")) null else j.optString("stare"), j.optString("plan") != "lunar", j.optLong("seTaxeaza"))
+    private fun citesteStare(j: JSONObject) = StareCont(j.getString("email"), j.getLong("accesPana"), j.getBoolean("proba"), j.getBoolean("abonament"), j.getBoolean("seOpreste"), if (j.isNull("stare")) null else j.optString("stare"), j.optString("plan") != "lunar", j.optLong("seTaxeaza"), j.optBoolean("admin"))
     private fun tineMinte() {
         val s = stare ?: return
         meta?.writeBytes(JSONObject().put("baza", baza).put("murdar", murdar).put("deTrimis", JSONArray(documenteDeTrimis)).put("stiute", JSONObject(documenteStiute.mapKeys { "${it.key}" }))
-            .put("stare", JSONObject().put("email", s.email).put("accesPana", s.accesPana).put("proba", s.proba).put("abonament", s.abonament).put("seOpreste", s.seOpreste).put("stare", s.stare ?: JSONObject.NULL).put("plan", if (s.anual) "anual" else "lunar").put("seTaxeaza", s.seTaxeaza)).toString().encodeToByteArray())
+            .put("stare", JSONObject().put("email", s.email).put("accesPana", s.accesPana).put("proba", s.proba).put("abonament", s.abonament).put("seOpreste", s.seOpreste).put("stare", s.stare ?: JSONObject.NULL).put("plan", if (s.anual) "anual" else "lunar").put("admin", s.admin).put("seTaxeaza", s.seTaxeaza)).toString().encodeToByteArray())
     }
 
     class Refuz(val cod: Int, m: String, val date: JSONObject) : EroareCuMesaj(m)
@@ -85,6 +85,11 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     /** Serverul poate trimite emailuri, deci se poate intra și fără Google. */
     suspend fun areEmail() = try { cere("GET", "/").optBoolean("email") } catch (_: java.io.IOException) { false }
     suspend fun trimiteCod(email: String) { cere("POST", "/cod", JSONObject().put("email", email.trim())) }
+    // Administrarea, doar pentru adresa de administrator. Serverul verifică la fiecare cerere.
+    private fun url(s: String) = java.net.URLEncoder.encode(s.trim(), "UTF-8")
+    suspend fun administrare(cauta: String, stare: String, de: Int) = cere("GET", "/admin?cauta=${url(cauta)}&stare=${url(stare)}&de=$de")
+    suspend fun client(id: String) = cere("GET", "/admin/cont?id=${url(id)}")
+    suspend fun administreaza(id: String, actiune: String): String = cere("POST", "/admin/actiune", JSONObject().put("id", id).put("cheie", actiune)).getString("mesaj")
     private val dispozitiv get() = "${Build.MANUFACTURER} ${Build.MODEL}"
     suspend fun intra(email: String, cod: String, areEvidenta: Boolean) = intra("/intra", email, areEvidenta, JSONObject().put("email", email.trim()).put("cod", cod.trim()))
     suspend fun intraGoogle(email: String, bilet: String, areEvidenta: Boolean) = intra("/google", email, areEvidenta, JSONObject().put("bilet", bilet))

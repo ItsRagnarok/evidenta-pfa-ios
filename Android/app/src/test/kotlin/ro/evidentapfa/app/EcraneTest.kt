@@ -127,6 +127,25 @@ private fun stareCont(stare: String, pana: Long, seOpreste: Boolean = false, anu
     @Test fun probaCuCard() { cuCont(stareCont("proba", acum + 89_000)); exista("se plătesc 249,99 lei. Vezi sau oprește."); r.onNode(hasText("Gratuit încă", substring = true)).performScrollTo().performClick(); r.waitForIdle(); exista("Gratuit până"); exista("După aceea se plătesc 249,99 lei pentru un an."); poza("37-proba"); apasa("Oprește, nu vreau să plătesc"); exista("Oprești abonamentul?"); poza("38-opreste") }
     @Test fun plataPicata() { cuCont(stareCont("picata", 0, anual = false)); exista("Plata de 29,99 lei nu a trecut."); exista("Plătește 29,99 lei pe lună"); exista("Plătește 249,99 lei pe an"); r.onAllNodesWithText("Studio Nord SRL").assertCountEquals(0); poza("39-inchis"); r.onNodeWithText("Șterge contul").performScrollTo().performClick(); r.waitForIdle(); exista("Am înțeles că nu se mai pot recupera") }
     @Test fun faraInternetDupaTermen() { cuCont(stareCont("proba", acum - 5)); exista("Nu știm încă dacă plata a trecut"); exista("Verifică din nou") }
+    @Test fun administrare() {
+        val cereri = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val s = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply { createContext("/") { x ->
+            val corp = x.requestBody.readBytes().decodeToString(); cereri += "${x.requestMethod} ${x.requestURI} $corp"
+            val b = when (x.requestURI.path) {
+                "/admin" -> """{"cifre":[{"nume":"Venit pe lună","valoare":"50,82 lei","detaliu":"1 pe lună, 1 pe an. Înainte de comisioane și taxe."},{"nume":"Conturi noi în 7 zile","valoare":"2"}],"filtre":[{"cheie":"","nume":"Toate","n":2},{"cheie":"activ","nume":"Abonat","n":1},{"cheie":"picata","nume":"Plată picată","n":1},{"cheie":"nou","nume":"Fără card","n":0}],"conturi":[{"id":"a-1","email":"maria@exemplu.ro","stare":"activ","stareText":"Abonat","detaliu":"Din 29 decembrie 2026"},{"id":"a-2","email":"ion@exemplu.ro","stare":"picata","stareText":"Plată picată","detaliu":"Din 28 decembrie 2026"}],"total":2}"""
+                "/admin/cont" -> """{"id":"a-1","email":"maria@exemplu.ro","stare":"activ","stareText":"Abonat","randuri":[{"nume":"Stare","valoare":"Abonat"},{"nume":"Abonament","valoare":"249,99 lei, pe an"}],"actiuni":[{"cheie":"opreste","nume":"Oprește reînnoirea","intrebare":"Nu se mai iau bani.","periculos":false},{"cheie":"sterge","nume":"Șterge contul","intrebare":"Nu se pot recupera.","periculos":true}],"plati":[{"nume":"30 decembrie 2026","valoare":"249,99 lei","detaliu":"plătit"}]}"""
+                else -> """{"mesaj":"Abonamentul nu se mai reînnoiește."}"""
+            }.encodeToByteArray(); x.sendResponseHeaders(200, b.size.toLong()); x.responseBody.use { it.write(b) }
+        }; start() }
+        try {
+            fun astept(t: String) = r.waitUntil(10_000) { r.onAllNodes(hasText(t, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            val d = Depozit(null, Demo.azi, null, null, Cont(null, "http://127.0.0.1:${s.address.port}").apply { stare = StareCont("sef@exemplu.ro", acum + 9e8.toLong(), false, true, false, "activ", admin = true) })
+            r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { Radacina() } } }
+            astept("maria@exemplu.ro"); exista("50,82 lei"); r.onAllNodesWithText("Fără card 0").assertCountEquals(0); r.onAllNodesWithText("Ce formă ai?").assertCountEquals(0); poza("37-administrare"); apasa("maria@exemplu.ro"); astept("249,99 lei, pe an"); poza("38-client")
+            apasa("Oprește reînnoirea"); exista("Nu se mai iau bani."); r.onAllNodes(hasText("Oprește reînnoirea") and hasClickAction()).onLast().performClick(); r.waitUntil(10_000) { cereri.any { it.startsWith("POST /admin/actiune") && "opreste" in it && "a-1" in it } }
+            r.waitForIdle(); simbol("Înapoi"); astept("Fac și evidența mea"); apasa("Fac și evidența mea"); astept("Ce formă ai?")
+        } finally { s.stop(0) }
+    }
     @Test fun butonulDinEmailDeschideAbonamentul() { val d = cuCont(StareCont("ana@exemplu.ro", acum + 30 * 86400, false, true, false)); r.runOnIdle { d.ecranCerut = "abonament" }; r.waitForIdle(); exista("Retrage-te din contract"); r.runOnIdle { assertNull(d.ecranCerut) } }
     @Test fun abonat() { cuCont(StareCont("ana@exemplu.ro", acum + 30 * 86400, false, true, false)); simbol("Setări"); apasa("Abonament"); exista("Retrage-te din contract"); poza("30-abonat") }
     @Test fun norma() { porneste(Demo.evidenta.copy(profil = Profil(Forma.pfa, Regim.norma), norme = mapOf(2026 to Bani.lei(52_000)))); exista("22.550,00 lei"); exista("din plafonul de 25.000 euro"); poza("26-norma") }

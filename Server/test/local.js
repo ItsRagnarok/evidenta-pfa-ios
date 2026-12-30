@@ -7,7 +7,7 @@ import server from "../src/index.js";
 const mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"] });
 const b = await mf.getBindings();
 let email;
-const env = { DB: b.DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24" };
+const env = { DB: b.DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", ADMIN: "sef@exemplu.ro" };
 for (const s of readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
 createServer(async (q, r) => {
   const bucati = []; for await (const x of q) bucati.push(x);

@@ -139,12 +139,14 @@ class MainActivity : FragmentActivity() {
 
 @Composable fun Radacina() {
     val d = LocalDepozit.current
+    var incepe by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     when {
         d.eroareCitire != null -> Surface(Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding(), Alignment.Center) { Gol(Icons.Outlined.ErrorOutline, "Evidența nu poate fi citită", "Fișierul a rămas neatins pe telefon. Nu dezinstala aplicația. ${d.eroareCitire}") } }
         !d.cont.conectat -> Intrare()
         // Întâi cardul, apoi 24 de ore gratuite. Dacă plata nu trece, contul stă închis până se plătește.
         d.cont.abonare == StareAbonament.nou -> CardIntai()
         !d.cont.acces -> ContInchis()
+        d.evidenta == null && d.cont.stare?.admin == true && !incepe -> AdminRadacina { incepe = true }
         d.evidenta == null -> Pornire()
         else -> Principal()
     }
@@ -186,6 +188,8 @@ fun NavHostController.inapoi() { if (gata) popBackStack() }
             composable("factura/{id}") { FacturaEcran(nav, it.arguments?.getString("id").orEmpty()) }
             composable("facturanoua") { FacturaNouaEcran(nav) }
             composable("abonament") { AbonamentEcran(nav) }
+            composable("admin") { AdminEcran(nav) }
+            composable("client/{id}") { ClientEcran(nav, it.arguments?.getString("id").orEmpty()) }
             composable("termen/{cheie}") { GhidTermen(nav, it.arguments?.getString("cheie").orEmpty()) }
             composable("inventar/{an}") { InventarEcran(nav, it.arguments!!.getString("an")!!.toInt()) }
             composable("declaratie/{an}") { DeclaratieEcran(nav, it.arguments!!.getString("an")!!.toInt()) }

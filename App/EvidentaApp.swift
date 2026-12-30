@@ -27,6 +27,7 @@ struct Radacina: View {
     @Environment(\.scenePhase) private var faza
     @State private var paznic: Paznic?
     @State private var eroareDocument: String?
+    @State private var incepe = false
 
     var body: some View {
         Group {
@@ -43,6 +44,8 @@ struct Radacina: View {
             } else if let ev = depozit.evidenta {
                 // Înainte de prima deblocare nu desenăm nimic; după aceea ecranul rămâne viu sub blocare.
                 if ev.blocare && paznic?.aFostDeblocat != true { Color(.systemBackground).ignoresSafeArea() } else { Principal() }
+            } else if depozit.cont.stare?.admin == true, !incepe {
+                NavigationStack { AdminView(incepe: { incepe = true }) }
             } else {
                 Pornire()
             }

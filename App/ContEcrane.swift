@@ -345,9 +345,11 @@ struct SectiuneCont: View {
                 Button { Task { await depozit.cont.sincronizeaza(depozit) } } label: {
                     VStack(alignment: .leading, spacing: 2) { Text(s.email).foregroundStyle(Color.primary); Text(starea).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("stare-cont") }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                 }
-                Button { abonament = true } label: { LabeledContent("Abonament", value: s.abonare == .activ ? "Activ până pe \(ziua(s.accesPana))" : s.abonare == .proba ? "Gratuit până \(candva(s.seTaxeaza ?? 0))" : "Gratuit, \(ramas(s.accesPana))") }.foregroundStyle(Color.primary)
-                    // Pe rândul lui, nu pe secțiune: altfel s-ar deschide câte o fereastră pentru fiecare rând.
-                    .sheet(isPresented: $abonament) { AbonamentContView() }
+                if s.admin == true { NavigationLink("Administrare") { AdminView() } } else {
+                    Button { abonament = true } label: { LabeledContent("Abonament", value: s.abonare == .activ ? "Activ până pe \(ziua(s.accesPana))" : s.abonare == .proba ? "Gratuit până \(candva(s.seTaxeaza ?? 0))" : "Gratuit, \(ramas(s.accesPana))") }.foregroundStyle(Color.primary)
+                        // Pe rândul lui, nu pe secțiune: altfel s-ar deschide câte o fereastră pentru fiecare rând.
+                        .sheet(isPresented: $abonament) { AbonamentContView() }
+                }
                 Link("Deschide în browser", destination: URL(string: "https://tincont.electrofield.ro/app/")!)
                 Button("Ieși din cont") { iesi = true }.disabled(lucreaza)
                     .confirmationDialog("Ieși din cont?", isPresented: $iesi, titleVisibility: .visible) { Button("Ieși", role: .destructive) { iese() } }

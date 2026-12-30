@@ -4,9 +4,22 @@ import Observation
 public struct StareCont: Codable, Equatable, Sendable {
     public var email: String, accesPana: Int64, proba: Bool, abonament: Bool, seOpreste: Bool
     /// Lipsesc la un server sau un fișier mai vechi.
-    public var stare: String?, plan: String?, seTaxeaza: Int64?
+    public var stare: String?, plan: String?, seTaxeaza: Int64?, admin: Bool?
     public var anual: Bool { plan != "lunar" }
     public var abonare: StareAbonament { .din(stare, accesPana: accesPana, abonament: abonament, acum: Int64(Date().timeIntervalSince1970)) }
+}
+
+/// Conturile clienților, pentru administrator. Textele vin gata scrise de la server.
+public struct Administrare: Decodable, Sendable {
+    public struct Cifra: Decodable, Sendable, Identifiable { public let nume: String, valoare: String, detaliu: String?; public var id: String { nume } }
+    public struct Filtru: Decodable, Sendable, Identifiable { public let cheie: String, nume: String, n: Int; public var id: String { cheie } }
+    public struct Client: Decodable, Sendable, Identifiable { public let id: String, email: String, stare: String, stareText: String, detaliu: String }
+    public let cifre: [Cifra], filtre: [Filtru], conturi: [Client], total: Int
+}
+public struct ContClient: Decodable, Sendable {
+    public struct Rand: Decodable, Sendable, Identifiable { public let nume: String, valoare: String, detaliu: String?; public var id: String { nume } }
+    public struct Actiune: Decodable, Sendable, Identifiable { public let cheie: String, nume: String, intrebare: String, periculos: Bool; public var id: String { cheie } }
+    public let id: String, email: String, randuri: [Rand], actiuni: [Actiune], plati: [Rand], nota: String?
 }
 
 /// Serverul a refuzat cererea, cu un mesaj pentru om.
@@ -253,6 +266,18 @@ public struct EroareCont: LocalizedError, Sendable {
         }
         meta.baza = revizieConflict; conflict = nil; tineMinte()
         await sincronizeaza(d)
+    }
+
+    // MARK: Administrarea, doar pentru adresa de administrator; serverul verifică la fiecare cerere
+    private func parametri(_ p: [(String, String)]) -> String {
+        var permise = CharacterSet.alphanumerics; permise.insert(charactersIn: "-._~")
+        return p.map { "\($0)=\($1.trimmingCharacters(in: .whitespaces).addingPercentEncoding(withAllowedCharacters: permise) ?? "")" }.joined(separator: "&")
+    }
+    public func administrare(cauta: String, stare: String, de: Int) async throws -> Administrare { try await cere("GET", "/admin?" + parametri([("cauta", cauta), ("stare", stare), ("de", String(de))])) }
+    public func client(_ id: String) async throws -> ContClient { try await cere("GET", "/admin/cont?" + parametri([("id", id)])) }
+    public func administreaza(_ id: String, _ actiune: String) async throws -> String {
+        struct Mesaj: Decodable { let mesaj: String }
+        let m: Mesaj = try await cere("POST", "/admin/actiune", ["id": id, "cheie": actiune]); return m.mesaj
     }
 
     // MARK: Abonamentul și ieșirea

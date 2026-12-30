@@ -80,5 +80,12 @@ class ContTest {
     }
     @Test fun registrulDinainteaConturilorUrcaInCont() { val a = Telefon(); a.d.dinCont(Demo.evidenta); a.intra("vechi@exemplu.ro"); assertEquals(Cont.Sincron.salvat, a.d.cont.sincron); val b = Telefon(); b.intra("vechi@exemplu.ro"); assertEquals(Demo.evidenta, b.d.evidenta) }
     @Test fun stergereaContului() { val a = Telefon(); a.intra("sterge@exemplu.ro"); a.d.inlocuieste(gol); a.sincron(); runBlocking { a.d.cont.stergeCont() }; a.d.golesteTelefonul(null); assertFalse(a.d.cont.conectat); a.reporneste(); assertNull(a.d.evidenta); val b = Telefon(); b.intra("sterge@exemplu.ro"); assertNull(b.d.evidenta) }
+    @Test fun administrarea() = runBlocking {
+        val x = Telefon(); x.intra("client.adm@exemplu.ro"); assertFalse(x.d.cont.stare!!.admin); assertThrows(EroareCuMesaj::class.java) { runBlocking { x.d.cont.administrare("", "", 0) } }
+        val s = Telefon(); s.intra("sef@exemplu.ro"); assertTrue(s.d.cont.stare!!.admin); assertTrue(s.d.cont.acces); s.reporneste(); assertTrue("rămâne și după repornire", s.d.cont.stare!!.admin)
+        val l = s.d.cont.administrare(" client.ADM ", "gratuit", 0); assertEquals(1, l.getInt("total")); val id = l.getJSONArray("conturi").getJSONObject(0).getString("id")
+        assertTrue(s.d.cont.administreaza(id, "gratuit-30").startsWith("Acces gratuit până pe")); x.sincron(); assertTrue(x.d.cont.stare!!.accesPana > System.currentTimeMillis() / 1000 + 29 * 86400)
+        s.d.cont.administreaza(id, "sterge"); assertEquals(0, s.d.cont.administrare("client.adm", "", 0).getInt("total"))
+    }
     @Test fun codGresit() { val a = Telefon(); runBlocking { a.d.cont.trimiteCod("cod@exemplu.ro") }; assertThrows(EroareCuMesaj::class.java) { runBlocking { a.d.cont.intra("cod@exemplu.ro", "abc", false) } }; assertFalse(a.d.cont.conectat) }
 }

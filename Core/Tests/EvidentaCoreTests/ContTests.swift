@@ -17,6 +17,9 @@ private actor ServerFals {
         if cale == "/cod" { coduri[corp["email"] as! String] = "123456"; return j(["ok": true]) }
         if cale == "/intra", coduri[corp["email"] as! String] != corp["cod"] as? String { return j(["eroare": "Codul nu este bun."], 403) }
         if ["/intra", "/google"].contains(cale) { let e = (corp["bilet"] as? String).map { Cont.email(dinBilet: $0)! } ?? (corp["email"] as! String).lowercased(), t = UUID().uuidString; sesiuni[t] = e; if conturi[e] == nil { conturi[e] = (0, nil, [:]) }; return j(["token": t, "cont": vedere(e)]) }
+        if cale.hasPrefix("/admin?") { XCTAssertEqual(cale, "/admin?cauta=ana%2B1%40x.ro&stare=activ&de=0"); return j(["cifre": [["nume": "Venit", "valoare": "1,00 lei", "detaliu": "x"], ["nume": "Noi", "valoare": "2"]], "filtre": [["cheie": "", "nume": "Toate", "n": 1]], "conturi": [["id": "a-1", "email": "ana@x.ro", "stare": "activ", "stareText": "Abonat", "detaliu": "Din azi"]], "total": 1]) }
+        if cale == "/admin/cont?id=a-1" { return j(["id": "a-1", "email": "ana@x.ro", "stare": "activ", "stareText": "Abonat", "randuri": [["nume": "Stare", "valoare": "Abonat"]], "actiuni": [["cheie": "sterge", "nume": "Șterge", "intrebare": "?", "periculos": true]], "plati": [["nume": "azi", "valoare": "1,00 lei", "detaliu": "plătit"]]]) }
+        if cale == "/admin/actiune" { return j(["mesaj": "\(corp["id"]!) \(corp["cheie"]!)"]) }
         guard let e = t.flatMap({ sesiuni[$0] }) else { return j(["eroare": "Intră din nou în cont."], 401) }
         let id = Int(cale.split(separator: "/").last ?? "")
         switch (m, id == nil ? cale : "/documente/id") {
@@ -94,6 +97,12 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
         try await a.intra("ana@x.ro"); XCTAssertEqual(a.cont.sincron, .salvat)
         try await a.cont.iesi(); XCTAssertNil(a.token); XCTAssertNil(a.proprietar); XCTAssertNil(a.meta)
         a.evidenta = nil; try await a.intra("ion@x.ro"); XCTAssertNil(a.evidenta)
+    }
+
+    func testAdministrarea() async throws {
+        let a = Telefon(ServerFals()), l = try await a.cont.administrare(cauta: " ana+1@x.ro ", stare: "activ", de: 0); XCTAssertEqual(l.conturi.first?.email, "ana@x.ro"); XCTAssertNil(l.cifre[1].detaliu)
+        let c = try await a.cont.client("a-1"); XCTAssertTrue(c.actiuni[0].periculos); XCTAssertNil(c.nota); let m = try await a.cont.administreaza("a-1", "sterge"); XCTAssertEqual(m, "a-1 sterge")
+        XCTAssertNil(try JSONDecoder().decode(StareCont.self, from: Data(#"{"email":"a","accesPana":1,"proba":true,"abonament":false,"seOpreste":false}"#.utf8)).admin)
     }
 
     func testIntrareCuEmail() async throws {

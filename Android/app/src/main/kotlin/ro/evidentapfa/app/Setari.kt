@@ -53,7 +53,8 @@ import ro.evidentapfa.core.*
                 Cont.Sincron.salvat -> "Toate datele sunt salvate în cont"; Cont.Sincron.seSalveaza -> "Se salvează în cont…"; Cont.Sincron.faraInternet -> "Fără internet. Se salvează când revine."
                 Cont.Sincron.conflict -> "Alege ce variantă rămâne"; Cont.Sincron.faraAcces -> "Contul este închis până la plată"; Cont.Sincron.oprit -> "Nu s-a putut salva în cont. Apasă ca să încerci din nou."
             }) { lucru.launch { d.cont.sincronizeaza(d) } }
-            RandText("Abonament", Icons.Outlined.CreditCard, when (d.cont.abonare) { StareAbonament.activ -> "Activ până pe ${ziua(s.accesPana)}"; StareAbonament.proba -> "Gratuit până ${candva(s.seTaxeaza)}"; else -> "Perioada gratuită, ${ramas(s.accesPana)}" }, sageata = true) { nav.du("abonament") }
+            if (s.admin) RandText("Administrare", Icons.Outlined.Shield, "Conturile, abonamentele și plățile clienților", sageata = true) { nav.du("admin") }
+            else RandText("Abonament", Icons.Outlined.CreditCard, when (d.cont.abonare) { StareAbonament.activ -> "Activ până pe ${ziua(s.accesPana)}"; StareAbonament.proba -> "Gratuit până ${candva(s.seTaxeaza)}"; else -> "Perioada gratuită, ${ramas(s.accesPana)}" }, sageata = true) { nav.du("abonament") }
             RandText("Ieși din cont", Icons.AutoMirrored.Outlined.Logout) { iesi = true }
         } }
         grup("Activitate", if (x.profil.regim == Regim.norma) "Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate." else null) {
