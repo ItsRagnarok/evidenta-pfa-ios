@@ -295,7 +295,12 @@ final class Capturi: XCTestCase {
         a.textFields["document"].tap(); a.textFields["document"].typeText("F1"); a.textFields["explicatie"].tap(); a.textFields["explicatie"].typeText("Client din cont"); a.buttons["Salvează"].tap()
         XCTAssertTrue(a.buttons["Setări"].waitForExistence(timeout: 5)); a.buttons["Setări"].tap()
         XCTAssertTrue(text(a, "Toate datele sunt salvate în cont").waitForExistence(timeout: 25)); captura("32-setari-cont")
-        a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Abonament'")).firstMatch.tap(); XCTAssertTrue(a.buttons["Continuă la plată"].waitForExistence(timeout: 5)); captura("33-abonament")
+        a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Abonament'")).firstMatch.tap(); let plata = a.buttons["Continuă la plată"]; XCTAssertTrue(plata.waitForExistence(timeout: 5))
+        XCTAssertFalse(plata.waitForNonExistence(timeout: 3), "ecranul de abonament s-a închis singur"); captura("33-abonament"); a.buttons["Închide"].tap()
+        // Ieșirea golește telefonul; la intrare, datele revin din cont.
+        let iesi = a.buttons["Ieși din cont"]; XCTAssertTrue(iesi.waitForExistence(timeout: 5)); iesi.tap()
+        XCTAssertTrue(a.buttons["Ieși"].waitForExistence(timeout: 5)); captura("35-iesire"); a.buttons["Ieși"].tap(); XCTAssertTrue(a.buttons["Continuă cu Google"].waitForExistence(timeout: 20))
+        a.buttons["Continuă cu Google"].tap(); XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap(); XCTAssertTrue(a.staticTexts["Client din cont"].waitForExistence(timeout: 10))
 
         // Telefon golit, ca după o reinstalare: după intrare, totul revine din cont.
         a.terminate(); a = deschide(); a.buttons["Continuă cu Google"].tap()

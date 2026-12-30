@@ -174,13 +174,14 @@ struct SectiuneCont: View {
                     VStack(alignment: .leading, spacing: 2) { Text(s.email).foregroundStyle(Color.primary); Text(starea).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("stare-cont") }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                 }
                 Button { abonament = true } label: { LabeledContent("Abonament", value: s.abonament ? "Activ până pe \(ziua(s.accesPana))" : depozit.cont.acces ? "Gratuit, \(ramas(s.accesPana))" : "S-a încheiat") }.foregroundStyle(Color.primary)
+                    // Pe rândul lui, nu pe secțiune: altfel s-ar deschide câte o fereastră pentru fiecare rând.
+                    .sheet(isPresented: $abonament) { AbonamentContView() }
                 Link("Deschide în browser", destination: URL(string: "https://tincont.electrofield.ro/app/")!)
                 Button("Ieși din cont") { iesi = true }.disabled(lucreaza)
+                    .confirmationDialog("Ieși din cont?", isPresented: $iesi, titleVisibility: .visible) { Button("Ieși", role: .destructive) { iese() } }
+                    message: { Text(depozit.cont.nesalvat ? "Ultimele modificări nu au ajuns încă în cont. Conectează-te la internet înainte, altfel nu te pot scoate." : "Datele se șterg de pe acest telefon și rămân în contul tău. Le găsești când intri din nou.") }
+                    .alert("Nu ai ieșit din cont", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
             }
-            .sheet(isPresented: $abonament) { AbonamentContView() }
-            .confirmationDialog("Ieși din cont?", isPresented: $iesi, titleVisibility: .visible) { Button("Ieși", role: .destructive) { iese() } }
-            message: { Text(depozit.cont.nesalvat ? "Ultimele modificări nu au ajuns încă în cont. Conectează-te la internet înainte, altfel nu te pot scoate." : "Datele se șterg de pe acest telefon și rămân în contul tău. Le găsești când intri din nou.") }
-            .alert("Nu ai ieșit din cont", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
         }
     }
     private var starea: String {
