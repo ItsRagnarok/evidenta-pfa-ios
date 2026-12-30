@@ -114,10 +114,12 @@ extension Depozit {
         let u = try await cont.adresaPlata(anual: anual), inainte = cont.stare?.abonare
         Fereastra.deschide(u)
         Task {
+            // Pe un telefon încărcat pagina apare cu întârziere, deci primele întrebări nu depind de ea.
+            var n = 0
             repeat {
-                try? await Task.sleep(for: .seconds(2.5)); try? await cont.improspateaza()
+                n += 1; try? await Task.sleep(for: .seconds(2.5)); try? await cont.improspateaza()
                 if cont.stare?.abonare != inainte { Fereastra.inchide() }
-            } while Fereastra.deschisa
+            } while Fereastra.deschisa || n < 8 && cont.stare?.abonare == inainte
         }
     }
 }

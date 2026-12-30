@@ -21,10 +21,16 @@ CREATE TABLE IF NOT EXISTS facturare (cont TEXT PRIMARY KEY REFERENCES conturi(i
 CREATE TABLE IF NOT EXISTS sigle (cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, id TEXT NOT NULL, date BLOB NOT NULL, PRIMARY KEY (cont, id));
 CREATE TABLE IF NOT EXISTS serii (cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, serie TEXT NOT NULL, tip TEXT NOT NULL, urmator INTEGER NOT NULL, cifre INTEGER NOT NULL, implicita INTEGER NOT NULL DEFAULT 0, inchisa INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (cont, serie));
 -- Un document emis nu se mai schimbă (date). Plățile, trimiterile și storno-ul stau separat (stare), cu număr de revizie.
-CREATE TABLE IF NOT EXISTS facturi (id TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, tip TEXT NOT NULL, serie TEXT NOT NULL, numar INTEGER NOT NULL, emisa TEXT NOT NULL, creat INTEGER NOT NULL, cheie TEXT NOT NULL, date BLOB NOT NULL, stare BLOB NOT NULL, rev INTEGER NOT NULL DEFAULT 0, deschisa INTEGER NOT NULL DEFAULT 0, UNIQUE (cont, serie, numar), UNIQUE (cont, cheie));
+CREATE TABLE IF NOT EXISTS facturi (id TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, tip TEXT NOT NULL, serie TEXT NOT NULL, numar INTEGER NOT NULL, emisa TEXT NOT NULL, creat INTEGER NOT NULL, cheie TEXT NOT NULL, date BLOB NOT NULL, stare BLOB NOT NULL, rev INTEGER NOT NULL DEFAULT 0, deschisa INTEGER NOT NULL DEFAULT 0, anaf TEXT, UNIQUE (cont, serie, numar), UNIQUE (cont, cheie));
 CREATE INDEX IF NOT EXISTS facturi_lista ON facturi(cont, emisa, creat);
 -- Clienții și produsele. Amprenta spune dacă fișa există deja, fără să o arate.
 CREATE TABLE IF NOT EXISTS fise (id TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, fel TEXT NOT NULL, amprenta TEXT NOT NULL, date BLOB NOT NULL, stearsa INTEGER NOT NULL DEFAULT 0, UNIQUE (cont, fel, amprenta));
 -- Gestiunea: fiecare intrare și ieșire, în miimi. Stocul e suma lor.
 CREATE TABLE IF NOT EXISTS miscari (id TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, produs TEXT NOT NULL, zi TEXT NOT NULL, cant INTEGER NOT NULL, factura TEXT, la INTEGER NOT NULL, date BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS miscari_produs ON miscari(cont, produs, zi);
+-- Legătura cu ANAF a fiecărui cont: cheile de acces, criptate. anaf_stari ține legările pornite și neterminate, 30 de minute.
+CREATE TABLE IF NOT EXISTS anaf (cont TEXT PRIMARY KEY REFERENCES conturi(id) ON DELETE CASCADE, date BLOB NOT NULL, expira INTEGER NOT NULL, pana INTEGER NOT NULL, stare TEXT NOT NULL, lacat INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS anaf_stari (amprenta TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, expira INTEGER NOT NULL);
+-- Arhiva primită de la ANAF: factura și sigiliul ei. ANAF o ține doar 60 de zile.
+CREATE TABLE IF NOT EXISTS sigilii (factura TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, date BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS facturi_anaf ON facturi(anaf) WHERE anaf IS NOT NULL;

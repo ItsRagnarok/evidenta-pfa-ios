@@ -15,19 +15,30 @@ private val citire = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     val email: String = "", val telefon: String = "", val iban: String = "", val banca: String = "", val id: String? = null, val atentie: String? = null,
 ) {
     val detaliu get() = listOf(cui.takeIf { it.isNotEmpty() }?.let { "CUI $it" }.orEmpty(), oras).filter { it.isNotEmpty() }.joinToString(", ")
+    /** Ce lipsește din adresă ca factura să poată merge în e-Factura; null dacă e completă sau clientul e din afara țării. */
+    val lipsaAdresei get() = when {
+        tara != "RO" -> null
+        adresa.isBlank() || oras.isBlank() || judet.isBlank() -> "Scrie adresa clientului: strada, localitatea și județul. O cere e-Factura."
+        judet == "B" && oras.none { it in '1'..'6' } -> "Scrie sectorul clientului, la localitate. De exemplu: Sector 3."
+        else -> null
+    }
     fun json() = Json.encodeToString(this)
     companion object { fun dinJson(j: String) = citire.decodeFromString<ParteFactura>(j) }
 }
 @Serializable data class SerieFacturare(val serie: String, val tip: String, val urmator: Int, val cifre: Int, val implicita: Boolean = false, val inchisa: Boolean = false, val text: String = "")
 @Serializable data class NumeCheie(val cheie: String, val nume: String)
+/** Legătura cu e-Factura. disponibil: serverul o are pornită pentru contul acesta. */
+@Serializable data class LegaturaAnaf(val disponibil: Boolean = false, val legat: Boolean = false, val expirat: Boolean = false, val pana: Long? = null,
+    /** CUI-ul pentru care s-a făcut legătura. */ val cui: String? = null)
 @Serializable data class Facturare(
     val gata: Boolean = false, val emitent: ParteFactura = ParteFactura(), val model: String = "clasic", val culoare: String = "#2337e0", val mentiuni: String = "", val scadentaZile: Int = 10, val stoc: Boolean = false, val um: String = "buc",
     val sigla: String? = null, val serii: List<SerieFacturare> = emptyList(), val modele: List<NumeCheie> = emptyList(), val culori: List<String> = emptyList(), val judete: Map<String, String> = emptyMap(), val trimite: Boolean = false,
+    val trimiteSPV: Boolean = true, val anaf: LegaturaAnaf = LegaturaAnaf(),
     /** Ziua din România, spusă de server: telefonul poate fi pe alt fus orar. */ val azi: String? = null,
 ) {
     fun ziua(telefon: Zi) = azi?.let(Zi::iso) ?: telefon
     fun seriiDe(tip: String) = serii.filter { it.tip == tip && !it.inchisa }
-    fun json() = buildJsonObject { put("emitent", Json.encodeToJsonElement(ParteFactura.serializer(), emitent)); put("model", model); put("culoare", culoare); put("mentiuni", mentiuni); put("scadentaZile", scadentaZile); put("stoc", stoc); put("um", um) }.toString()
+    fun json() = buildJsonObject { put("emitent", Json.encodeToJsonElement(ParteFactura.serializer(), emitent)); put("model", model); put("culoare", culoare); put("mentiuni", mentiuni); put("scadentaZile", scadentaZile); put("stoc", stoc); put("um", um); put("trimiteSPV", trimiteSPV) }.toString()
     /** Ce lipsește ca să se poată emite; null dacă e tot. */
     val lipsa: String? get() = when {
         emitent.denumire.isBlank() -> "Scrie numele tău de pe factură."
@@ -74,6 +85,7 @@ data class DocumentNou(
     val lipsa: String? get() = when {
         client.nume.isBlank() -> "Scrie numele clientului."
         client.cui.isNotBlank() && client.tara == "RO" && !(client.cui.length == 13 && client.cui.all { it in '0'..'9' }) && !cifValid(client.cui) -> "CUI-ul clientului nu este corect. Verifică cifrele."
+        tip == "factura" && client.lipsaAdresei != null -> client.lipsaAdresei
         linii.isEmpty() -> "Adaugă cel puțin un produs sau serviciu."
         linii.any { it.nume.isBlank() } -> "Scrie ce vinzi, pe fiecare rând."
         linii.totalFactura() <= Bani.zero -> "Scrie prețul."
@@ -92,12 +104,30 @@ data class DocumentNou(
 @Serializable data class DocumentFactura(
     val id: String, val tip: String, val serie: String, val numar: String, val document: String, val emisa: String, val scadenta: String? = null, val client: String, val total: Long, val moneda: String = "RON", val rest: Long = 0, val stare: String, val trimisa: TrimisFactura? = null,
     /** A ajuns la ANAF; null dacă documentul nu merge în e-Factura. */ val spv: Boolean? = null,
+    /** Drumul prin aplicație: detrimis, trimite, prelucrare, nesigur, ok, nok. */ val anaf: String? = null, val anafEroare: String? = null,
+    /** Nu mai avem de unde afla răspunsul: omul se uită în SPV și bifează singur. */ val anafManual: Boolean = false,
 ) {
     val numeTip get() = NUME[tip] ?: tip
     val suma get() = Bani(total).text + if (moneda == "RON") " lei" else " $moneda"
     fun eticheta(azi: Zi): String? = when (stare) {
-        "platita" -> "Încasată"; "partial" -> "Încasată parțial"; "stornata" -> "Stornată"; "facturata" -> "Are factură"; "intarziata" -> scadenta?.let(Zi::iso)?.let { val z = azi.numar - it.numar; if (z == 1) "Întârzie o zi" else "Întârzie $z zile" } ?: "Întârziată"; else -> if (spv == false) "De încărcat la ANAF" else null
+        "platita" -> "Încasată"; "partial" -> "Încasată parțial"; "stornata" -> "Stornată"; "facturata" -> "Are factură"; "neplatita", "emisa" -> stareAnaf?.takeIf { anaf != "ok" } ?: if (spv == false) "De încărcat la ANAF" else null; "intarziata" -> scadenta?.let(Zi::iso)?.let { val z = azi.numar - it.numar; if (z == 1) "Întârzie o zi" else "Întârzie $z zile" } ?: "Întârziată"; else -> null
     }
+    /** Unde e factura pe drumul spre ANAF, pe scurt; null dacă nu a plecat din aplicație. */
+    val stareAnaf get() = when (anaf) { "ok" -> "Validată de ANAF"; "nok" -> "Respinsă de ANAF"; "detrimis" -> "Pleacă la ANAF"; "trimite", "prelucrare", "nesigur" -> "În lucru la ANAF"; else -> null }
+    /** Ce înseamnă starea de acum și ce are omul de făcut. */
+    val explicatieAnaf get() = when (anaf) {
+        "ok" -> "ANAF a validat factura și a pus sigiliul. Clientul o vede în SPV."
+        "nok" -> "ANAF a respins-o, deci clientul nu a primit-o. " + (anafEroare?.let { "$it " } ?: "") + "Dacă greșeala e în factură, storneaz-o și fă alta; altfel, trimite-o din nou."
+        "detrimis" -> anafEroare ?: "Pleacă singură în câteva minute."
+        "trimite", "prelucrare", "nesigur" -> if (anafManual) (anafEroare ?: "ANAF nu ne-a spus dacă a primit-o.") + " Caut-o în SPV: dacă nu e acolo, încarcă tu fișierul de mai jos, apoi bifează."
+        else if (anaf == "nesigur") "ANAF nu a confirmat primirea. Verificăm singuri dacă a ajuns, ca să nu plece de două ori."
+        else "ANAF a primit-o și o verifică. De obicei durează câteva minute."
+        else -> anafEroare
+    }
+    /** Se poate bifa că factura e la ANAF. */
+    val sePoateBifa get() = spv != null && (anaf in setOf(null, "nok", "detrimis") || anafManual)
+    /** Se poate apăsa Trimite la ANAF. */
+    val sePoateTrimite get() = spv == false && anaf in setOf(null, "nok", "detrimis")
     companion object {
         val NUME = mapOf("factura" to "Factură", "proforma" to "Proformă", "storno" to "Storno", "chitanta" to "Chitanță")
         /** Documentele și de unde continuă lista; null la capăt. */

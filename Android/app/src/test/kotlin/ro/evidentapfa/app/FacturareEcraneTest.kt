@@ -57,7 +57,7 @@ class FacturareEcraneTest {
         inapoi(); astept("Proforme"); astept("TC 0014"); poza("57-lista"); apasa("Factură nouă"); astept("Nume sau CUI"); apasa("EXEMPLU SRL"); apasa("Cană pictată"); scrie("Bucăți sau ore", "8"); apasa("Emite factura"); da("Emite"); astept("ai 7, vinzi 8 buc"); da("Emite oricum"); astept("Factură TC 0015"); assertEquals(Bani(36_000), d.deIncasat.single().rest)
         apasa("Stornează factura"); da("Stornează"); astept("Storno TC 0016"); astept("-360,00 lei"); r.waitUntil(15_000) { d.deIncasat.isEmpty() }; assertEquals(7_000L, ProdusFacturare.lista(runBlocking { c.api("GET", "/facturare/produse") }).single().cantitate)
         // Extrasul bancar își găsește factura făcută aici, iar plata se trece pe ea.
-        runBlocking { c.api("POST", "/facturi", DocumentNou("factura", ParteFactura(nume = "Atelier Brad SRL"), listOf(LinieFactura("Lucrare", "buc", 1000, 25_000)), Zi.azi(), Zi.azi(), "TC", cheie = "din-test-1").json()); d.reiaProprii() }
+        runBlocking { c.api("POST", "/facturi", DocumentNou("factura", ParteFactura(nume = "Atelier Brad SRL", adresa = "Str. 1", oras = "Oradea", judet = "BH"), listOf(LinieFactura("Lucrare", "buc", 1000, 25_000)), Zi.azi(), Zi.azi(), "TC", cheie = "din-test-1").json()); d.reiaProprii() }
         val p = ReguliExtras.propuneri(ExtrasBancar.citeste("Data;Partener;Detalii;Debit;Credit;Referinta\n${Zi.azi().text2};ATELIER BRAD SRL;TC 0017;;250,00;R1\n"), d.evidenta!!, d.deIncasat).single(); assertEquals("TC 0017", p.factura?.document)
         d.modifica { it.importaExtras(listOf(p)) }; assertNull(runBlocking { d.marcheaza(IncasareOblio.din(listOf(p))) }); assertTrue(d.deIncasat.isEmpty())
     }

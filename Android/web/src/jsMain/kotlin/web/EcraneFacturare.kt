@@ -2,7 +2,7 @@ package web
 
 import kotlinx.browser.document
 import kotlinx.browser.window
-import kotlinx.coroutines.await
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.w3c.dom.*
 import org.w3c.files.Blob
@@ -90,7 +90,12 @@ class DocumentEcran(private val id: String) : Ecran() {
     private var date: Pair<DocumentFactura, DetaliiFactura>? = null
     private var catre = ""; private var data = S.azi; private var suma = ""; private var lei = ""; private var mod = Mod.banca; private var chitanta = true; private var cheie = cheieNoua()
     private fun pune(j: String) { val x = DetaliiFactura.dinJson(j); date = x; catre = x.first.trimisa?.catre ?: x.second.continut.client.email; suma = Bani(x.first.rest).text; lei = ""; cheie = cheieNoua(); data = S.facturare?.ziua(S.azi) ?: S.azi }
-    private suspend fun ia() { if (S.facturare == null) S.iaFacturare(); pune(text("GET", "/facturi/$id")) }
+    private suspend fun ia() { if (S.facturare == null) S.iaFacturare(); pune(text("GET", "/facturi/$id")); vegheaza() }
+    private var veghe: Job? = null
+    /** Cât ANAF verifică factura, ecranul se împrospătează singur, de câteva ori. */
+    private fun vegheaza() { if (veghe?.isActive == true || !inLucru()) return; veghe = S.lucru.launch { for (i in 0 until 8) { delay(16_000); if (!deschis() || !inLucru()) return@launch; if (S.lucreaza) continue; try { val j = text("GET", "/facturi/$id"); if (S.lucreaza || !deschis()) continue; date = DetaliiFactura.dinJson(j); deseneaza(); if (date?.first?.anaf == "ok") S.reiaProprii() } catch (_: Throwable) { } } } }
+    private fun inLucru() = date?.first?.anaf in setOf("trimite", "prelucrare")
+    private fun deschis() = window.location.hash == "#/doc/$id"
     override fun Fel.continut() {
         if (!pornit) { pornit = true; S.laDeschidere { ia() } }
         val (f, d) = date ?: return
@@ -112,7 +117,12 @@ class DocumentEcran(private val id: String) : Ecran() {
         if (d.incasari.isNotEmpty()) grup("Plăți primite") { d.incasari.forEachIndexed { i, x -> randSuma(ziuaDin(x.data), Bani(x.suma).text, if (x.chitanta != null) "Chitanța ${x.document}" else if (x.tip == "Ordin de plata") "Prin bancă" else "Numerar", simbol = if (x.chitanta != null) "chevron_right" else "delete") {
             if (x.chitanta != null) du("doc/${x.chitanta}") else confirma("Scoți plata de pe factură?", "Factura redevine neplătită. Încasarea rămâne în registru, de unde o poți șterge separat.", "Scoate plata") { S.fa { pune(text("DELETE", "/facturi/$id/incasare?i=$i")); S.reiaProprii() } }
         } } }
-        if (f.tip in setOf("factura", "storno")) grup("e-Factura", d.lipsaXml ?: "Fișierul se încarcă în Spațiul Privat Virtual, la RO e-Factura, în cel mult 5 zile lucrătoare de la emitere.") { randText("Descarcă fișierul pentru ANAF", "download", activ = d.lipsaXml == null && !S.lucreaza) { S.fa { descarca("${f.serie}-${f.numar}.xml", blob("GET", "/facturi/$id/xml", tip = "application/xml")) } }; f.spv?.let { a -> comutator("Am încărcat-o la ANAF", a) { v -> S.fa { pune(text("POST", "/facturi/$id/spv", buildJsonObject { put("da", v) }.toString())); S.reiaProprii() } } } }
+        if (f.tip in setOf("factura", "storno")) grup("e-Factura", d.lipsaXml ?: f.explicatieAnaf ?: if (S.facturare?.anaf?.legat == true) "Termenul e de 5 zile lucrătoare de la emitere." else "Fișierul se încarcă în Spațiul Privat Virtual, la RO e-Factura, în cel mult 5 zile lucrătoare de la emitere.") {
+            f.stareAnaf?.let { randSuma("Stare", it) }
+            if (f.sePoateTrimite && S.facturare?.anaf?.legat == true && d.lipsaXml == null) randText(if (f.anaf == null) "Trimite la ANAF" else "Trimite din nou la ANAF", "send", activ = !S.lucreaza) { S.fa { pune(text("POST", "/facturi/$id/anaf")); S.reiaProprii(); vegheaza() } }
+            if (f.anaf in setOf("trimite", "prelucrare")) randText("Verifică acum", "refresh", activ = !S.lucreaza) { S.fa { ia(); S.reiaProprii() } }
+            if (f.anaf == "ok") randText("Descarcă factura cu sigiliul ANAF", "verified_user", activ = !S.lucreaza) { S.fa { descarca("${f.serie}-${f.numar}-ANAF.zip", blob("GET", "/facturi/$id/sigiliu", tip = "application/zip")) } }
+            randText("Descarcă fișierul pentru ANAF", "download", activ = d.lipsaXml == null && !S.lucreaza) { S.fa { descarca("${f.serie}-${f.numar}.xml", blob("GET", "/facturi/$id/xml", tip = "application/xml")) } }; f.spv?.takeIf { f.sePoateBifa }?.let { a -> comutator(if (f.anafManual) "E la ANAF, am verificat în SPV" else "Am încărcat-o la ANAF", a) { v -> S.fa { pune(text("POST", "/facturi/$id/spv", buildJsonObject { put("da", v) }.toString())); S.reiaProprii() } } } }
         if (f.tip == "factura" && f.stare != "stornata") grup(null, "O factură emisă nu se schimbă și nu se șterge. Dacă e greșită, o stornezi și faci alta.") { randText("Stornează factura", "undo", rosu = true, activ = !S.lucreaza) { confirma("Stornezi ${f.document}?", "Se emite o factură cu aceeași sumă, cu minus. " + (if (d.incasari.isNotEmpty()) "Dacă dai banii înapoi, treci plata și în registru." else "Nu mai apare la de încasat."), "Stornează") { S.fa { val x = DetaliiFactura.dinJson(text("POST", "/facturi/$id/storno", "{}")).first; S.reiaProprii(); S.spune("${x.document} e emisă"); gataEcran("doc/${x.id}") } } } }
     }
     private fun Fel.incasare(f: DocumentFactura) {
@@ -148,16 +158,17 @@ class DocumentNouEcran(private val dinProforma: String?) : Ecran() {
     override val cuRenunta get() = true
     private var pornit = false; private var gata = false
     private var clienti = emptyList<ParteFactura>(); private var produse = emptyList<ProdusFacturare>()
-    private var tip = "factura"; private var client = ParteFactura(); private var ales = false; private var linii = mutableListOf(LinieScrisa()); private var emisa = S.azi; private var scadenta = S.azi; private var serie: String? = null
+    private var tip = "factura"; private var client = ParteFactura(); private var ales = false; /** Clientul ales nu are adresa întreagă: rămân la vedere câmpurile, până alege altul. */ private var completeaza = false; private var linii = mutableListOf(LinieScrisa()); private var emisa = S.azi; private var scadenta = S.azi; private var serie: String? = null
     private var moneda = "RON"; private var curs = ""; private var cereCurs = false; private var mentiuni = ""; private var model = ""; private var cheie = cheieNoua(); private var cautat = ""
     override val schimbat get() = client.nume.isNotEmpty() || linii.any { it.nume.isNotEmpty() || it.pret.isNotEmpty() }
     private suspend fun ia() {
         if (S.facturare == null) S.iaFacturare(); val f = S.facturare!!; if (!f.gata) { gataEcran("facturare"); return }
         clienti = Json.parseToJsonElement(text("GET", "/facturare/clienti")).jsonObject.getValue("clienti").jsonArray.map { ParteFactura.dinJson(it.toString()) }; produse = ProdusFacturare.lista(text("GET", "/facturare/produse"))
         S.iaFacturare(); emisa = S.facturare!!.ziua(S.azi); scadenta = emisa.plus(f.scadentaZile); mentiuni = f.mentiuni; model = f.model; linii[0].um = f.um; serie = f.seriiDe(tip).firstOrNull()?.serie
-        if (dinProforma != null) { val (p, d) = DetaliiFactura.dinJson(text("GET", "/facturi/$dinProforma")); client = d.continut.client; ales = true; moneda = p.moneda; mentiuni = d.continut.mentiuni; linii = d.continut.linii.map { LinieScrisa(it.nume, it.um, Cantitate.text(it.cant), Bani(it.pret).text, it.produs) }.toMutableList() }
+        if (dinProforma != null) { val (p, d) = DetaliiFactura.dinJson(text("GET", "/facturi/$dinProforma")); alege(d.continut.client); moneda = p.moneda; mentiuni = d.continut.mentiuni; linii = d.continut.linii.map { LinieScrisa(it.nume, it.um, Cantitate.text(it.cant), Bani(it.pret).text, it.produs) }.toMutableList() }
         gata = true
     }
+    private fun alege(x: ParteFactura) { client = x; ales = true; completeaza = x.lipsaAdresei != null }
     private fun document(peste: Boolean = false) = DocumentNou(tip, client, linii.map { it.linie }, emisa, scadenta, serie, moneda, curs, mentiuni, model, dinProforma, peste, cheie)
     override fun Fel.continut() {
         if (!pornit) { pornit = true; S.laDeschidere { ia() } }
@@ -174,10 +185,10 @@ class DocumentNouEcran(private val dinProforma: String?) : Ecran() {
         grup { randText("Vezi cum arată", "visibility", activ = !S.lucreaza) { val n = document(); if (linii.any { it.nume.isBlank() || Cantitate.citeste(it.cant) == null }) { S.eroare = "Scrie întâi ce vinzi, pe fiecare rând." } else deschidePdf { blob("POST", "/facturi/pdf", n.json(true)) } } }
     }
     private fun Fel.alegeClient(f: Facturare) = grup("Client", client.atentie) {
-        if (ales) { fir(client.detaliu.ifEmpty { "Client" }, client.nume); randText("Alege alt client", "swap_horiz") { client = ParteFactura(); ales = false; cautat = "" }; if (f.trimite) campText("Email", client.email, "email") { client = client.copy(email = it) }; return@grup }
+        if (ales) { fir(client.detaliu.ifEmpty { "Client" }, client.nume); randText("Alege alt client", "swap_horiz") { client = ParteFactura(); ales = false; cautat = "" }; if (completeaza && tip == "factura") campParte(client, f, "") { client = it } else if (f.trimite) campText("Email", client.email, "email") { client = client.copy(email = it) }; return@grup }
         campText("Nume sau CUI", cautat) { cautat = it; val c = it.trim(); client = if (c.uppercase().removePrefix("RO").trim().let { x -> x.isNotEmpty() && x.all { y -> y in '0'..'9' } }) client.copy(cui = c, nume = "") else client.copy(nume = it, cui = "") }
-        val c = cautat.trim().simplificat; if (c.length >= 2 || clienti.size <= 5) for (x in clienti.filter { c in it.nume.simplificat || c in it.cui.simplificat }.take(5)) randText(x.nume, "account_circle", x.detaliu.ifEmpty { null }) { client = x; ales = true }
-        if (client.cui.isNotEmpty()) randText("Ia datele de la ANAF", "download", "Numele și adresa se completează singure", activ = cifValid(client.cui) && !S.lucreaza) { S.fa { client = ParteFactura.dinJson(text("POST", "/facturare/cauta", corp("cui" to client.cui.uppercase().removePrefix("RO").trim()).toString())); ales = true } }
+        val c = cautat.trim().simplificat; if (c.length >= 2 || clienti.size <= 5) for (x in clienti.filter { c in it.nume.simplificat || c in it.cui.simplificat }.take(5)) randText(x.nume, "account_circle", x.detaliu.ifEmpty { null }) { alege(x) }
+        if (client.cui.isNotEmpty()) randText("Ia datele de la ANAF", "download", "Numele și adresa se completează singure", activ = cifValid(client.cui) && !S.lucreaza) { S.fa { alege(ParteFactura.dinJson(text("POST", "/facturare/cauta", corp("cui" to client.cui.uppercase().removePrefix("RO").trim()).toString()))) } }
         else if (client.nume.trim().length >= 2) { nota("Persoană fizică sau firmă din afara țării. Pentru o firmă din România scrie CUI-ul."); campParte(client, f, "") { client = it } }
     }
     private fun Fel.factura(f: Facturare) = grup(if (tip == "proforma") "Proforma" else "Factura") {
@@ -254,10 +265,20 @@ class FacturareEcran : Ecran() {
                 }
                 grup("La fiecare factură", if (x.gata) null else "Sigla o pui după ce salvezi.") { pas("Termen de plată: ${zile(x.scadentaZile)}", x.scadentaZile, 0..365, 5) { f = x.copy(scadentaZile = it) }; campText("Mențiuni", x.mentiuni) { f = x.copy(mentiuni = it) } }
                 grup("Gestiune", "Dacă vinzi marfă: stocul scade la fiecare factură și se întoarce la storno.") { comutator("Țin și stocul", x.stoc) { f = x.copy(stoc = it) } }
+                if (x.gata && x.anaf.disponibil) anaf(x)
                 if (x.gata) grup("Listele tale") { randText("Produse și servicii", "shopping_cart", sageata = true) { du("produse") }; randText("Clienți", "account_circle", sageata = true) { du("clienti") }; if (S.firmaOblio != null) randText("Adu clienții din Oblio", "download", activ = !S.lucreaza) { S.fa { aduClientii() } } }
             }
         }
         if (!x.gata) butonMare("Gata, pot factura") { salveaza() }
+    }
+    private fun Fel.anaf(x: Facturare) = grup("ANAF, e-Factura", if (x.anaf.legat) "Legătura e pentru CUI ${x.anaf.cui}" + (x.anaf.pana?.let { ", până pe ${ziua(it)}. Se prelungește singură." } ?: ".") else "Îți trebuie semnătura electronică înregistrată în SPV pentru activitatea ta. Legi o singură dată, de pe calculatorul unde ai semnătura.") {
+        val alt = x.anaf.legat && x.anaf.cui != S.facturare?.emitent?.cui; if (alt) nota("Pe facturi ai alt CUI, deci nu pleacă la ANAF. Leagă din nou.")
+        if (!x.anaf.legat || alt) { if (x.anaf.expirat) randText("Legătura a expirat", "warning"); randText("Leagă ANAF", "verified_user", "Te duce pe site-ul ANAF, unde alegi semnătura", activ = !S.lucreaza) { if (schimbat) S.eroare = "Salvează întâi modificările." else S.fa { window.location.href = Json.parseToJsonElement(text("POST", "/spv/leaga")).jsonObject.text("adresa") } } }
+        if (x.anaf.legat) {
+            comutator("Trimite singură fiecare factură", x.trimiteSPV) { f = x.copy(trimiteSPV = it) }
+            if (S.cont?.admin == true) randText("Trimite o factură de probă", "send", "Pe serverul de test al ANAF. Nu ajunge la nimeni.", activ = !S.lucreaza) { S.fa { S.dialog = Dialog("Proba cu ANAF", Json.parseToJsonElement(text("POST", "/spv/proba")).jsonObject.text("mesaj"), inchide = "Am înțeles") } }
+            randText("Dezleagă ANAF", "link_off", rosu = true, activ = !S.lucreaza) { confirma("Dezlegi ANAF?", "Facturile nu mai pleacă singure. Cele trimise rămân la ANAF.", "Dezleagă") { S.fa { text("DELETE", "/spv"); S.iaFacturare(); f = f!!.copy(anaf = S.facturare!!.anaf); initial = initial!!.copy(anaf = S.facturare!!.anaf) } } }
+        }
     }
     private fun Fel.serii(x: Facturare) {
         if (x.seriiDe("factura").isEmpty()) { grup("Seria facturilor", "Ai mai emis facturi în alt program? Pune o serie nouă, ca numerele să nu se repete. Proformele și chitanțele primesc serii separate.") { campText("Seria", serie, "text", "maxlength" to "10") { serie = it }; campText("Pornește de la numărul", nr, "text", "inputmode" to "numeric") { nr = it } }; return }
@@ -269,6 +290,19 @@ class FacturareEcran : Ecran() {
     }
     private suspend fun aduClientii() { val c = mutableListOf<ClientFactura>(); while (c.size < 5_000) { val p = RaspunsuriOblio.clienti(text("GET", "/oblio/clienti?offset=${c.size}")); c += p; if (p.size < 250) break }; var n = 0; for (b in c.chunked(500)) n += Json.parseToJsonElement(text("POST", "/facturare/import", MutareOblio.clienti(b))).jsonObject.text("aduse").toInt(); S.spune(if (n == 1) "Un client adus din Oblio" else "$n clienți aduși din Oblio") }
 }
+/** Întoarcerea de la ANAF, după ce omul a ales semnătura. Codul e bun un minut, deci se folosește imediat. */
+class LegareAnafEcran(private val cod: String, private val stare: String) : Ecran() {
+    override val titlu = "Legătura cu ANAF"
+    override val inapoi = "facturare"
+    private var pornit = false; private var gata = false
+    override fun Fel.continut() {
+        // Codul se folosește o singură dată: la reîncărcarea paginii doar se arată cum a rămas.
+        if (!pornit) { pornit = true; if (cod == "gata") S.laDeschidere { S.iaFacturare(); gata = S.facturare?.anaf?.legat == true } else if (cod != "refuzat") S.laDeschidere { S.facturare = Facturare.dinJson(text("POST", "/spv/gata", corp("cod" to decodeURIComponent(cod), "stare" to stare).toString())); gata = true; window.history.replaceState(null, "", "#/spv/gata/-") } }
+        if (gata) { gol("verified_user", "ANAF e legat", "De acum, fiecare factură pleacă singură în e-Factura, iar aici vezi când e validată."); butonMare("Mergi la facturi") { du("facturi") } }
+        else if (!S.lucreaza) { gol("error_outline", "Legarea nu s-a terminat", if (cod == "refuzat") "ANAF nu a confirmat semnătura. Verifică să fie conectată la calculator și înregistrată în SPV." else "Pornește din nou legarea, din Setările facturilor."); butonMare("Încearcă din nou") { du("facturare") } }
+    }
+}
+private external fun decodeURIComponent(s: String): String
 /** Sigla, micșorată și pusă pe alb: PDF-ul primește doar JPEG. */
 private suspend fun siglaJpeg(f: File): Blob {
     val i = try { window.asDynamic().createImageBitmap(f).unsafeCast<kotlin.js.Promise<dynamic>>().await() } catch (_: Throwable) { throw EroareCuMesaj("Poza nu se poate citi. Încearcă un fișier PNG sau JPG.") }

@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -74,6 +75,9 @@ private class Intrebare(val titlu: String, val text: String, val buton: String, 
     fun pune(j: String) { val x = DetaliiFactura.dinJson(j); date = x; catre = x.first.trimisa?.catre ?: x.second.continut.client.email; suma = Bani(x.first.rest).text; lei = ""; cheie = cheieNoua(); data = d.facturare?.ziua(d.azi) ?: d.azi }
     suspend fun ia() { if (d.facturare == null) d.iaFacturare(); pune(d.cont.api("GET", "/facturi/$id")) }
     LaunchedEffect(id) { l.fa { ia() } }
+    // Cât ANAF verifică factura, ecranul se împrospătează singur, de câteva ori. Ce a scris omul rămâne.
+    val inLucru = date?.first?.anaf in setOf("trimite", "prelucrare"); val dupa = rememberCoroutineScope()
+    LaunchedEffect(inLucru) { if (inLucru) repeat(8) { kotlinx.coroutines.delay(16_000); if (!l.merge) try { val j = d.cont.api("GET", "/facturi/$id"); if (!l.merge) { val x = DetaliiFactura.dinJson(j); if (x.first.anaf == "ok") dupa.launch { try { d.reiaProprii() } catch (_: java.io.IOException) { } }; date = x } } catch (_: java.io.IOException) { } } }
     Intreaba(intreaba)
     Ecran(date?.first?.let { "${it.numeTip} ${it.document}" } ?: "Factură", { if (!l.merge) nav.inapoi() }) {
         val (f, x) = date ?: run { item { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { if (l.merge) CircularProgressIndicator() } }; return@Ecran }
@@ -117,7 +121,12 @@ private class Intrebare(val titlu: String, val text: String, val buton: String, 
         if (x.incasari.isNotEmpty()) grup("Plăți primite") { x.incasari.forEachIndexed { i, y -> RandSuma(ziuaDin(y.data), Bani(y.suma).text, if (y.chitanta != null) "Chitanța ${y.document}" else if (y.tip == "Ordin de plata") "Prin bancă" else "Numerar", simbol = if (y.chitanta != null) Icons.Outlined.ChevronRight else Icons.Outlined.Delete) {
             if (y.chitanta != null) nav.du("doc/${y.chitanta}") else intreaba.value = Intrebare("Scoți plata de pe factură?", "Factura redevine neplătită. Încasarea rămâne în registru, de unde o poți șterge separat.", "Scoate plata") { l.fa { pune(d.cont.api("DELETE", "/facturi/$id/incasare?i=$i")); d.reiaProprii() } }
         } } }
-        if (f.tip in setOf("factura", "storno")) grup("e-Factura", x.lipsaXml ?: "Fișierul se încarcă în Spațiul Privat Virtual, la RO e-Factura, în cel mult 5 zile lucrătoare de la emitere.") { RandText("Fișierul pentru ANAF", Icons.Outlined.Download, activ = x.lipsaXml == null && !l.merge) { l.fa { Export.trimite(context, fisier(context, "${f.serie}-${f.numar}.xml", d.cont.fisier("GET", "/facturi/$id/xml"))) } }; f.spv?.let { a -> Comutator("Am încărcat-o la ANAF", a) { v -> l.fa { pune(d.cont.api("POST", "/facturi/$id/spv", buildJsonObject { put("da", v) }.toString())); d.reiaProprii() } } } }
+        if (f.tip in setOf("factura", "storno")) grup("e-Factura", x.lipsaXml ?: f.explicatieAnaf ?: if (d.facturare?.anaf?.legat == true) "Termenul e de 5 zile lucrătoare de la emitere." else "Fișierul se încarcă în Spațiul Privat Virtual, la RO e-Factura, în cel mult 5 zile lucrătoare de la emitere.") {
+            f.stareAnaf?.let { RandSuma("Stare", it) }
+            if (f.sePoateTrimite && d.facturare?.anaf?.legat == true && x.lipsaXml == null) RandText(if (f.anaf == null) "Trimite la ANAF" else "Trimite din nou la ANAF", Icons.AutoMirrored.Outlined.Send, activ = !l.merge) { l.fa { pune(d.cont.api("POST", "/facturi/$id/anaf")); d.reiaProprii() } }
+            if (f.anaf in setOf("trimite", "prelucrare")) RandText("Verifică acum", Icons.Outlined.Refresh, activ = !l.merge) { l.fa { ia(); d.reiaProprii() } }
+            if (f.anaf == "ok") RandText("Factura cu sigiliul ANAF", Icons.Outlined.VerifiedUser, activ = !l.merge) { l.fa { Export.trimite(context, fisier(context, "${f.serie}-${f.numar}-ANAF.zip", d.cont.fisier("GET", "/facturi/$id/sigiliu"))) } }
+            RandText("Fișierul pentru ANAF", Icons.Outlined.Download, activ = x.lipsaXml == null && !l.merge) { l.fa { Export.trimite(context, fisier(context, "${f.serie}-${f.numar}.xml", d.cont.fisier("GET", "/facturi/$id/xml"))) } }; f.spv?.takeIf { f.sePoateBifa }?.let { a -> Comutator(if (f.anafManual) "E la ANAF, am verificat în SPV" else "Am încărcat-o la ANAF", a) { v -> l.fa { pune(d.cont.api("POST", "/facturi/$id/spv", buildJsonObject { put("da", v) }.toString())); d.reiaProprii() } } } }
         if (f.tip == "factura" && f.stare != "stornata") grup(null, "O factură emisă nu se schimbă și nu se șterge. Dacă e greșită, o stornezi și faci alta.") { RandText("Stornează factura", Icons.AutoMirrored.Outlined.Undo, rosu = true, activ = !l.merge) { intreaba.value = Intrebare("Stornezi ${f.document}?", "Se emite o factură cu aceeași sumă, cu minus. " + if (x.incasari.isNotEmpty()) "Dacă dai banii înapoi, treci plata și în registru." else "Nu mai apare la de încasat.", "Stornează") { l.fa { val y = DetaliiFactura.dinJson(d.cont.api("POST", "/facturi/$id/storno", "{}")).first; d.reiaProprii(); context.spune("${y.document} e emisă"); nav.navigate("doc/${y.id}") { popUpTo("facturi") } } } } }
     }
 }
@@ -130,11 +139,13 @@ private class LinieScrisa(nume: String = "", um: String = "buc", cant: String = 
     val d = LocalDepozit.current; val context = LocalContext.current; val l = rememberLucru(); val intreaba = remember { mutableStateOf<Intrebare?>(null) }
     var gata by remember { mutableStateOf(false) }; var clienti by remember { mutableStateOf(emptyList<ParteFactura>()) }; var produse by remember { mutableStateOf(emptyList<ProdusFacturare>()) }
     var tip by remember { mutableStateOf("factura") }; var client by remember { mutableStateOf(ParteFactura()) }; var ales by remember { mutableStateOf(false) }; var cautat by remember { mutableStateOf("") }; val linii = remember { mutableStateListOf(LinieScrisa()) }
+    /** Clientul ales nu are adresa întreagă: rămân la vedere câmpurile, până alege altul. */ var completeaza by remember { mutableStateOf(false) }
+    fun alege(x: ParteFactura) { client = x; ales = true; completeaza = x.lipsaAdresei != null }
     var emisa by remember { mutableStateOf(d.azi) }; var scadenta by remember { mutableStateOf(d.azi) }; var serie by remember { mutableStateOf<String?>(null) }; var moneda by remember { mutableStateOf("RON") }; var curs by remember { mutableStateOf("") }; var cereCurs by remember { mutableStateOf(false) }; var mentiuni by remember { mutableStateOf("") }; var model by remember { mutableStateOf("") }; val cheie = remember { cheieNoua() }
     LaunchedEffect(Unit) { l.fa {
         d.iaFacturare(); val f = d.facturare!!; if (!f.gata) { nav.navigate("facturare") { popUpTo("facturi") }; return@fa }
         clienti = d.clientii(); produse = ProdusFacturare.lista(d.cont.api("GET", "/facturare/produse")); emisa = f.ziua(d.azi); scadenta = emisa.plus(f.scadentaZile); mentiuni = f.mentiuni; model = f.model; linii[0].um = f.um; serie = f.seriiDe(tip).firstOrNull()?.serie
-        if (dinProforma != null) { val (p, x) = DetaliiFactura.dinJson(d.cont.api("GET", "/facturi/$dinProforma")); client = x.continut.client; ales = true; moneda = p.moneda; mentiuni = x.continut.mentiuni; linii.clear(); linii.addAll(x.continut.linii.map { LinieScrisa(it.nume, it.um, Cantitate.text(it.cant), Bani(it.pret).text, it.produs) }) }
+        if (dinProforma != null) { val (p, x) = DetaliiFactura.dinJson(d.cont.api("GET", "/facturi/$dinProforma")); alege(x.continut.client); moneda = p.moneda; mentiuni = x.continut.mentiuni; linii.clear(); linii.addAll(x.continut.linii.map { LinieScrisa(it.nume, it.um, Cantitate.text(it.cant), Bani(it.pret).text, it.produs) }) }
         gata = true
     } }
     fun document(peste: Boolean = false) = DocumentNou(tip, client, linii.map { it.linie }, emisa, scadenta, serie, moneda, curs, mentiuni, model, dinProforma, peste, cheie)
@@ -152,11 +163,11 @@ private class LinieScrisa(nume: String = "", um: String = "buc", cant: String = 
         val f = d.facturare; if (!gata || f == null) { item { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { if (l.merge) CircularProgressIndicator() } }; return@Ecran }
         if (dinProforma == null) item { Segmente(tip, listOf("factura" to "Factură", "proforma" to "Proformă")) { tip = it; serie = f.seriiDe(it).firstOrNull()?.serie } }
         grup("Client", client.atentie) {
-            if (ales) { Fir(client.detaliu.ifEmpty { "Client" }, client.nume); RandText("Alege alt client", Icons.Outlined.SwapHoriz) { client = ParteFactura(); ales = false; cautat = "" }; if (f.trimite) CampText("Email", client.email, EMAIL) { client = client.copy(email = it) } }
+            if (ales) { Fir(client.detaliu.ifEmpty { "Client" }, client.nume); RandText("Alege alt client", Icons.Outlined.SwapHoriz) { client = ParteFactura(); ales = false; cautat = "" }; if (completeaza && tip == "factura") CampParte(client, f, "") { client = it } else if (f.trimite) CampText("Email", client.email, EMAIL) { client = client.copy(email = it) } }
             else {
                 CampText("Nume sau CUI", cautat) { t -> cautat = t; val c = t.trim(); client = if (c.uppercase().removePrefix("RO").trim().let { x -> x.isNotEmpty() && x.all { y -> y in '0'..'9' } }) client.copy(cui = c, nume = "") else client.copy(nume = t, cui = "") }
-                val c = cautat.trim().simplificat; if (c.length >= 2 || clienti.size <= 5) for (x in clienti.filter { c in it.nume.simplificat || c in it.cui.simplificat }.take(5)) RandText(x.nume, Icons.Outlined.AccountCircle, x.detaliu.ifEmpty { null }) { client = x; ales = true }
-                if (client.cui.isNotEmpty()) RandText("Ia datele de la ANAF", Icons.Outlined.Download, "Numele și adresa se completează singure", activ = cifValid(client.cui) && !l.merge) { l.fa { client = d.laAnaf(client.cui); ales = true } }
+                val c = cautat.trim().simplificat; if (c.length >= 2 || clienti.size <= 5) for (x in clienti.filter { c in it.nume.simplificat || c in it.cui.simplificat }.take(5)) RandText(x.nume, Icons.Outlined.AccountCircle, x.detaliu.ifEmpty { null }) { alege(x) }
+                if (client.cui.isNotEmpty()) RandText("Ia datele de la ANAF", Icons.Outlined.Download, "Numele și adresa se completează singure", activ = cifValid(client.cui) && !l.merge) { l.fa { alege(d.laAnaf(client.cui)) } }
                 else if (client.nume.trim().length >= 2) CampParte(client, f, "") { client = it }
             }
         }
@@ -244,6 +255,13 @@ private val IMAGINI = mapOf("clasic" to R.drawable.model_clasic, "modern" to R.d
         }
         grup("La fiecare factură") { Pas("Termen de plată: ${zile(x.scadentaZile)}", x.scadentaZile, 0..365, 5) { f = x.copy(scadentaZile = it) }; CampText("Mențiuni", x.mentiuni) { f = x.copy(mentiuni = it) } }
         grup("Gestiune", "Dacă vinzi marfă: stocul scade la fiecare factură și se întoarce la storno.") { Comutator("Țin și stocul", x.stoc) { f = x.copy(stoc = it) } }
+        if (x.gata && x.anaf.disponibil) grup("ANAF, e-Factura", if (x.anaf.legat && x.anaf.cui != d.facturare?.emitent?.cui) "Legătura e pentru CUI ${x.anaf.cui}, dar pe facturi ai alt CUI, deci nu pleacă la ANAF. Leagă din nou, de pe calculatorul unde ai semnătura." else if (x.anaf.legat) "Legătura e pentru CUI ${x.anaf.cui}" + (x.anaf.pana?.let { ", până pe ${ziua(it)}. Se prelungește singură." } ?: ".") else "Legi o singură dată, de pe calculatorul unde ai semnătura electronică: intri pe tincont.electrofield.ro cu același cont, la Facturi, apoi Setările facturilor, și apeși Leagă ANAF. După aceea facturile pleacă singure și de pe telefon.") {
+            if (!x.anaf.legat) { RandText(if (x.anaf.expirat) "Legătura a expirat" else "ANAF nu e legat încă", Icons.Outlined.Info); RandText("Trimite-mi adresa pe calculator", Icons.Outlined.Share) { l.erori.incearca { Export.trimiteText(context, "https://tincont.electrofield.ro/app/#/facturare") } } }
+            else {
+                Comutator("Trimite singură fiecare factură", x.trimiteSPV) { f = x.copy(trimiteSPV = it) }
+                RandText("Dezleagă ANAF", Icons.Outlined.LinkOff, rosu = true, activ = !l.merge) { intreaba.value = Intrebare("Dezlegi ANAF?", "Facturile nu mai pleacă singure. Cele trimise rămân la ANAF.", "Dezleagă") { l.fa { d.cont.api("DELETE", "/spv"); d.iaFacturare(); f = f!!.copy(anaf = d.facturare!!.anaf); initial = initial!!.copy(anaf = d.facturare!!.anaf) } } }
+            }
+        }
         if (x.gata) grup("Listele tale") { RandText("Produse și servicii", Icons.Outlined.ShoppingCart, sageata = true) { nav.du("produse") }; RandText("Clienți", Icons.Outlined.AccountCircle, sageata = true) { nav.du("clienti") }
             if (oblio != null) RandText("Adu clienții din Oblio", Icons.Outlined.Download, activ = !l.merge) { l.fa { val t = d.oblio.autentifica(oblio.email, oblio.cheie); var n = 0; for (b in d.oblio.clienti(t, oblio.firma.cif).chunked(500)) n += Json.parseToJsonElement(d.cont.api("POST", "/facturare/import", MutareOblio.clienti(b))).jsonObject.getValue("aduse").jsonPrimitive.int; context.spune(if (n == 1) "Un client adus din Oblio" else "$n clienți aduși din Oblio") } } }
         else item { ButonMare("Gata, pot factura", lucreaza = l.merge) { salveaza() } }

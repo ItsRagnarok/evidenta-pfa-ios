@@ -381,7 +381,10 @@ final class Capturi: XCTestCase {
         try apasa("Modern"); captura("52-aspect"); let st = a.switches["Țin și stocul"].firstMatch; la(st); st.switches.firstMatch.exists ? st.switches.firstMatch.tap() : st.tap(); a.navigationBars.buttons["Salvează"].tap(); try astept("Nicio factură încă")
         // Factura după CUI
         try apasa("Factură nouă"); scrie("Nume sau CUI", "10000008"); try apasa("Ia datele de la ANAF"); try astept("EXEMPLU SRL"); scrie("Produs sau serviciu", "Creare site"); scrie("Preț, lei", "1250,50"); captura("53-noua"); try apasa("Emite factura"); try da("Emite"); try astept("1.250,50 lei"); try cer(a.navigationBars["Factură TC 0014"].waitForExistence(timeout: 20)); captura("54-emisa")
-        try apasa("Vezi sau trimite PDF-ul"); sleep(4); captura("55-pdf"); let gata = a.navigationBars.buttons.matching(NSPredicate(format: "label IN {'Gata', 'Done', 'Închide', 'Close'}")).firstMatch; try cer(gata.waitForExistence(timeout: 15)); gata.tap()
+        try apasa("Vezi sau trimite PDF-ul"); sleep(4); captura("55-pdf"); let sub = a.buttons["Vezi sau trimite PDF-ul"].firstMatch
+        // Sub previzualizare e și butonul „Gata” al facturii; se apasă doar cel care chiar se vede.
+        for _ in 0..<8 where !sub.isHittable { if let x = a.buttons.matching(NSPredicate(format: "label IN {'Gata', 'Done', 'Închide', 'Close'}")).allElementsBoundByIndex.last(where: { $0.isHittable }) { x.tap() } else { a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }; sleep(3) }
+        try cer(sub.isHittable, "previzualizarea nu s-a închis")
         // Numerar, cu chitanță; apoi în registru
         let numerar = a.buttons["Numerar"].firstMatch; try cer(numerar.waitForExistence(timeout: 10) || text("A fost plătită").exists); la(numerar); numerar.tap(); try apasa("Trece încasarea"); try astept("Încasată"); la(text("Chitanța TCC 0001")); try cer(text("Chitanța TCC 0001").exists); captura("56-incasata"); a.navigationBars.buttons["Gata"].tap()
         try cer(a.buttons["doc-TC 0014"].firstMatch.waitForExistence(timeout: 20) || text("TC 0014").exists); captura("57-lista")
@@ -425,7 +428,7 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(a.navigationBars["Încearcă gratuit"].waitForExistence(timeout: 20)); XCTAssertFalse(a.textFields["nume"].exists); captura("30a-card-intai"); a.buttons["plan-luna"].tap(); XCTAssertTrue(text(a, "0 lei").exists)
         plateste(a, "Începe cele 24 de ore gratuite", refuza: true)
         // CUI-ul aduce singur datele; apoi completarea de mână, cum fac cei fără CUI la îndemână.
-        let u = a.textFields["cui"]; XCTAssertTrue(u.waitForExistence(timeout: 20)); captura("30d-cui"); u.tap(); u.typeText("10000008"); a.buttons["Caută"].tap()
+        let u = a.textFields["cui"]; XCTAssertTrue(u.waitForExistence(timeout: 60)); captura("30d-cui"); u.tap(); u.typeText("10000008"); a.buttons["Caută"].tap()
         XCTAssertTrue(text(a, "nu pentru SRL").waitForExistence(timeout: 20)); XCTAssertTrue(a.buttons["Oprește abonamentul"].exists); captura("30f-srl"); a.buttons["Alt CUI"].tap(); u.tap(); u.typeText("12345674"); a.buttons["Caută"].tap()
         XCTAssertTrue(a.staticTexts["Marin Ana PFA"].waitForExistence(timeout: 20)); captura("30e-gasit"); a.buttons["Completez singur"].tap()
         let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); XCTAssertEqual(n.value as? String, "Marin Ana PFA"); n.tap(); n.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "Cabinet Test")

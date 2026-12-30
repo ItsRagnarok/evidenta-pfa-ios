@@ -2,6 +2,7 @@
 // Fiecare cerere vede doar datele contului din token. Evidența stă criptată în bază, cu o cheie diferită pentru fiecare cont.
 
 import { administrare, fotografiaZilei } from "./admin.js";
+import { anafDes, anafSigilii } from "./anaf.js";
 import { facturare, TABELE } from "./facturare.js";
 import { cautaFirma } from "./firma.js";
 import { EMAILURI, PRETURI, sePoate, trimite } from "./emailuri.js";
@@ -437,6 +438,8 @@ async function raspunde(cerere, env) {
   switch (ruta) {
     // Aplicațiile arată intrarea cu email doar când emailurile chiar pleacă.
     case "GET /": return json({ serviciu: "ȚinCont", email: sePoate(env), ...(env.GOOGLE_APLICATIE ? { googleAplicatie: env.GOOGLE_CLIENT.split(",")[0] } : {}) });
+    // De la ANAF, omul se întoarce în aplicația din browser, unde se vede în ce cont este. Codul stă după #, deci nu ajunge în jurnale.
+    case "GET /spv/gata": { const s = (n) => encodeURIComponent((u.searchParams.get(n) ?? "").slice(0, 4000)); return new Response(null, { status: 302, headers: { Location: `${u.origin}/app/#/spv/${s("code") || "refuzat"}/${s("state") || "-"}`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } }); }
     case "GET /gata": return u.searchParams.has("anulat") ? pagina("Plata nu s-a făcut", "Nu s-a luat niciun ban. Poți încerca din nou din aplicație.") : (await dupaPlata(env, u.searchParams.get("s")), pagina("Mulțumim!", "Contul tău este gata. Întoarce-te în aplicație."));
     case "POST /cod": return trimiteCod(cerere, env);
     case "POST /intra": return intra(cerere, env);
@@ -461,7 +464,7 @@ async function raspunde(cerere, env) {
     case "DELETE /cont": return stergeCont(env, c);
   }
   if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, vedere, stripe, actualizeazaAbonament, stergeCont, anunta, tineIncasarea, corp, acum, Eroare }));
-  if (/^\/factur(are|i)(\/|$)/.test(u.pathname)) return facturare(cerere, env, u, c, { Eroare, corp, octeti, acum, sha, hmac, cripteaza, decripteaza, limiteaza, areAcces, json });
+  if (/^\/(facturare|facturi|spv)(\/|$)/.test(u.pathname)) return facturare(cerere, env, u, c, { esteAdmin, Eroare, corp, octeti, acum, sha, hmac, cripteaza, decripteaza, limiteaza, areAcces, json });
   const d = /^\/documente\/([1-9]\d{0,8})$/.exec(u.pathname);
   if (d) return documente(cerere, env, c, Number(d[1]));
   throw new Eroare(404, "Adresa nu există.");
@@ -475,11 +478,13 @@ export default {
       return json({ eroare: "Serverul nu a putut răspunde acum. Încearcă mai târziu." }, 500);
     }
   },
-  /** Din oră în oră: amintirile de plată, codurile și limitele expirate, sesiunile nefolosite de 180 de zile. */
-  async scheduled(_, env) {
+  /** Din cinci în cinci minute: facturile spre ANAF. Din oră în oră: amintirile de plată, codurile și limitele expirate, sesiunile nefolosite de 180 de zile. */
+  async scheduled(cand, env) {
+    const k = { Eroare, acum, sha, cripteaza, decripteaza, anunta }; if (cand?.cron === "*/5 * * * *") return anafDes(env, k);
     const t = acum();
     await env.DB.batch([env.DB.prepare("DELETE FROM coduri WHERE expira < ?").bind(t), env.DB.prepare("DELETE FROM limite WHERE pana < ?").bind(t), env.DB.prepare("DELETE FROM sesiuni WHERE folosita < ?").bind(t - 180 * ZI)]);
     await fotografiaZilei(env, { acum, stareCont });
     await amintiri(env);
+    try { await anafSigilii(env, k); } catch (e) { console.error("anaf", e?.name); }
   },
 };

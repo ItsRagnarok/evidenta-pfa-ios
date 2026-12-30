@@ -29,10 +29,20 @@ const factura = (id, name, total, dueDate, collects, issueDate = "2026-12-04") =
 const facturi = [{ ...factura("9", "Client din Oblio", "1500.5000", "2026-11-12", [{ issueDate: "2026-11-05", type: "Ordin de plata", number: "1", value: "1500.50" }], "2026-11-02"), number: "7", einvoiceStatus: { text: "ok", sent: true, code: 1 } },
   factura("14", "Studio Nord", "5200.0000", "2026-12-18", []), factura("15", "Atelier Brad", "4000.0000", "2027-01-05", []), factura("16", "Casa Lemn", "3200.0000", "2027-01-12", [])], emise = new Map();
 let numar = 17, email;
+const spv = [], intrebate = new Set();
 globalThis.fetch = async (a, o) => {
   const u = String(a.url ?? a);
   if (u.startsWith("https://www.googleapis.com/oauth2/v3/certs")) return Response.json({ keys: [jwk] });
   if (u.startsWith("https://curs.bnr.ro/")) { const an = new Date().getFullYear(); return new Response(`<DataSet><Cube date="${an}-01-05"><Rate currency="EUR">5.0912</Rate></Cube><Cube date="${an}-12-18"><Rate currency="EUR">5.1000</Rate><Rate currency="USD">4.4000</Rate></Cube></DataSet>`); }
+  // ANAF e-Factura de probă: legarea, încărcarea și răspunsul. Prima întrebare despre o factură primește „în prelucrare”.
+  if (u.includes("/validare/")) return Response.json({ stare: "ok" });
+  if (u.startsWith("https://logincert.anaf.ro/")) return Response.json({ access_token: `h.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 90 * 86400 })).toString("base64url")}.s`, refresh_token: "r" });
+  if (u.startsWith("https://api.anaf.ro/")) {
+    const q = new URL(u); if (q.pathname.endsWith("/listaMesajeFactura")) return Response.json({ eroare: "Nu exista mesaje in ultimele 1 zile" });
+    if (/\/upload(b2c)?$/.test(q.pathname)) { spv.push(String(o.body)); return new Response(`<header ExecutionStatus="0" index_incarcare="${spv.length}"/>`); }
+    if (q.pathname.endsWith("/stareMesaj")) { const i = q.searchParams.get("id_incarcare"); if (!intrebate.has(i)) { intrebate.add(i); return new Response('<header stare="in prelucrare"/>'); } return new Response(`<header stare="ok" id_descarcare="${i}"/>`); }
+    return new Response("PK", { status: 404 });
+  }
   if (u.startsWith("https://webservicesp.anaf.ro/")) {
     const cui = JSON.parse(o.body)[0].cui, nume = { 12345674: "MARIN ANA PERSOANĂ FIZICĂ AUTORIZATĂ", 10000008: "EXEMPLU SRL" }[cui];
     return Response.json(nume ? { found: [{ date_generale: { cui, denumire: nume, adresa: "JUD. BIHOR, MUN. ORADEA, STR. EXEMPLU, NR.1", nrRegCom: nume.endsWith("SRL") ? "J2020000001057" : "F2024000001057", cod_CAEN: "6210", data_inregistrare: "2024-05-01", forma_organizare: nume.endsWith("SRL") ? "PERSOANA JURIDICA" : "", forma_juridica: "" }, adresa_domiciliu_fiscal: { ddenumire_Strada: "Str. Exemplu", dnumar_Strada: "1", ddenumire_Localitate: "Mun. Oradea", ddenumire_Judet: "BIHOR", dcod_JudetAuto: "BH" }, inregistrare_scop_Tva: { scpTVA: false }, stare_inactiv: { statusInactivi: false } }], notFound: [] } : { found: [], notFound: [cui] });
@@ -74,7 +84,7 @@ globalThis.fetch = async (a, o) => {
   return inapoi(a, o);
 };
 const mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"] });
-const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, GOOGLE_APLICATIE: "1", ADMIN: "sef@gmail.com", CARD_INTAI: "1", EMAIL_PORNIT: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
+const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, GOOGLE_APLICATIE: "1", ADMIN: "sef@gmail.com", ANAF_CLIENT: "client-proba", ANAF_SECRET: "secret-proba", ANAF_PORNIT: "1", CARD_INTAI: "1", EMAIL_PORNIT: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
 for (const s of readFileSync(new URL("../../Server/schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
 const TIP = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json" };
 const ASSETS = { fetch: async (c) => {
@@ -90,6 +100,7 @@ createServer(async (q, r) => {
   let a;
   try {
     if (u.pathname === "/test/bilet") a = new Response(await bilet(u.searchParams.get("email")));
+    else if (u.pathname === "/test/spv") a = Response.json(spv);
     else if (u.pathname === "/test/email") a = Response.json(email);
     else if (u.pathname === "/test/trec24") { await trec24(); a = new Response("ok"); }
     else if (u.pathname === "/test/fara-card") { await env.DB.prepare("UPDATE conturi SET proba_pana = ?").bind(acum() + 86400).run(); a = new Response("ok"); }

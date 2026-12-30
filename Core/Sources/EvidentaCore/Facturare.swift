@@ -8,6 +8,12 @@ public struct ParteFactura: Codable, Equatable, Sendable {
     public var denumire = "", nume = "", cui = "", regCom = "", adresa = "", oras = "", judet = "", tara = "RO", email = "", telefon = "", iban = "", banca = ""
     public var id: String?, atentie: String?
     public init() {}
+    /// Ce lipsește din adresă ca factura să poată merge în e-Factura; nil dacă e completă sau clientul e din afara țării.
+    public var lipsaAdresei: String? {
+        if tara != "RO" { return nil }
+        if adresa.gol || oras.gol || judet.gol { return "Scrie adresa clientului: strada, localitatea și județul. O cere e-Factura." }
+        return judet == "B" && !oras.contains { ("1"..."6").contains($0) } ? "Scrie sectorul clientului, la localitate. De exemplu: Sector 3." : nil
+    }
     public init(nume: String, cui: String = "", oras: String = "") { self.nume = nume; self.cui = cui; self.oras = oras }
     enum Chei: String, CodingKey { case denumire, nume, cui, regCom, adresa, oras, judet, tara, email, telefon, iban, banca, id, atentie }
     public init(from d: any Decoder) throws {
@@ -27,16 +33,20 @@ public struct SerieFacturare: Codable, Equatable, Sendable, Identifiable {
     public var id: String { serie }
 }
 public struct NumeCheie: Codable, Equatable, Sendable, Identifiable { public let cheie: String, nume: String; public var id: String { cheie } }
+/// Legătura cu e-Factura. disponibil: serverul o are pornită pentru contul acesta.
+public struct LegaturaAnaf: Codable, Equatable, Sendable { public var disponibil: Bool, legat: Bool, expirat: Bool, pana: Int64?, cui: String? }
 public struct Facturare: Codable, Equatable, Sendable {
     public var gata: Bool, emitent: ParteFactura, model: String, culoare: String, mentiuni: String, scadentaZile: Int, stoc: Bool, um: String
     public var sigla: String?, serii: [SerieFacturare], modele: [NumeCheie], culori: [String], judete: [String: String], trimite: Bool
     /// Ziua din România, spusă de server: telefonul poate fi pe alt fus orar.
     public var azi: String?
+    /// Lipsesc la un server mai vechi.
+    public var trimiteSPV: Bool?, anaf: LegaturaAnaf?
     public func ziua(_ telefon: Zi) -> Zi { azi.flatMap { Zi(iso: $0) } ?? telefon }
     public static let tari = [NumeCheie(cheie: "RO", nume: "România"), NumeCheie(cheie: "AT", nume: "Austria"), NumeCheie(cheie: "BE", nume: "Belgia"), NumeCheie(cheie: "BG", nume: "Bulgaria"), NumeCheie(cheie: "CH", nume: "Elveția"), NumeCheie(cheie: "CY", nume: "Cipru"), NumeCheie(cheie: "CZ", nume: "Cehia"), NumeCheie(cheie: "DE", nume: "Germania"), NumeCheie(cheie: "DK", nume: "Danemarca"), NumeCheie(cheie: "ES", nume: "Spania"), NumeCheie(cheie: "FR", nume: "Franța"), NumeCheie(cheie: "GB", nume: "Marea Britanie"), NumeCheie(cheie: "GR", nume: "Grecia"), NumeCheie(cheie: "HU", nume: "Ungaria"), NumeCheie(cheie: "IE", nume: "Irlanda"), NumeCheie(cheie: "IT", nume: "Italia"), NumeCheie(cheie: "LU", nume: "Luxemburg"), NumeCheie(cheie: "MD", nume: "Moldova"), NumeCheie(cheie: "NL", nume: "Olanda"), NumeCheie(cheie: "PL", nume: "Polonia"), NumeCheie(cheie: "PT", nume: "Portugalia"), NumeCheie(cheie: "SE", nume: "Suedia"), NumeCheie(cheie: "US", nume: "Statele Unite")]
     public func seriiDe(_ tip: String) -> [SerieFacturare] { serii.filter { $0.tip == tip && !$0.inchisa } }
     /// Înainte de prima citire și în previzualizare.
-    public static var goala: Facturare { Facturare(gata: false, emitent: ParteFactura(), model: "clasic", culoare: "#2337e0", mentiuni: "", scadentaZile: 10, stoc: false, um: "buc", sigla: nil, serii: [], modele: [], culori: [], judete: [:], trimite: false, azi: nil) }
+    public static var goala: Facturare { Facturare(gata: false, emitent: ParteFactura(), model: "clasic", culoare: "#2337e0", mentiuni: "", scadentaZile: 10, stoc: false, um: "buc", sigla: nil, serii: [], modele: [], culori: [], judete: [:], trimite: false, azi: nil, trimiteSPV: true, anaf: nil) }
     /// Ce lipsește ca să se poată emite; nil dacă e tot.
     public var lipsa: String? {
         if emitent.denumire.gol { return "Scrie numele tău de pe factură." }
@@ -87,6 +97,7 @@ public struct DocumentNou: Encodable, Sendable {
     public var lipsa: String? {
         if client.nume.gol { return "Scrie numele clientului." }
         if !client.cui.gol, client.tara == "RO", !(client.cui.count == 13 && client.cui.allSatisfy { ("0"..."9").contains($0) }), !cifValid(client.cui) { return "CUI-ul clientului nu este corect. Verifică cifrele." }
+        if tip == "factura", let l = client.lipsaAdresei { return l }
         if linii.isEmpty { return "Adaugă cel puțin un produs sau serviciu." }
         if linii.contains(where: { $0.nume.gol }) { return "Scrie ce vinzi, pe fiecare rând." }
         if linii.totalFactura <= .zero { return "Scrie prețul." }
@@ -105,14 +116,39 @@ public struct DocumentFactura: Decodable, Equatable, Sendable, Identifiable, Has
     public let id: String, tip: String, serie: String, numar: String, document: String, emisa: String, scadenta: String?, client: String, total: Int64, moneda: String, rest: Int64, stare: String, trimisa: Trimis?
     /// A ajuns la ANAF; nil dacă documentul nu merge în e-Factura.
     public let spv: Bool?
+    /// Drumul prin aplicație: detrimis, trimite, prelucrare, nesigur, ok, nok.
+    public let anaf: String?, anafEroare: String?
+    /// Nu mai avem de unde afla răspunsul: omul se uită în SPV și bifează singur.
+    public let anafManual: Bool?
+    /// Se poate bifa că factura e la ANAF.
+    public var sePoateBifa: Bool { spv != nil && ([nil, "nok", "detrimis"].contains(anaf) || anafManual == true) }
+    /// Unde e factura pe drumul spre ANAF, pe scurt; nil dacă nu a plecat din aplicație.
+    public var stareAnaf: String? {
+        switch anaf { case "ok": "Validată de ANAF"; case "nok": "Respinsă de ANAF"; case "detrimis": "Pleacă la ANAF"; case "trimite", "prelucrare", "nesigur": "În lucru la ANAF"; default: nil }
+    }
+    /// Ce înseamnă starea de acum și ce are omul de făcut.
+    public var explicatieAnaf: String? {
+        if anafManual == true { return (anafEroare ?? "ANAF nu ne-a spus dacă a primit-o.") + " Caut-o în SPV: dacă nu e acolo, încarcă tu fișierul de mai jos, apoi bifează." }
+        switch anaf {
+        case "ok": return "ANAF a validat factura și a pus sigiliul. Clientul o vede în SPV."
+        case "nok": return "ANAF a respins-o, deci clientul nu a primit-o. \(anafEroare.map { $0 + " " } ?? "")Dacă greșeala e în factură, storneaz-o și fă alta; altfel, trimite-o din nou."
+        case "detrimis": return anafEroare ?? "Pleacă singură în câteva minute."
+        case "trimite", "prelucrare": return "ANAF a primit-o și o verifică. De obicei durează câteva minute."
+        case "nesigur": return "ANAF nu a confirmat primirea. Verificăm singuri dacă a ajuns, ca să nu plece de două ori."
+        default: return anafEroare
+        }
+    }
+    /// Se poate apăsa Trimite la ANAF.
+    public var sePoateTrimite: Bool { spv == false && [nil, "nok", "detrimis"].contains(anaf) }
     public static let nume = ["factura": "Factură", "proforma": "Proformă", "storno": "Storno", "chitanta": "Chitanță"]
     public var numeTip: String { Self.nume[tip] ?? tip }
     public var suma: String { Bani(total).text + (moneda == "RON" ? " lei" : " \(moneda)") }
     public func eticheta(_ azi: Zi) -> String? {
         switch stare {
         case "platita": return "Încasată"; case "partial": return "Încasată parțial"; case "stornata": return "Stornată"; case "facturata": return "Are factură"
+        case "neplatita", "emisa": return anaf != "ok" && stareAnaf != nil ? stareAnaf : spv == false ? "De încărcat la ANAF" : nil
         case "intarziata": guard let s = scadenta.flatMap({ Zi(iso: $0) }) else { return "Întârziată" }; let z = azi.numar - s.numar; return z == 1 ? "Întârzie o zi" : "Întârzie \(z) zile"
-        default: return spv == false ? "De încărcat la ANAF" : nil
+        default: return nil
         }
     }
     /// Documentele și de unde continuă lista; nil la capăt.
