@@ -41,7 +41,7 @@ jobs:
           ID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone 17"))][-1].udid')
           echo "SIM=$ID" >> "$GITHUB_ENV"
           xcrun simctl boot "$ID" || true
-          xcodebuild build-for-testing -scheme EvidentaPFA -destination "id=$ID" -derivedDataPath DD CODE_SIGNING_ALLOWED=NO | grep -E 'error|warning: |BUILD|\*\*' | sort -u
+          xcodebuild build-for-testing -scheme EvidentaPFA -destination "id=$ID" -derivedDataPath DD CODE_SIGN_IDENTITY=- | grep -E 'error|warning: |BUILD|\*\*' | sort -u
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: Serverul de probă pentru cont
@@ -50,13 +50,15 @@ jobs:
           nohup node Site/test/local.js site 8790 > local.log 2>&1 &
           for i in $(seq 1 40); do grep -q PORT local.log && break; sleep 1; done; cat local.log
           echo "TEST_RUNNER_SERVER_PROBA=http://localhost:8790" >> "$GITHUB_ENV"
+      - name: Contul, întâi
+        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath RC.xcresult -only-testing:EvidentaPFAUITests/Capturi/testCont | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
       - name: Test
         run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath R.xcresult | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
       - name: Registrul nu se blochează
         run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testRegistrulRaspunde -test-iterations 8 | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
       - name: Capturi
         if: ${{ !cancelled() }}
-        run: test -d R.xcresult && xcrun xcresulttool export attachments --path R.xcresult --output-path capturi
+        run: for r in RC R; do test -d $r.xcresult && xcrun xcresulttool export attachments --path $r.xcresult --output-path capturi/$r || true; done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: "capturi-${{ matrix.os }}", path: capturi, retention-days: 14 }
