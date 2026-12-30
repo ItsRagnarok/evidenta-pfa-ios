@@ -317,13 +317,14 @@ final class Capturi: XCTestCase {
         // Întâi cardul: fără el nu se trece mai departe. Pagina de plată se deschide în Safari, iar serverul de probă plătește în locul omului.
         // Mac-ul din cloud e uneori foarte încărcat, deci cererea se repetă până răspunde serverul de probă.
         func cere(_ cale: String) {
-            var bine = false
-            for _ in 0..<6 where !bine {
-                let e = expectation(description: cale); var r = URLRequest(url: URL(string: server + cale)!); r.timeoutInterval = 25
-                let t = URLSession.shared.dataTask(with: r) { _, h, _ in let ok = (h as? HTTPURLResponse)?.statusCode == 200; DispatchQueue.main.async { bine = ok; e.fulfill() } }
-                t.resume(); _ = XCTWaiter.wait(for: [e], timeout: 30); t.cancel()
+            final class Raspuns: @unchecked Sendable { var bun = false }
+            let raspuns = Raspuns()
+            for _ in 0..<6 where !raspuns.bun {
+                let e = XCTestExpectation(description: cale); var r = URLRequest(url: URL(string: server + cale)!); r.timeoutInterval = 25
+                let t = URLSession.shared.dataTask(with: r) { _, h, _ in raspuns.bun = (h as? HTTPURLResponse)?.statusCode == 200; e.fulfill() }
+                t.resume(); _ = XCTWaiter.wait(for: [e], timeout: 30)
             }
-            XCTAssertTrue(bine, "serverul de probă nu răspunde la \(cale)")
+            XCTAssertTrue(raspuns.bun, "serverul de probă nu răspunde la \(cale)")
         }
         func plateste(_ a: XCUIApplication, _ buton: String, refuza: Bool = false) {
             let b = a.buttons[buton]; XCTAssertTrue(b.waitForExistence(timeout: 20)); for _ in 0..<3 where !b.isHittable { a.swipeUp() }; b.tap()
