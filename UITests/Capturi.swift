@@ -327,8 +327,9 @@ final class Capturi: XCTestCase {
         let a = porneste("-server", server, "-bilet-proba", "sef@gmail.com", "-curat"), g = a.buttons["Continuă cu Google"]; XCTAssertTrue(g.waitForExistence(timeout: 20)); g.tap()
         XCTAssertTrue(a.navigationBars["Administrare"].waitForExistence(timeout: 30)); let c = a.buttons.matching(NSPredicate(format: "label CONTAINS %@", client)).firstMatch; XCTAssertTrue(c.waitForExistence(timeout: 20)); captura("38-administrare"); c.tap()
         func apasa(_ n: String) {
-            let b = a.buttons[n]; XCTAssertTrue(b.waitForExistence(timeout: 20)); for _ in 0..<4 where !b.isHittable { a.swipeUp() }; b.tap(); sleep(1)
-            let toate = a.buttons.matching(identifier: n).allElementsBoundByIndex.filter(\.isHittable); XCTAssertFalse(toate.isEmpty); captura("39-intrebare"); toate.last?.tap()
+            // Lista încarcă rândurile de jos abia când se derulează până la ele.
+            let b = a.buttons[n]; for _ in 0..<6 where !(b.exists && b.isHittable) { a.swipeUp(); sleep(1) }; b.tap()
+            let da = a.alerts.buttons[n]; XCTAssertTrue(da.waitForExistence(timeout: 10)); captura("39-intrebare"); da.tap(); XCTAssertTrue(a.alerts.buttons["Renunță"].waitForNonExistence(timeout: 10))
         }
         XCTAssertTrue(a.buttons["Dă acces gratuit 30 de zile"].waitForExistence(timeout: 20)); captura("39-client"); apasa("Dă acces gratuit 30 de zile")
         let gata = a.alerts.firstMatch; XCTAssertTrue(gata.waitForExistence(timeout: 20)); XCTAssertTrue(gata.label.hasPrefix("Acces gratuit până pe"), gata.label); gata.buttons["OK"].tap()

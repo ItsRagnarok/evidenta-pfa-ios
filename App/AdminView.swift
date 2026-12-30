@@ -100,8 +100,9 @@ struct ClientView: View {
         }
         .navigationTitle("Client").navigationBarTitleDisplayMode(.inline)
         .task { await ia() }
-        .confirmationDialog(actiune.map { "\($0.nume)?" } ?? "", isPresented: Binding(get: { actiune != nil }, set: { if !$0 { actiune = nil } }), titleVisibility: .visible, presenting: actiune) { a in
+        .alert(actiune.map { "\($0.nume)?" } ?? "", isPresented: Binding(get: { actiune != nil }, set: { if !$0 { actiune = nil } }), presenting: actiune) { a in
             Button(a.nume, role: a.periculos ? .destructive : nil) { fa(a) }
+            Button("Renunță", role: .cancel) {}
         } message: { Text($0.intrebare) }
         .alert(mesaj ?? "", isPresented: Binding(get: { mesaj != nil }, set: { if !$0 { mesaj = nil } })) { Button("OK", role: .cancel) { if date == nil { inchide() } } }
         .alert("Nu a mers", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
