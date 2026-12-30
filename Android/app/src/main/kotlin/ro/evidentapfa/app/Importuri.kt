@@ -106,6 +106,7 @@ import java.nio.charset.Charset
     suspend fun pregateste(t: String) {
         val l = ExtrasBancar.citeste(t)
         // Fără Oblio sau fără internet, extrasul merge ca înainte, doar că nu leagă facturile.
+        if (d.proprii == null) try { d.iaFacturare(); d.reiaProprii() } catch (_: java.io.IOException) { }
         if (d.facturi == null) try { d.reiaFacturi() } catch (_: java.io.IOException) { }
         propuneri = ReguliExtras.propuneri(l, d.evidenta!!, d.deIncasat); alese = propuneri.filter { it.stare == PropunereExtras.Stare.noua && it.sigura }.map { it.id }.toSet()
     }

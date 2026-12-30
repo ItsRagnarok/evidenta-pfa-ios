@@ -75,7 +75,7 @@ object Export {
     fun copie(c: Context, e: Evidenta, azi: Zi) = fisier(c, "evidenta-${azi.iso}.json").apply { writeText(e.json()) }
 
     private fun uri(c: Context, f: File): Uri = FileProvider.getUriForFile(c, "${c.packageName}.fisiere", f)
-    private fun tip(f: File) = when (f.extension) { "pdf" -> "application/pdf"; "csv" -> "text/csv"; "json" -> "application/json"; else -> "image/jpeg" }
+    private fun tip(f: File) = when (f.extension) { "pdf" -> "application/pdf"; "csv" -> "text/csv"; "json" -> "application/json"; "xml" -> "application/xml"; else -> "image/jpeg" }
     fun trimite(c: Context, f: File) {
         val i = Intent(Intent.ACTION_SEND).setType(tip(f)).putExtra(Intent.EXTRA_STREAM, uri(c, f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         i.clipData = ClipData.newRawUri(f.name, uri(c, f))

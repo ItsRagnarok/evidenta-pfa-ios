@@ -35,6 +35,9 @@ public struct ContClient: Decodable, Sendable {
 /// Serverul a refuzat cererea, cu un mesaj pentru om.
 public struct RefuzServer: LocalizedError, Sendable {
     public let cod: Int, mesaj: String, revizie: Int?
+    /// Ce a mai spus serverul la o factură refuzată.
+    public var cereCurs = false, lipsaStoc: [LipsaStoc] = []
+    public struct LipsaStoc: Decodable, Sendable { public let nume: String, um: String, ai: Int64, vrei: Int64 }
     public var errorDescription: String? { mesaj }
 }
 public struct EroareCont: LocalizedError, Sendable {
@@ -122,17 +125,24 @@ public struct EroareCont: LocalizedError, Sendable {
     private func tineMinte() { guard let stare else { return }; meta.stare = stare; try? pastrare?.puneMeta(JSONEncoder().encode(meta)) }
 
     // MARK: Cereri
-    private struct Eroare: Decodable { var eroare: String?, revizie: Int? }
+    private struct Eroare: Decodable { var eroare: String?, revizie: Int?, cereCurs: Bool?, lipsaStoc: [RefuzServer.LipsaStoc]? }
     private func brut(_ metoda: String, _ cale: String, _ corp: Data? = nil, tip: String = "application/json") async throws -> Data {
         let (cod, d) = try await trimite(metoda, cale, corp, tip, token)
         if cod == 200 { return d }
         let e = try? JSONDecoder().decode(Eroare.self, from: d)
-        throw RefuzServer(cod: cod, mesaj: e?.eroare ?? "Serverul nu a putut răspunde acum. Încearcă mai târziu.", revizie: e?.revizie)
+        throw RefuzServer(cod: cod, mesaj: e?.eroare ?? "Serverul nu a putut răspunde acum. Încearcă mai târziu.", revizie: e?.revizie, cereCurs: e?.cereCurs ?? false, lipsaStoc: e?.lipsaStoc ?? [])
     }
     private func cere<T: Decodable>(_ metoda: String, _ cale: String, _ corp: some Encodable = [String: String]()) async throws -> T {
         let d = try await brut(metoda, cale, metoda == "GET" ? nil : JSONEncoder().encode(corp))
         do { return try JSONDecoder().decode(T.self, from: d) } catch { throw EroareCont("Serverul a trimis un răspuns neașteptat. Încearcă mai târziu.") }
     }
+
+    // MARK: Facturarea
+    public func api<T: Decodable>(_ metoda: String, _ cale: String) async throws -> T { try await cere(metoda, cale) }
+    public func api<T: Decodable>(_ metoda: String, _ cale: String, corp: some Encodable) async throws -> T { try await cere(metoda, cale, corp) }
+    public func fisier(_ metoda: String, _ cale: String) async throws -> Data { try await brut(metoda, cale) }
+    public func fisier(_ metoda: String, _ cale: String, corp: some Encodable) async throws -> Data { try await brut(metoda, cale, JSONEncoder().encode(corp)) }
+    public func trimiteSigla(_ d: Data) async throws { _ = try await brut("PUT", "/facturare/sigla", d, tip: "application/octet-stream") }
 
     // MARK: Intrarea
     public func esteAlLui(_ email: String) -> Bool { proprietar == nil || proprietar == email.trimmingCharacters(in: .whitespaces).lowercased() }

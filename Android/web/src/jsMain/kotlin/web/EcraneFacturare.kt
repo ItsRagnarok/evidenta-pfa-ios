@@ -33,7 +33,7 @@ class FacturiEcran : Ecran() {
     private var documente: List<DocumentFactura>? = null
     private var dupa: String? = null
     private suspend fun ia(maiMult: Boolean = false) {
-        if (!maiMult) { S.iaFacturare(); S.reiaProprii(); pregateste() }
+        if (!maiMult) { S.iaFacturare(); S.reiaProprii(); if (!S.previzualizare) pregateste() }
         if (S.facturare?.gata != true) return
         val (l, d) = DocumentFactura.lista(text("GET", "/facturi?tip=$tip" + if (maiMult) "&dupa=${encodeURIComponent(dupa!!)}" else "")); documente = if (maiMult) documente.orEmpty() + l else l; dupa = d
     }
@@ -207,9 +207,8 @@ private fun Fel.campParte(p: ParteFactura, f: Facturare, nume: String, schimba: 
     if (nume == "denumire") campText("Numele de pe factură", p.denumire) { schimba(p.copy(denumire = it)) } else if (nume == "nume") campText("Nume", p.nume) { schimba(p.copy(nume = it)) }
     campText("Strada și numărul", p.adresa) { schimba(p.copy(adresa = it)) }; campText("Localitatea", p.oras, "text", "placeholder" to if (p.judet == "B") "Sector 1" else null) { schimba(p.copy(oras = it)) }
     if (p.tara == "RO") alegere("Județul", p.judet, listOf("" to "Alege") + f.judete.toList().sortedBy { it.second }) { schimba(p.copy(judet = it)) }
-    if (nume != "denumire") alegere("Țara", p.tara, TARI) { schimba(p.copy(tara = it, judet = "")) }; campText("Email", p.email, "email") { schimba(p.copy(email = it)) }; campText("Telefon", p.telefon, "tel") { schimba(p.copy(telefon = it)) }
+    if (nume != "denumire") alegere("Țara", p.tara, Facturare.TARI) { schimba(p.copy(tara = it, judet = "")) }; campText("Email", p.email, "email") { schimba(p.copy(email = it)) }; campText("Telefon", p.telefon, "tel") { schimba(p.copy(telefon = it)) }
 }
-private val TARI = listOf("RO" to "România", "AT" to "Austria", "BE" to "Belgia", "BG" to "Bulgaria", "CH" to "Elveția", "CY" to "Cipru", "CZ" to "Cehia", "DE" to "Germania", "DK" to "Danemarca", "ES" to "Spania", "FR" to "Franța", "GB" to "Marea Britanie", "GR" to "Grecia", "HU" to "Ungaria", "IE" to "Irlanda", "IT" to "Italia", "LU" to "Luxemburg", "MD" to "Moldova", "NL" to "Olanda", "PL" to "Polonia", "PT" to "Portugalia", "SE" to "Suedia", "US" to "Statele Unite")
 
 /** Datele de pe factură, cum arată, seriile și gestiunea. */
 class FacturareEcran : Ecran() {

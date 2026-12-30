@@ -6,10 +6,11 @@ func zile(_ n: Int) -> String { n == 1 ? "o zi" : (1...19).contains(n % 100) ? "
 /// Lista deschisă din Acasă sau din Registru.
 struct FacturiView: View {
     @Environment(\.dismiss) private var inchide
-    var body: some View { NavigationStack { FacturiLista().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide", role: .cancel) { inchide() } } } } }
+    @Environment(Depozit.self) private var depozit
+    var body: some View { NavigationStack { Group { if depozit.cont.pornit { ToateFacturile() } else { FacturiLista() } }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide", role: .cancel) { inchide() } } } } }
 }
 
-private struct Chip: View {
+struct Chip: View {
     let text: String
     var fond = Color.portocaliu
     init(_ text: String, _ fond: Color = .portocaliu) { self.text = text; self.fond = fond }
@@ -49,12 +50,24 @@ struct FacturiLista: View {
         }
         Section { NavigationLink("Factură nouă") { FacturaNouaView() }.fontWeight(.semibold).foregroundStyle(Color.accentColor) }
     }
-    private func rand(_ f: FacturaDeIncasat) -> some View {
-        let z = f.intarziere(depozit.azi)
+    private func rand(_ f: FacturaDeIncasat) -> some View { RandDeIncasat(f: f, azi: depozit.azi) }
+    private func reia() {
+        guard !lucreaza else { return }
+        do { legat = try depozit.contOblio() != nil } catch { eroare = mesajOblio(error); return }
+        guard legat else { return }
+        lucreaza = true
+        Task { do { try await depozit.reiaFacturi() } catch { eroare = mesajOblio(error) }; lucreaza = false }
+    }
+}
+/// Rândul unei facturi neplătite din Oblio.
+struct RandDeIncasat: View {
+    let f: FacturaDeIncasat, azi: Zi
+    var body: some View {
+        let z = f.intarziere(azi)
         return HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text(f.client)
-                Text(f.document + (f.scadenta.map { ", scadentă pe \($0.zi) \($0.lunaScurta)" + ($0.an == depozit.azi.an ? "" : " \($0.an)") } ?? "")).font(.footnote).foregroundStyle(.secondary)
+                Text(f.document + (f.scadenta.map { ", scadentă pe \($0.zi) \($0.lunaScurta)" + ($0.an == azi.an ? "" : " \($0.an)") } ?? "")).font(.footnote).foregroundStyle(.secondary)
                 if f.dinRegistru != nil { Chip("Plătită, de marcat în Oblio", .pal) }
                 else if z > 0 { Chip("Întârziată \(zile(z))") }
                 else if f.inSPV == false { Chip("Netrimisă în SPV") }
@@ -63,13 +76,6 @@ struct FacturiLista: View {
             Spacer(minLength: 8)
             Text(f.rest.text + (f.inLei ? "" : " \(f.moneda)")).fontWeight(.semibold).monospacedDigit()
         }
-    }
-    private func reia() {
-        guard !lucreaza else { return }
-        do { legat = try depozit.contOblio() != nil } catch { eroare = mesajOblio(error); return }
-        guard legat else { return }
-        lucreaza = true
-        Task { do { try await depozit.reiaFacturi() } catch { eroare = mesajOblio(error) }; lucreaza = false }
     }
 }
 

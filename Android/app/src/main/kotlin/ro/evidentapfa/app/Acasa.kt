@@ -62,7 +62,8 @@ import ro.evidentapfa.core.*
         d.cont.stare?.let { x -> Abonare.anunt(d.cont.abonare!!, x.anual, x.seOpreste, ramas(if (d.cont.abonare == StareAbonament.proba) x.seTaxeaza else x.accesPana), candva(x.seTaxeaza)) }?.let { (t, s) -> Anunt(t, s, Icons.Outlined.HourglassTop) { nav.du("abonament") } }
         Actualizare.pagina?.let { u -> Anunt("Există o versiune nouă", "Descarc-o și instaleaz-o peste aceasta. Datele rămân.", Icons.Outlined.SystemUpdate) { runCatching { Export.pagina(c, u) } } }
         d.noiOblio?.let { i -> Anunt(if (i.noi.size == 1) "O încasare nouă în Oblio" else "Încasări noi în Oblio: ${i.noi.size}", "${i.noi.totalDe { it.suma }.text} lei. Verifică și adaugă.", Icons.Outlined.Download) { nav.du("oblio") } }
-        if (d.facturi != null) {
+        if (d.facturi == null && d.facturare?.gata != true) { if (d.cont.areFacturare) Anunt("Facturile tale", "Fă facturi cu seria, sigla și culoarea ta.", Icons.Outlined.Description) { nav.du("facturi") } }
+        else {
             val l = d.deIncasat
             val x = l.filter { it.dinRegistru == null }.maxByOrNull { it.intarziere(d.azi) }?.takeIf { it.intarziere(d.azi) > 0 }
             Anunt(if (l.isEmpty()) "Facturile tale" else "De încasat: ${FacturaDeIncasat.totalLei(l).text} lei", if (x != null) "${x.client} întârzie ${zile(x.intarziere(d.azi))}" else if (l.isEmpty()) "Toate sunt plătite. Emite una nouă." else if (l.size == 1) "O factură neplătită încă" else "${l.size} facturi neplătite încă", Icons.Outlined.Description) { nav.du("facturi") }

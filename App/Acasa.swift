@@ -17,7 +17,8 @@ struct Acasa: View {
                         if e.profil.regim == .real { real(s, t?.total ?? .zero) } else { norma(e, s.venitBrut, t) }
                         if let s = depozit.cont.stare { anuntAbonament(s) }
                         if let i = depozit.noiOblio { anuntOblio(i) }
-                        if depozit.facturi != nil { anuntFacturi(depozit.deIncasat) }
+                        if depozit.facturi != nil || depozit.facturare?.gata == true { anuntFacturi(depozit.deIncasat) }
+                        else if depozit.cont.pornit { anunt("Facturile tale", "Fă facturi cu seria, sigla și culoarea ta.", "anunt-facturi") { abonament.cuAcces { facturi = true } } }
                         DeFacut(evidenta: e)
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Urmează").font(.title3.bold())

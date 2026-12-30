@@ -59,6 +59,8 @@ public struct IncasareOblio: Equatable, Sendable {
         guard let r = f.rest else { return .lipsa }
         return r < suma ? .platita : .sePoate
     }
+    /// Aceeași încasare, pentru o factură făcută în ȚinCont.
+    public var corp: [String: String] { ["serie": serie, "numar": numar, "tip": mod == .numerar ? "Alta incasare numerar" : "Ordin de plata", "document": String((document.allSatisfy(\.isWhitespace) ? "Banca" : document).prefix(30)), "valoare": Self.zecimal(suma), "data": data.iso] }
     /// 1234.50: cu punct și fără mii, cum cere Oblio.
     static func zecimal(_ b: Bani) -> String { "\(b.valoare / 100)." + (b.valoare % 100 < 10 ? "0" : "") + "\(b.valoare % 100)" }
     /// Încasările din extras legate de facturi.

@@ -119,8 +119,17 @@ final class Depozit {
     /// Facturile din Oblio, așa cum au venit ultima oară; `nil` până la prima citire.
     private(set) var facturi: [FacturaOblio]?
     var deIncasat: [FacturaDeIncasat] {
-        guard let f = facturi, let e = evidenta else { return [] }
-        return FacturaDeIncasat.gaseste(f, registru: e.registru)
+        guard let e = evidenta else { return [] }
+        return FacturaDeIncasat.gaseste((facturi ?? []) + (proprii ?? []), registru: e.registru)
+    }
+    /// Facturile făcute în ȚinCont, în aceeași formă ca cele din Oblio; `nil` până la prima citire.
+    private(set) var proprii: [FacturaOblio]?
+    private(set) var facturare: Facturare?
+    func iaFacturare() async throws { facturare = cont.pornit && !cont.previzualizare ? try await cont.api("GET", "/facturare") : Facturare.goala }
+    func reiaProprii() async throws {
+        struct Lista: Decodable { let data: [FacturaOblio] }
+        guard facturare?.gata == true else { proprii = []; return }
+        let l: Lista = try await cont.api("GET", "/facturi/lista"); proprii = l.data
     }
     /// Aplicația unui client, cu date inventate, doar în memorie. Nu atinge nimic din ce e pe telefon.
     static func caClientul(_ s: StareCont) -> Depozit { Depozit(evidenta: Exemplu.evidenta(.azi), azi: .azi, fisier: nil, cont: .caClientul(s)) }
@@ -157,20 +166,25 @@ final class Depozit {
         primesteFacturi(try await client.facturi(token: t, cif: c.firma.cif, de: Zi(azi.an - 2, 1, 1), pana: azi))
     }
     /// Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe.
-    func marcheaza(_ l: [IncasareOblio]) async -> String? {
-        guard !l.isEmpty else { return nil }
+    func marcheaza(_ toate: [IncasareOblio]) async -> String? {
+        guard !toate.isEmpty else { return nil }
         var picate: [(IncasareOblio, String)] = []
-        do {
+        func eAici(_ i: IncasareOblio) -> Bool { (proprii ?? []).contains { $0.serie == i.serie && $0.numar == i.numar } }
+        let aici = toate.filter(eAici), l = toate.filter { !eAici($0) }
+        for i in aici { do { let _: DocumentFactura = try await cont.api("POST", "/facturi/incasare", corp: i.corp) } catch { picate.append((i, error.mesajCont)) } }
+        if !aici.isEmpty { try? await reiaProprii() }
+        if !l.isEmpty { do {
             guard let c = try contOblio() else { throw EroareOblio.refuz("Contul Oblio nu mai e legat.") }
             let client = ClientOblio.curent, t = try await client.autentifica(email: c.email, cheie: c.cheie)
             for i in l { do { try await client.incaseaza(token: t, cif: c.firma.cif, i) } catch { picate.append((i, mesajOblio(error))) } }
-        } catch { picate = l.map { ($0, mesajOblio(error)) } }
-        try? await reiaFacturi()
+        } catch { let m = mesajOblio(error); picate = picate.filter { p in !l.contains(p.0) } + l.map { ($0, m) } }
+        try? await reiaFacturi() }
         guard let prima = picate.first else { return nil }
-        return "Încasarea e în registru, dar în Oblio nu s-a marcat: \(picate.map { "\($0.0.serie) \($0.0.numar)" }.joined(separator: ", ")). \(prima.1) Încearcă din nou din Facturi."
+        return "Încasarea e în registru, dar pe factură nu s-a marcat: \(picate.map { "\($0.0.serie) \($0.0.numar)" }.joined(separator: ", ")). \(prima.1) Încearcă din nou din Facturi."
     }
 
     func verificaOblio() async {
+        if cont.pornit, evidenta != nil, proprii == nil { do { try await iaFacturare(); try await reiaProprii() } catch {} }
         #if DEBUG
         let demo = ProcessInfo.processInfo.arguments.contains("-oblio-auto")
         #else
@@ -196,7 +210,7 @@ final class Depozit {
             where ["registru-", "evidenta-", "inventar-"].contains(where: { u.lastPathComponent.hasPrefix($0) }) { try? fm.removeItem(at: u) }
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         }
-        primit = nil; uitaOblio(); an = azi.an; evidenta = nil
+        primit = nil; uitaOblio(); proprii = nil; facturare = nil; an = azi.an; evidenta = nil
     }
 
     /// Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic.

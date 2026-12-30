@@ -83,6 +83,11 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
         val j = try { JSONObject(r.second.decodeToString()) } catch (_: Exception) { JSONObject() }
         throw Refuz(r.first, j.optString("eroare").ifEmpty { "Serverul nu a putut răspunde acum. Încearcă mai târziu." }, j)
     }
+    /** Facturarea vorbește direct în JSON-ul motorului comun. */
+    val areFacturare get() = pornit
+    suspend fun api(metoda: String, cale: String, corp: String? = null) = brut(metoda, cale, corp?.encodeToByteArray()).decodeToString()
+    suspend fun fisier(metoda: String, cale: String, corp: String? = null) = brut(metoda, cale, corp?.encodeToByteArray())
+    suspend fun trimiteSigla(b: ByteArray) { brut("PUT", "/facturare/sigla", b, "application/octet-stream") }
     private suspend fun cere(metoda: String, cale: String, corp: JSONObject? = null) = JSONObject(brut(metoda, cale, corp?.toString()?.encodeToByteArray()).decodeToString())
 
     fun esteAlLui(email: String) = proprietar == null || proprietar == email.trim().lowercase()

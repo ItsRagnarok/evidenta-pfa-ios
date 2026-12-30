@@ -20,3 +20,5 @@ createServer(async (q, r) => {
   else a = await server.fetch(new Request(u, { method: q.method, headers: q.headers, body: corp.length ? corp : undefined }), env);
   r.writeHead(a.status, Object.fromEntries(a.headers)); r.end(Buffer.from(await a.arrayBuffer()));
 }).listen(Number(process.argv[2] ?? 0), "127.0.0.1", function () { console.log(`PORT ${this.address().port}`); });
+// ANAF de probă: o firmă și un PFA inventate. Restul cererilor merg mai departe.
+{ const vechi = globalThis.fetch; globalThis.fetch = async (u, o) => { if (!String(u).startsWith("https://webservicesp.anaf.ro/")) return vechi(u, o); const cui = JSON.parse(o.body)[0].cui, nume = { 12345674: "MARIN ANA PERSOANĂ FIZICĂ AUTORIZATĂ", 10000008: "EXEMPLU SRL" }[cui]; return Response.json({ found: nume ? [{ date_generale: { cui, denumire: nume, adresa: "JUD. BIHOR, MUN. ORADEA", nrRegCom: "J2020000001057" }, adresa_domiciliu_fiscal: { ddenumire_Strada: "Str. Exemplu", dnumar_Strada: "1", ddenumire_Localitate: "Mun. Oradea", dcod_JudetAuto: "BH" }, inregistrare_scop_Tva: { scpTVA: false }, stare_inactiv: {} }] : [], notFound: [] }); }; }

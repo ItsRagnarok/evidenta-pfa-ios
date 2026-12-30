@@ -347,6 +347,46 @@ final class Capturi: XCTestCase {
         let e = a.buttons["Fac și evidența mea"]; for _ in 0..<8 where !(e.exists && e.isHittable) { a.swipeUp() }; e.tap(); XCTAssertTrue(a.textFields["cui"].waitForExistence(timeout: 10))
     }
 
+    /// Facturarea, de la setări la storno, cu serverul adevărat pornit lângă simulator.
+    func testFacturare() async throws {
+        guard let server = ProcessInfo.processInfo.environment["SERVER_PROBA"], !server.isEmpty else { throw XCTSkip("fără server de probă") }
+        // Un client nou primește zile gratuite de la administrator, ca să nu treacă prin plată.
+        let client = "fact.\(UUID().uuidString.prefix(8).lowercased())@gmail.com"
+        func cere(_ metoda: String, _ cale: String, _ corp: [String: String]? = nil, _ token: String? = nil) async throws -> [String: Any] {
+            var r = URLRequest(url: URL(string: server + cale)!); r.httpMethod = metoda; r.timeoutInterval = 60; if let corp { r.httpBody = try JSONEncoder().encode(corp) }; if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            return try JSONSerialization.jsonObject(with: await URLSession.shared.data(for: r).0) as? [String: Any] ?? [:]
+        }
+        func bilet(_ e: String) async throws -> String { String(decoding: try await URLSession.shared.data(from: URL(string: "\(server)/test/bilet?email=\(e)")!).0, as: UTF8.self) }
+        _ = try await cere("POST", "/api/google", ["bilet": bilet(client)])
+        let intrat = try await cere("POST", "/api/google", ["bilet": bilet("sef@gmail.com")]), sef = try XCTUnwrap(intrat["token"] as? String)
+        let gasiti = try await cere("GET", "/api/admin?cauta=\(client)", nil, sef)["conturi"] as? [[String: Any]], id = try XCTUnwrap(gasiti?.first?["id"] as? String)
+        _ = try await cere("POST", "/api/admin/actiune", ["id": id, "cheie": "gratuit-7"], sef)
+
+        let a = porneste("-server", server, "-bilet-proba", client, "-curat")
+        func text(_ t: String) -> XCUIElement { a.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+        func astept(_ t: String, _ s: TimeInterval = 25) { XCTAssertTrue(text(t).waitForExistence(timeout: s), "nu apare: \(t)") }
+        /// Lista desenează rândurile abia când se derulează până la ele.
+        func la(_ e: XCUIElement) { for _ in 0..<10 where !(e.exists && e.isHittable) { a.swipeUp(velocity: .slow); usleep(300_000) } }
+        func apasa(_ n: String) { let b = a.buttons[n].firstMatch; _ = b.waitForExistence(timeout: 8); la(b); XCTAssertTrue(b.exists, "nu găsesc: \(n)"); b.tap() }
+        func scrie(_ c: String, _ t: String) { let x = a.textFields[c].firstMatch; _ = x.waitForExistence(timeout: 8); la(x); x.tap(); if let v = x.value as? String, !v.isEmpty { x.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: v.count)) }; x.typeText(t) }
+        func da(_ n: String) { let b = a.alerts.buttons[n].firstMatch; XCTAssertTrue(b.waitForExistence(timeout: 15), "nu întreabă: \(n)"); b.tap() }
+
+        let g = a.buttons["Continuă cu Google"]; XCTAssertTrue(g.waitForExistence(timeout: 30)); g.tap()
+        let u = a.textFields["cui"]; XCTAssertTrue(u.waitForExistence(timeout: 40)); u.tap(); u.typeText("12345674"); a.buttons["Caută"].tap(); apasa("Da, continuă"); a.buttons["Continuă"].tap(); sleep(1); a.buttons["Continuă"].tap(); a.buttons["Începe"].tap()
+        let f = a.buttons["anunt-facturi"]; XCTAssertTrue(f.waitForExistence(timeout: 20)); la(f); f.tap(); astept("Fă facturile direct de aici"); captura("50-facturi-inceput")
+        apasa("Pornește facturarea"); astept("Datele tale"); let oras = a.textFields["Localitatea"]; XCTAssertTrue(oras.waitForExistence(timeout: 30)); la(oras); XCTAssertEqual(oras.value as? String, "Oradea"); captura("51-setari"); scrie("Pornește de la numărul", "14")
+        apasa("Modern"); captura("52-aspect"); let st = a.switches["Țin și stocul"].firstMatch; la(st); st.switches.firstMatch.exists ? st.switches.firstMatch.tap() : st.tap(); a.navigationBars.buttons["Salvează"].tap(); astept("Nicio factură încă")
+        // Factura după CUI
+        apasa("Factură nouă"); scrie("Nume sau CUI", "10000008"); apasa("Ia datele de la ANAF"); astept("EXEMPLU SRL"); scrie("Produs sau serviciu", "Creare site"); scrie("Preț, lei", "1250,50"); captura("53-noua"); apasa("Emite factura"); da("Emite"); astept("1.250,50 lei"); XCTAssertTrue(a.navigationBars["Factură TC 0014"].waitForExistence(timeout: 20)); captura("54-emisa")
+        apasa("Vezi sau trimite PDF-ul"); sleep(4); captura("55-pdf"); let gata = a.navigationBars.buttons.matching(NSPredicate(format: "label IN {'Gata', 'Done', 'Închide', 'Close'}")).firstMatch; XCTAssertTrue(gata.waitForExistence(timeout: 15)); gata.tap()
+        // Numerar, cu chitanță; apoi în registru
+        let numerar = a.buttons["Numerar"].firstMatch; XCTAssertTrue(numerar.waitForExistence(timeout: 10) || text("A fost plătită").exists); la(numerar); numerar.tap(); apasa("Trece încasarea"); astept("Încasată"); la(text("Chitanța TCC 0001")); XCTAssertTrue(text("Chitanța TCC 0001").exists); captura("56-incasata"); a.navigationBars.buttons["Gata"].tap()
+        XCTAssertTrue(a.buttons["doc-TC 0014"].firstMatch.waitForExistence(timeout: 20) || text("TC 0014").exists); captura("57-lista")
+        // Încă una, stornată
+        apasa("Factură nouă"); XCTAssertTrue(a.buttons["client-EXEMPLU SRL"].waitForExistence(timeout: 20)); a.buttons["client-EXEMPLU SRL"].tap(); let p = a.buttons["produs-Creare site"]; la(p); p.tap(); apasa("Emite factura"); da("Emite"); XCTAssertTrue(a.navigationBars["Factură TC 0015"].waitForExistence(timeout: 20)); apasa("Stornează factura"); da("Stornează"); XCTAssertTrue(a.navigationBars["Storno TC 0016"].waitForExistence(timeout: 20)); captura("58-storno"); a.navigationBars.buttons["Gata"].tap()
+        a.navigationBars.buttons["Închide"].firstMatch.tap(); a.tabBars.buttons["Registru"].tap(); astept("TC 0014"); XCTAssertFalse(text("TC 0015").exists)
+    }
+
     /// Contul, cu serverul adevărat pornit lângă simulator: intrare, salvare, telefon golit, datele revin, ștergerea contului.
     func testCont() throws {
         guard let server = ProcessInfo.processInfo.environment["SERVER_PROBA"], !server.isEmpty else { throw XCTSkip("fără server de probă") }

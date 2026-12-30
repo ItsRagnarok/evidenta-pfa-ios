@@ -106,6 +106,7 @@ struct ExtrasView: View {
     private func pregateste(_ t: String) async throws {
         let l = try ExtrasBancar.citeste(t)
         // Fără Oblio sau fără internet, extrasul merge ca înainte, doar că nu leagă facturile.
+        if depozit.proprii == nil { do { try await depozit.iaFacturare(); try await depozit.reiaProprii() } catch {} }
         if depozit.facturi == nil { try? await depozit.reiaFacturi() }
         guard let e = depozit.evidenta else { return }
         propuneri = ReguliExtras.propuneri(l, evidenta: e, deIncasat: depozit.deIncasat)

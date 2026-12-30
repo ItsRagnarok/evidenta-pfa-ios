@@ -24,44 +24,70 @@ import java.util.UUID
 
 fun zile(n: Int) = if (n == 1) "o zi" else if (n % 100 in 1..19) "$n zile" else "$n de zile"
 
-@Composable private fun Fir(titlu: String, valoare: String) = Column(Modifier.fillMaxWidth().padding(16.dp, 8.dp)) { Text(titlu, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall); Text(valoare) }
+@Composable fun Fir(titlu: String, valoare: String) = Column(Modifier.fillMaxWidth().padding(18.dp, 8.dp)) { Text(titlu, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall); Text(valoare) }
 private fun LazyListScope.faraOblio(nav: NavHostController) {
     item { Gol(Icons.Outlined.Description, "Leagă întâi Oblio", "Facturile se emit și se păstrează în contul tău Oblio. Îl legi o singură dată.") }
     item { ButonMare("Leagă Oblio") { nav.du("oblio") } }
 }
 
 /** Ce lucrează pe rând cu Oblio: o singură cerere odată și fără plecare din ecran la jumătatea ei. */
-private class Lucru(val erori: Erori, private val porneste: (suspend () -> Unit) -> Unit) { var merge by mutableStateOf(false); fun fa(f: suspend () -> Unit) { if (!merge) { merge = true; porneste { try { erori.incearca { f() } } finally { merge = false } } } } }
-@Composable private fun rememberLucru(): Lucru { val c = rememberCoroutineScope(); val e = rememberErori(); val l = remember { Lucru(e) { f -> c.launch { f() } } }; BackHandler(l.merge) { }; return l }
+class Lucru(val erori: Erori, private val porneste: (suspend () -> Unit) -> Unit) { var merge by mutableStateOf(false); fun fa(f: suspend () -> Unit) { if (!merge) { merge = true; porneste { try { erori.incearca { f() } } finally { merge = false } } } } }
+@Composable fun rememberLucru(): Lucru { val c = rememberCoroutineScope(); val e = rememberErori(); val l = remember { Lucru(e) { f -> c.launch { f() } } }; BackHandler(l.merge) { }; return l }
 
+/** Toate facturile: cele făcute aici și cele neplătite din Oblio. */
 @Composable fun FacturiEcran(nav: NavHostController) {
     val d = LocalDepozit.current
     val l = rememberLucru()
-    val legat = remember { runCatching { d.contOblio() }.getOrNull() != null }
-    LaunchedEffect(Unit) { if (legat && d.facturi == null) l.fa { d.reiaFacturi() } }
-    Ecran("Facturi", { if (!l.merge) nav.inapoi() }, actiuni = { if (legat) IconButton({ l.fa { d.reiaFacturi() } }, enabled = !l.merge) { Icon(Icons.Outlined.Refresh, "Actualizează") } }) {
-        if (d.facturi == null) {
-            if (!legat) faraOblio(nav) else if (l.merge) item { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { CircularProgressIndicator() } } else item { Gol(Icons.Outlined.ErrorOutline, "Facturile nu au venit", "Apasă Actualizează ca să încerci din nou.") }
+    val oblio = remember { runCatching { d.contOblio() }.getOrNull() != null }
+    var tip by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("factura") }
+    var documente by remember { mutableStateOf<List<DocumentFactura>?>(null) }
+    var dupa by remember { mutableStateOf<String?>(null) }
+    suspend fun documentele(maiMult: Boolean = false) {
+        if (d.facturare?.gata != true) return
+        val (x, y) = DocumentFactura.lista(d.cont.api("GET", "/facturi?tip=$tip" + if (maiMult) "&dupa=${java.net.URLEncoder.encode(dupa!!, "UTF-8")}" else "")); documente = if (maiMult) documente.orEmpty() + x else x; dupa = y
+    }
+    suspend fun ia() { d.iaFacturare(); d.reiaProprii(); documentele(); if (oblio) d.reiaFacturi() }
+    LaunchedEffect(Unit) { l.fa { if (d.cont.areFacturare) { d.iaFacturare(); d.reiaProprii(); documentele() } else d.facturare = Facturare(); if (oblio && d.facturi == null) d.reiaFacturi() } }
+    val f = d.facturare; val gata = f?.gata == true
+    Ecran("Facturi", { if (!l.merge) nav.inapoi() }, actiuni = { if (gata) IconButton({ nav.du("facturare") }) { Icon(Icons.Outlined.Settings, "Setările facturilor") }; if (gata || oblio) IconButton({ l.fa { ia() } }, enabled = !l.merge) { Icon(Icons.Outlined.Refresh, "Actualizează") } }) {
+        if (f == null || oblio && !gata && d.facturi == null) {
+            if (l.merge) item { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { CircularProgressIndicator() } } else item { Gol(Icons.Outlined.ErrorOutline, "Facturile nu au venit", "Apasă Actualizează ca să încerci din nou.") }
             return@Ecran
         }
-        val f = d.deIncasat
-        if (f.isEmpty()) item { Gol(Icons.Outlined.CheckCircle, "Nimic de încasat", "Toate facturile tale din Oblio sunt plătite.") }
-        else {
-            grup { RandSuma("De încasat", "${FacturaDeIncasat.totalLei(f).text} lei", if (f.size == 1) "O factură emisă, neplătită încă" else "${f.size} facturi emise, neplătite încă", tare = true) }
-            grup {
-                for (x in f) Row(Modifier.fillMaxWidth().clickable { nav.du("factura/${x.id}") }.padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val z = x.intarziere(d.azi)
-                    Column(Modifier.weight(1f)) {
-                        Text(x.client, maxLines = 2)
-                        Text(x.document + (x.scadenta?.let { ", scadentă pe ${it.zi} ${it.lunaScurta}" + if (it.an == d.azi.an) "" else " ${it.an}" } ?: ""), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        when { x.dinRegistru != null -> Eticheta("Plătită, de marcat în Oblio", Pal); z > 0 -> Eticheta("Întârziată ${zile(z)}"); x.inSPV == false -> Eticheta("Netrimisă în SPV"); x.inSPV == true -> Eticheta("În SPV", Pal) }
-                    }
-                    Spacer(Modifier.width(8.dp)); Text(x.rest.text + if (x.inLei) "" else " ${x.moneda}", style = stilSuma())
-                }
+        if (!gata && !oblio) {
+            if (!d.cont.areFacturare) { faraOblio(nav); return@Ecran }
+            item { Gol(Icons.Outlined.Description, "Fă facturile direct de aici", "Cu seriile, sigla și culoarea ta. Încasările ajung singure în registru, iar extrasul bancar își găsește factura.") }
+            item { ButonMare("Pornește facturarea") { nav.du(if (d.cont.acces) "facturare" else "abonament") } }
+            grup(null, "Dacă facturezi deja în Oblio și vrei să rămâi acolo, legi contul și le vezi aici.") { RandText("Folosesc Oblio", Icons.Outlined.Link, sageata = true) { nav.du("oblio") } }
+            return@Ecran
+        }
+        val x = d.deIncasat
+        if (x.isNotEmpty()) grup { val z = x.count { it.intarziere(d.azi) > 0 }; RandSuma("De încasat", "${FacturaDeIncasat.totalLei(x).text} lei", (if (x.size == 1) "O factură neplătită" else "${x.size} facturi neplătite") + if (z == 0) "" else if (z == 1) ", una întârziată" else ", $z întârziate", tare = true) }
+        if (gata) {
+            item { ButonMare("Factură nouă") { nav.du(if (d.cont.acces) "docnou/0" else "abonament") } }
+            item { Segmente(tip, listOf("factura" to "Facturi", "proforma" to "Proforme", "chitanta" to "Chitanțe")) { tip = it; documente = null; l.fa { documentele() } } }
+            val y = documente
+            if (y != null && y.isEmpty()) item { Gol(Icons.Outlined.Inbox, if (tip == "factura") "Nicio factură încă" else if (tip == "proforma") "Nicio proformă încă" else "Nicio chitanță încă", if (tip == "chitanta") "Chitanța se face din factura plătită în numerar." else "Apasă Factură nouă. Durează sub un minut.") }
+            if (!y.isNullOrEmpty()) grup {
+                for (z in y) RandFactura(z.client, z.document + (if (z.tip == "storno") ", storno" else "") + ", " + (Zi.iso(z.emisa)?.let { scurta(it, d.azi) } ?: ""), Bani(z.total).text + if (z.moneda == "RON") "" else " ${z.moneda}", z.eticheta(d.azi), z.stare == "intarziata") { nav.du("doc/${z.id}") }
+                if (dupa != null) RandText("Arată mai multe", Icons.Outlined.Add, activ = !l.merge) { l.fa { documentele(true) } }
             }
         }
-        item { ButonMare("Factură nouă", lucreaza = l.merge) { nav.du(if (d.cont.acces) "facturanoua" else "abonament") } }
+        if (oblio) {
+            val o = x.filter { !it.id.startsWith("tc-") }
+            if (o.isEmpty()) { if (gata) grup("De încasat din Oblio") { RandText("Toate facturile din Oblio sunt plătite", Icons.Outlined.CheckCircle) } else item { Gol(Icons.Outlined.CheckCircle, "Nimic de încasat", "Toate facturile tale din Oblio sunt plătite.") } }
+            else grup(if (gata) "De încasat din Oblio" else null) { for (y in o) {
+                val z = y.intarziere(d.azi); val pal = y.dinRegistru != null || z == 0 && y.inSPV == true
+                RandFactura(y.client, y.document + (y.scadenta?.let { ", scadentă pe ${scurta(it, d.azi)}" } ?: ""), y.rest.text + if (y.inLei) "" else " ${y.moneda}", if (y.dinRegistru != null) "Plătită, de marcat în Oblio" else if (z > 0) "Întârziată ${zile(z)}" else if (y.inSPV == false) "Netrimisă în SPV" else if (y.inSPV == true) "În SPV" else null, !pal) { nav.du("factura/${y.id}") }
+            } }
+            if (!gata) { item { ButonMare("Factură nouă", lucreaza = l.merge) { nav.du(if (d.cont.acces) "facturanoua" else "abonament") } }; if (d.cont.areFacturare) grup(null, "Cu o serie nouă, fără alt program. Clienții din Oblio se aduc cu o apăsare.") { RandText("Facturează direct din ȚinCont", Icons.Outlined.AutoAwesome, sageata = true) { nav.du(if (d.cont.acces) "facturare" else "abonament") } } }
+        }
     }
+}
+fun scurta(z: Zi, azi: Zi) = "${z.zi} ${z.lunaScurta}" + if (z.an == azi.an) "" else " ${z.an}"
+@Composable private fun RandFactura(client: String, detaliu: String, suma: String, eticheta: String?, tare: Boolean, apasa: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = apasa).padding(18.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) { Text(client, maxLines = 2); Text(detaliu, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall); if (eticheta != null) if (tare) Eticheta(eticheta) else Eticheta(eticheta, Pal) }
+    Spacer(Modifier.width(8.dp)); Text(suma, style = stilSuma())
 }
 
 @Composable fun FacturaEcran(nav: NavHostController, id: String) {

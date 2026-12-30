@@ -65,7 +65,7 @@ object S {
     var proprii: List<FacturaOblio>? = null
     var facturare: Facturare? = null
     val deIncasat get() = (facturi.orEmpty() + proprii.orEmpty()).let { f -> evidenta?.let { FacturaDeIncasat.gaseste(f, it.registru) } }.orEmpty()
-    suspend fun iaFacturare() { facturare = Facturare.dinJson(Server.brut("GET", "/facturare").text().await()) }
+    suspend fun iaFacturare() { if (previzualizare) { facturare = Facturare(); return }; facturare = Facturare.dinJson(Server.brut("GET", "/facturare").text().await()) }
     suspend fun reiaProprii() { proprii = if (facturare?.gata == true) FacturaOblio.lista(Server.brut("GET", "/facturi/lista").text().await()) else emptyList() }
     var netrimise = emptyList<FacturaNetrimisa>()
     private var ultimaOblio = 0L

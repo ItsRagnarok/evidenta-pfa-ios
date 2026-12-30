@@ -35,7 +35,10 @@ private val citire = Json { ignoreUnknownKeys = true; coerceInputValues = true }
         emitent.adresa.isBlank() || emitent.oras.isBlank() || emitent.judet.isBlank() -> "Scrie adresa ta: strada, localitatea și județul."
         else -> null
     }
-    companion object { fun dinJson(j: String) = citire.decodeFromString<Facturare>(j) }
+    companion object {
+        fun dinJson(j: String) = citire.decodeFromString<Facturare>(j)
+        val TARI = listOf("RO" to "România", "AT" to "Austria", "BE" to "Belgia", "BG" to "Bulgaria", "CH" to "Elveția", "CY" to "Cipru", "CZ" to "Cehia", "DE" to "Germania", "DK" to "Danemarca", "ES" to "Spania", "FR" to "Franța", "GB" to "Marea Britanie", "GR" to "Grecia", "HU" to "Ungaria", "IE" to "Irlanda", "IT" to "Italia", "LU" to "Luxemburg", "MD" to "Moldova", "NL" to "Olanda", "PL" to "Polonia", "PT" to "Portugalia", "SE" to "Suedia", "US" to "Statele Unite")
+    }
 }
 @Serializable data class ProdusFacturare(val id: String? = null, val nume: String = "", val um: String = "buc", val pret: Long = 0, val cod: String = "", val stoc: Boolean = false, val cantitate: Long = 0) {
     fun json() = Json.encodeToString(this)

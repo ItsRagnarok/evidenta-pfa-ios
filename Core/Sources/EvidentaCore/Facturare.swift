@@ -33,7 +33,10 @@ public struct Facturare: Codable, Equatable, Sendable {
     /// Ziua din România, spusă de server: telefonul poate fi pe alt fus orar.
     public var azi: String?
     public func ziua(_ telefon: Zi) -> Zi { azi.flatMap { Zi(iso: $0) } ?? telefon }
+    public static let tari = [NumeCheie(cheie: "RO", nume: "România"), NumeCheie(cheie: "AT", nume: "Austria"), NumeCheie(cheie: "BE", nume: "Belgia"), NumeCheie(cheie: "BG", nume: "Bulgaria"), NumeCheie(cheie: "CH", nume: "Elveția"), NumeCheie(cheie: "CY", nume: "Cipru"), NumeCheie(cheie: "CZ", nume: "Cehia"), NumeCheie(cheie: "DE", nume: "Germania"), NumeCheie(cheie: "DK", nume: "Danemarca"), NumeCheie(cheie: "ES", nume: "Spania"), NumeCheie(cheie: "FR", nume: "Franța"), NumeCheie(cheie: "GB", nume: "Marea Britanie"), NumeCheie(cheie: "GR", nume: "Grecia"), NumeCheie(cheie: "HU", nume: "Ungaria"), NumeCheie(cheie: "IE", nume: "Irlanda"), NumeCheie(cheie: "IT", nume: "Italia"), NumeCheie(cheie: "LU", nume: "Luxemburg"), NumeCheie(cheie: "MD", nume: "Moldova"), NumeCheie(cheie: "NL", nume: "Olanda"), NumeCheie(cheie: "PL", nume: "Polonia"), NumeCheie(cheie: "PT", nume: "Portugalia"), NumeCheie(cheie: "SE", nume: "Suedia"), NumeCheie(cheie: "US", nume: "Statele Unite")]
     public func seriiDe(_ tip: String) -> [SerieFacturare] { serii.filter { $0.tip == tip && !$0.inchisa } }
+    /// Înainte de prima citire și în previzualizare.
+    public static var goala: Facturare { Facturare(gata: false, emitent: ParteFactura(), model: "clasic", culoare: "#2337e0", mentiuni: "", scadentaZile: 10, stoc: false, um: "buc", sigla: nil, serii: [], modele: [], culori: [], judete: [:], trimite: false, azi: nil) }
     /// Ce lipsește ca să se poată emite; nil dacă e tot.
     public var lipsa: String? {
         if emitent.denumire.gol { return "Scrie numele tău de pe factură." }
