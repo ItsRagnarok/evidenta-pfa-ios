@@ -5,45 +5,13 @@ import kotlinx.coroutines.await
 import ro.evidentapfa.core.*
 
 fun zile(n: Int) = if (n == 1) "o zi" else if (n % 100 in 1..19) "$n zile" else "$n de zile"
-private fun scurta(z: Zi) = "${z.zi} ${z.lunaScurta}" + if (z.an == S.azi.an) "" else " ${z.an}"
-private fun Fel.fir(titlu: String, valoare: String) = div("rand") { div("text") { t("small", null, titlu); t("span", null, valoare) } }
-private fun FacturaDeIncasat.sumaText() = rest.text + if (inLei) "" else " $moneda"
+fun scurta(z: Zi) = "${z.zi} ${z.lunaScurta}" + if (z.an == S.azi.an) "" else " ${z.an}"
+fun Fel.fir(titlu: String, valoare: String) = div("rand") { div("text") { t("small", null, titlu); t("span", null, valoare) } }
+fun FacturaDeIncasat.sumaText() = rest.text + if (inLei) "" else " $moneda"
 
 /** Fără cont Oblio legat, ecranele de facturi trimit la conectare. */
 private fun Fel.faraOblio() { gol("description", "Leagă întâi Oblio", "Facturile se emit și se păstrează în contul tău Oblio. Îl legi o singură dată."); butonMare("Leagă Oblio") { du("oblio") } }
-private suspend fun pregateste() { if (S.firmaOblio == null) S.iaFirmaOblio(); if (S.firmaOblio != null && S.facturi == null) S.reiaFacturi() }
-
-class FacturiEcran : Ecran() {
-    override val titlu = "Facturi"
-    override val inapoi = "acasa"
-    private var pornit = false
-    override fun Fel.actiuni() { if (S.firmaOblio != null) buton("Actualizează", "refresh") { S.fa { S.reiaFacturi() } } }
-    override fun Fel.continut() {
-        if (!pornit) { pornit = true; if (S.facturi == null) S.laDeschidere { pregateste() } }
-        if (S.facturi == null) { if (S.firmaOblio == null && !S.lucreaza) faraOblio() else if (!S.lucreaza) gol("error_outline", "Facturile nu au venit", "Apasă Actualizează ca să încerci din nou."); return }
-        val l = S.deIncasat
-        if (l.isEmpty()) gol("check_circle", "Nimic de încasat", "Toate facturile tale din Oblio sunt plătite.")
-        else {
-            div("card oferta") { t("h2", null, "${FacturaDeIncasat.totalLei(l).text} lei de încasat"); e("p") { t("span", null, if (l.size == 1) "O factură emisă, neplătită încă" else "${l.size} facturi emise, neplătite încă") } }
-            grup {
-                for (f in l) e("a", "rand", "href" to "#/factura/${f.id}", cheie = f.id) {
-                    val z = f.intarziere(S.azi)
-                    div("text") {
-                        t("span", null, f.client); t("small", null, f.document + (f.scadenta?.let { ", scadentă pe ${scurta(it)}" } ?: ""))
-                        when {
-                            f.dinRegistru != null -> t("span", "eticheta pal", "Plătită, de marcat în Oblio")
-                            z > 0 -> t("span", "eticheta", "Întârziată ${zile(z)}")
-                            f.inSPV == false -> t("span", "eticheta", "Netrimisă în SPV")
-                            f.inSPV == true -> t("span", "eticheta pal", "În SPV")
-                        }
-                    }
-                    t("span", "suma", f.sumaText())
-                }
-            }
-        }
-        butonMare("Factură nouă") { du(if (S.acces) "facturanoua" else "abonament") }
-    }
-}
+suspend fun pregateste() { if (S.firmaOblio == null) S.iaFirmaOblio(); if (S.firmaOblio != null && S.facturi == null) S.reiaFacturi() }
 
 class FacturaEcran(private val id: String) : Ecran() {
     override val titlu get() = factura?.document ?: "Factură"

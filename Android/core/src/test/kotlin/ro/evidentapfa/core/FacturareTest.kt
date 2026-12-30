@@ -26,6 +26,6 @@ class FacturareTest {
     }
     @Test fun setarile() {
         val s = Facturare.dinJson("""{"gata":true,"emitent":{"denumire":"Marin Ana PFA","cui":"12345674","adresa":"Str. 1","oras":"Oradea","judet":"BH"},"model":"modern","culoare":"#0f766e","mentiuni":"","scadentaZile":15,"stoc":true,"um":"buc","sigla":null,"serii":[{"serie":"TC","tip":"factura","urmator":15,"cifre":4,"implicita":true,"inchisa":false,"text":"TC 0015"},{"serie":"V","tip":"factura","urmator":1,"cifre":4,"implicita":false,"inchisa":true,"text":"V 0001"}],"modele":[{"cheie":"clasic","nume":"Clasic"}],"culori":["#2337e0"],"judete":{"BH":"Bihor"},"trimite":true}""")
-        assertNull(s.lipsa); assertEquals(listOf("TC 0015"), s.seriiDe("factura").map { it.text }); assertTrue(s.seriiDe("chitanta").isEmpty()); assertNotNull(s.copy(emitent = s.emitent.copy(cui = "1")).lipsa); assertEquals("Marin Ana PFA", Json.parseToJsonElement(s.json()).jsonObject.getValue("emitent").jsonObject.getValue("denumire").jsonPrimitive.content)
+        assertEquals(Zi(2026, 1, 1), s.ziua(Zi(2026, 1, 1))); assertEquals(Zi(2026, 12, 31), s.copy(azi = "2026-12-31").ziua(Zi(2026, 12, 30))); assertNull(s.lipsa); assertEquals(listOf("TC 0015"), s.seriiDe("factura").map { it.text }); assertTrue(s.seriiDe("chitanta").isEmpty()); assertNotNull(s.copy(emitent = s.emitent.copy(cui = "1")).lipsa); assertEquals("Marin Ana PFA", Json.parseToJsonElement(s.json()).jsonObject.getValue("emitent").jsonObject.getValue("denumire").jsonPrimitive.content)
     }
 }

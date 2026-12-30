@@ -47,7 +47,7 @@ class AcasaEcran : Ecran() {
         div("langa") {
             S.cont!!.let { x -> Abonare.anunt(S.abonare, x.anual, x.seOpreste, ramas(if (S.abonare == StareAbonament.proba) x.seTaxeaza else x.accesPana), candva(x.seTaxeaza)) }?.let { (t, d) -> anunt("abonament", t, d, "hourglass_top") }
             S.noiOblio?.let { i -> anunt("oblio", if (i.noi.size == 1) "O încasare nouă în Oblio" else "Încasări noi în Oblio: ${i.noi.size}", "${i.noi.totalDe { it.suma }.text} lei. Verifică și adaugă.", "download") }
-            if (S.facturi != null) S.deIncasat.let { l ->
+            if (S.facturi != null || S.facturare?.gata == true) S.deIncasat.let { l ->
                 val x = l.filter { it.dinRegistru == null }.maxByOrNull { it.intarziere(S.azi) }?.takeIf { it.intarziere(S.azi) > 0 }
                 anunt("facturi", if (l.isEmpty()) "Facturile tale" else "De încasat: ${FacturaDeIncasat.totalLei(l).text} lei", if (x != null) "${x.client} întârzie ${zile(x.intarziere(S.azi))}" else if (l.isEmpty()) "Toate sunt plătite. Emite una nouă." else if (l.size == 1) "O factură neplătită încă" else "${l.size} facturi neplătite încă", "description")
             }

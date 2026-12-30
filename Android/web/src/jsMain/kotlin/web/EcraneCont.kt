@@ -208,7 +208,7 @@ class AbonamentEcran : Ecran() {
             else -> {
                 div("card oferta") {
                     t("h2", null, "Perioada gratuită: ${ramas(s.accesPana)}")
-                    for (t in listOf("Registrul, taxele și termenele, explicate pas cu pas", "Facturile din Oblio, legate de bancă", "Extrasul bancar, pus pe categorii", "Bonuri și facturi citite automat", "Același cont în browser și pe telefon")) e("p") { simbol("check"); t("span", null, t) }
+                    for (t in listOf("Registrul, taxele și termenele, explicate pas cu pas", "Facturi cu seriile și sigla ta, plus cele din Oblio", "Extrasul bancar, pus pe categorii", "Bonuri și facturi citite automat", "Același cont în browser și pe telefon")) e("p") { simbol("check"); t("span", null, t) }
                 }
                 planuri()
                 butonMare("Continuă la plată") { S.fa { mergi("/plata", "plan" to if (anual) "anual" else "lunar") } }
@@ -399,6 +399,7 @@ class ExtrasEcran : Ecran() {
         val t = window.asDynamic().tincontText(f).unsafeCast<Promise<String?>>().await() ?: throw EroareExtras(true)
         val l = ExtrasBancar.citeste(t)
         // Fără Oblio sau fără internet, extrasul merge ca înainte, doar că nu leagă facturile.
+        if (S.proprii == null) try { S.iaFacturare(); S.reiaProprii() } catch (e: Refuz) { if (e.cod == 401) throw e } catch (_: EroareCuMesaj) { }
         if (S.firmaOblio != null && S.facturi == null) try { S.reiaFacturi() } catch (e: Refuz) { if (e.cod == 401) throw e } catch (_: EroareCuMesaj) { }
         propuneri = ReguliExtras.propuneri(l, S.evidenta!!, S.deIncasat)
         alese = propuneri.filter { it.stare == PropunereExtras.Stare.noua && it.sigura }.map { it.id }.toSet()

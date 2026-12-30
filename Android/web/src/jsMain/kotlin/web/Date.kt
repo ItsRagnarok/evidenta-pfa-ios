@@ -12,7 +12,7 @@ import org.w3c.files.Blob
 import ro.evidentapfa.core.*
 
 class EroareCuMesaj(m: String) : Exception(m)
-class Refuz(val cod: Int, m: String) : Exception(m)
+class Refuz(val cod: Int, m: String, /** Ce a mai spus serverul, pe lângă mesaj. */ val date: JsonObject? = null) : Exception(m)
 val Throwable.mesaj get() = if (this is EroareCuMesaj || this is Refuz || this is EroareRegistru || this is EroareExtras) message!! else "Ceva nu a mers. Încearcă din nou."
 
 data class StareCont(val email: String, val accesPana: Long, val abonament: Boolean, val seOpreste: Boolean, val stare: String?, val anual: Boolean, val seTaxeaza: Long, val admin: Boolean = false)
@@ -27,9 +27,9 @@ object Server {
         if (corp != null) antete["Content-Type"] = tip
         val r = try { window.fetch("/web$cale", RequestInit(method = metoda, headers = antete, body = corp, cache = "no-store".asDynamic())).await() } catch (_: Throwable) { throw EroareCuMesaj("Nu ai internet sau serverul nu răspunde. Nu s-a pierdut nimic, încearcă din nou.") }
         if (r.ok) return r
-        val m = try { Json.parseToJsonElement(r.text().await()).jsonObject["eroare"]?.jsonPrimitive?.content } catch (_: Throwable) { null }
+        val j = try { Json.parseToJsonElement(r.text().await()).jsonObject } catch (_: Throwable) { null }; val m = j?.get("eroare")?.jsonPrimitive?.contentOrNull
         if (r.status == 401.toShort()) S.iesit()
-        throw Refuz(r.status.toInt(), m ?: "Serverul nu a putut răspunde acum. Încearcă mai târziu.")
+        throw Refuz(r.status.toInt(), m ?: "Serverul nu a putut răspunde acum. Încearcă mai târziu.", j)
     }
     suspend fun cere(metoda: String, cale: String, corp: JsonObject? = null) = Json.parseToJsonElement(brut(metoda, cale, corp?.toString()).text().await()).jsonObject
 }
@@ -43,7 +43,7 @@ object S {
     val lucru = MainScope()
     /** Administratorul vede aplicația ca un client: starea contului e a clientului, datele sunt inventate și nimic nu pleacă de aici. */
     var previzualizare = false; private set
-    fun arataCa(c: JsonObject) { previzualizare = true; uitaOblio(); documente = emptySet(); evidenta = Exemplu.evidenta(azi); an = azi.an; pune(c); uitaEcranul() }
+    fun arataCa(c: JsonObject) { previzualizare = true; uitaOblio(); proprii = null; facturare = null; documente = emptySet(); evidenta = Exemplu.evidenta(azi); an = azi.an; pune(c); uitaEcranul() }
     var pornita = false
     var cont: StareCont? = null
     var evidenta: Evidenta? = null
@@ -61,7 +61,12 @@ object S {
     var noiOblio: ImportOblio? = null
     /** Facturile din Oblio, așa cum au venit ultima oară; null până la prima citire. */
     var facturi: List<FacturaOblio>? = null
-    val deIncasat get() = facturi?.let { f -> evidenta?.let { FacturaDeIncasat.gaseste(f, it.registru) } }.orEmpty()
+    /** Facturile făcute în ȚinCont, în aceeași formă ca cele din Oblio; null până la prima citire. */
+    var proprii: List<FacturaOblio>? = null
+    var facturare: Facturare? = null
+    val deIncasat get() = (facturi.orEmpty() + proprii.orEmpty()).let { f -> evidenta?.let { FacturaDeIncasat.gaseste(f, it.registru) } }.orEmpty()
+    suspend fun iaFacturare() { facturare = Facturare.dinJson(Server.brut("GET", "/facturare").text().await()) }
+    suspend fun reiaProprii() { proprii = if (facturare?.gata == true) FacturaOblio.lista(Server.brut("GET", "/facturi/lista").text().await()) else emptyList() }
     var netrimise = emptyList<FacturaNetrimisa>()
     private var ultimaOblio = 0L
     val acces get() = (cont?.accesPana ?: 0) > acum()
@@ -69,16 +74,18 @@ object S {
 
     /** Rulează ceva care durează. Cât lucrează, butoanele stau oprite; orice eroare se arată omului. */
     fun fa(f: suspend () -> Unit) {
-        if (lucreaza) return
+        if (lucreaza) { if (incarca) laDeschidere(f); return }
         lucreaza = true; deseneaza()
         lucru.launch { try { f() } catch (e: Throwable) { if (e !is Refuz || e.cod != 401) { if (e.mesaj.startsWith("Ceva")) console.error(e); eroare = e.mesaj } } finally { lucreaza = false; deseneaza() } }
     }
     /** Ce încarcă un ecran când se deschide. Dacă ecranul dinainte încă lucrează, îi așteaptă rândul, altfel ar rămâne gol. */
-    fun laDeschidere(f: suspend () -> Unit) { lucru.launch { while (lucreaza) delay(40); fa(f) } }
+    fun laDeschidere(f: suspend () -> Unit) { lucru.launch { while (lucreaza) delay(40); fa { incarca = true; try { f() } finally { incarca = false } } } }
+    /** Lucrează doar o încărcare, nu ceva cerut de om: ce apasă el între timp așteaptă, nu se pierde. */
+    private var incarca = false
     fun incearca(f: () -> Unit) { try { f() } catch (e: Throwable) { eroare = e.mesaj }; deseneaza() }
     fun spune(t: String) { mesaj = t; deseneaza(); lucru.launch { delay(3_500); if (mesaj == t) { mesaj = null; deseneaza() } } }
 
-    fun iesit() { cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); dialog = null; mesaj = null; an = azi.an; deseneaza() }
+    fun iesit() { cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
     fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true) }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */
@@ -152,6 +159,7 @@ object S {
     }
     /** Marchează încasarea în Oblio. Se uită întâi dacă nu e deja acolo. */
     suspend fun marcheaza(i: IncasareOblio) {
+        if (proprii.orEmpty().any { it.serie == i.serie && it.numar == i.numar }) { Server.brut("POST", "/facturi/incasare", i.json()); return }
         val f = FacturaOblio.lista(Server.brut("GET", "/oblio/factura?serie=${encodeURIComponent(i.serie)}&numar=${encodeURIComponent(i.numar)}").text().await())
         when (i.verifica(f)) {
             IncasareOblio.Verificare.dejaMarcata -> return
@@ -164,8 +172,8 @@ object S {
     suspend fun marcheazaToate(l: List<IncasareOblio>) {
         if (l.isEmpty()) return
         val picate = l.mapNotNull { i -> try { marcheaza(i); null } catch (e: Throwable) { if (e is Refuz && e.cod == 401) throw e; i to e.mesaj } }
-        try { reiaFacturi() } catch (e: Refuz) { if (e.cod == 401) throw e } catch (_: EroareCuMesaj) { }
-        if (picate.isNotEmpty()) eroare = "Încasarea e în registru, dar în Oblio nu s-a marcat: ${picate.joinToString { "${it.first.serie} ${it.first.numar}" }}. ${picate[0].second} Încearcă din nou din Facturi."
+        try { reiaProprii(); if (firmaOblio != null) reiaFacturi() } catch (e: Refuz) { if (e.cod == 401) throw e } catch (_: EroareCuMesaj) { }
+        if (picate.isNotEmpty()) eroare = "Încasarea e în registru, dar pe factură nu s-a marcat: ${picate.joinToString { "${it.first.serie} ${it.first.numar}" }}. ${picate[0].second} Încearcă din nou din Facturi."
     }
     fun pornesteOblio() { lucru.launch { verificaOblio() } }
     /** Încasări noi și facturi netrimise, găsite singure cel mult o dată pe oră. Fără succes nu deranjează. */
@@ -173,6 +181,7 @@ object S {
         if (previzualizare || evidenta == null || !acces || acum() - ultimaOblio < 3_600) return
         ultimaOblio = acum()
         try {
+            iaFacturare(); reiaProprii(); deseneaza()
             iaFirmaOblio(); if (firmaOblio == null) return
             reiaFacturi()
         } catch (_: Exception) { ultimaOblio = 0 }

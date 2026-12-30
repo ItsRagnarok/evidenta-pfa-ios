@@ -4,7 +4,11 @@ import Observation
 import EvidentaCore
 
 extension Zi {
-    static var azi: Zi { Zi(Date()) }
+    /// Ziua din România, oriunde ar fi telefonul: termenele și facturile se țin după ea.
+    static var azi: Zi {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Bucharest") ?? .current
+        let d = c.dateComponents([.year, .month, .day], from: Date()); return Zi(d.year!, d.month!, d.day!)
+    }
     init(_ d: Date) {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: d)
         self.init(c.year!, c.month!, c.day!)

@@ -230,7 +230,7 @@ private struct Planuri: View {
 
 func candva(_ s: Int64) -> String {
     let d = Date(timeIntervalSince1970: TimeInterval(s)), c = Calendar.current.dateComponents([.hour, .minute], from: d)
-    return Abonare.candva(Zi(d), ora: c.hour ?? 0, minut: c.minute ?? 0, azi: .azi)
+    return Abonare.candva(Zi(d), ora: c.hour ?? 0, minut: c.minute ?? 0, azi: Zi(Date()))
 }
 extension Depozit {
     /// Scoate telefonul din cont, după ce tot ce e nou a ajuns acolo. Golirea telefonului o face apelantul.

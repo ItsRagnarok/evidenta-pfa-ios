@@ -100,7 +100,7 @@ const val CONFIDENTIALITATE = "https://tincont.electrofield.ro/confidentialitate
         text = { Text("Pe telefon: ${descrie(d.evidenta)}.\nÎn cont: ${descrie(x)}.\n\nRămâne una singură. Dacă ai adăugat ceva doar în cealaltă, adaugi din nou după aceea.") })
 }
 
-fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.systemDefault()); return Abonare.candva(Zi.din(t.toLocalDate()), t.hour, t.minute, Zi.azi()) }
+fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.systemDefault()); return Abonare.candva(Zi.din(t.toLocalDate()), t.hour, t.minute, Zi.din(java.time.LocalDate.now())) }
 
 @Composable private fun Planuri(anual: Boolean, alege: (Boolean) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     for ((t, sub, a) in listOf(Triple("Un an", Abonare.AN_DETALIU, true), Triple("O lună", "Fără obligații", false))) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(2.dp, if (anual == a) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)).selectable(anual == a) { alege(a) }.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {

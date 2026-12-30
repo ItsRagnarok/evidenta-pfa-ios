@@ -37,7 +37,7 @@ export async function facturare(cerere, env, u, c, k) {
     if (emitent) { r.iban = rand(x.iban, 40).toUpperCase(); r.banca = rand(x.banca, 60); }
     if (r.email && !emailBun(r.email)) nu("Adresa de email nu este corectă."); return r;
   };
-  const vedere = async () => ({ ...await setari(), serii: await serii(), modele: MODELE, culori: CULORI, judete: JUDETE, trimite: sePoate(env) });
+  const vedere = async () => ({ ...await setari(), serii: await serii(), modele: MODELE, culori: CULORI, judete: JUDETE, trimite: sePoate(env), azi: azi() });
   if (ruta === "GET /facturare") return json(await vedere());
   if (ruta === "PUT /facturare") {
     const x = await corp(cerere), e = parte(x.emitent ?? {}, true); if (!e.denumire) nu("Scrie numele tău de pe factură."); e.cui = e.cui.replace(/^RO/, ""); if (!cuiValid(e.cui)) nu("CUI-ul tău nu este corect. Verifică cifrele."); if (!e.adresa || !e.oras || !e.judet) nu("Scrie adresa ta: strada, localitatea și județul.");

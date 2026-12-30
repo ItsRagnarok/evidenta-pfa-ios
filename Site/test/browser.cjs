@@ -74,7 +74,7 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
   // Facturile din Oblio: cine nu a plătit, extras legat de factură, emitere și încasare de mână
   const oblio = async () => (await fetch(U + "/test/oblio")).json(), incasate = async () => (await oblio()).filter((x) => x["collect[type]"]), suna = async (t) => p.getByText(t).first().waitFor();
   await p.goto(U + "/app/#/acasa"); await suna("De încasat: 12.400,00 lei"); await suna("Studio Nord întârzie"); await poza(p, "20-acasa-facturi"); await p.getByRole("link", { name: /De încasat/ }).click();
-  await suna("12.400,00 lei de încasat"); await suna("3 facturi emise"); await suna("Întârziată"); await poza(p, "21-facturi");
+  await suna("12.400,00 lei de încasat"); await suna("3 facturi neplătite"); await suna("Întârziată"); await poza(p, "21-facturi");
   await p.goto(U + "/app/#/extras"); await p.locator("input[type=file]").first().setInputFiles({ name: "extras2.csv", mimeType: "text/csv", buffer: Buffer.from("Data;Partener;Detalii;Debit;Credit;Referinta\n28.12.2026;ATELIER BRAD SRL;plata servicii;;4.000,00;OP77\n29.12.2026;Ion Pop;diverse;;3.200,00;OP78\n") });
   await suna("plătește factura AM 0015"); assert(await p.getByRole("checkbox", { name: /ATELIER BRAD/ }).isChecked()); await poza(p, "22-extras-factura");
   await p.getByRole("button", { name: /Ion Pop/ }).click(); await camp(p, "Factura plătită").selectOption({ label: "AM 0016, Casa Lemn, 3.200,00 lei" }); await but(p, "Gata").click(); await suna("plătește factura AM 0016"); await p.getByRole("checkbox", { name: /Ion Pop/ }).click();

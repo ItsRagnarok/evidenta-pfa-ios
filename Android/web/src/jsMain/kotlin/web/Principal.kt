@@ -27,7 +27,7 @@ private fun ecranul(r: String): Ecran {
     if (S.cont?.admin == true) { if (p[0] == "client") return ClientEcran(id.orEmpty()); if (p[0] == "admin" || S.evidenta == null) return AdminEcran() }
     return when (p[0]) {
         "registru" -> RegistruEcran(id?.toIntOrNull()); "taxe" -> TaxeEcran(); "termene" -> TermeneEcran()
-        "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> SetariEcran(); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "facturi" -> FacturiEcran(); "factura" -> FacturaEcran(id.orEmpty()); "facturanoua" -> FacturaNouaEcran(); "abonament" -> AbonamentEcran()
+        "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> SetariEcran(); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "facturi" -> FacturiEcran(); "factura" -> FacturaEcran(id.orEmpty()); "facturanoua" -> FacturaNouaEcran(); "doc" -> DocumentEcran(id.orEmpty()); "docnou" -> DocumentNouEcran(id); "facturare" -> FacturareEcran(); "produse" -> ProduseEcran(); "produs" -> ProdusEcran(id.orEmpty()); "clienti" -> ClientiEcran(); "clientf" -> ClientFacturaEcran(id.orEmpty()); "abonament" -> AbonamentEcran()
         "termen" -> GhidTermen(id.orEmpty()); "inventar" -> InventarEcran(id?.toIntOrNull() ?: S.azi.an); "declaratie" -> DeclaratieEcran(id?.toIntOrNull() ?: S.an)
         "cumfac" -> CumFacEcran(); "subiect" -> SubiectEcran(id.orEmpty())
         else -> AcasaEcran()

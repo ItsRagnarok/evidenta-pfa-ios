@@ -2,6 +2,7 @@ package ro.evidentapfa.core
 
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /** Dată calendaristică fără oră și fără fus orar. */
@@ -38,7 +39,8 @@ data class Zi(val an: Int, val luna: Int, val zi: Int) : Comparable<Zi> {
         private val fixe = setOf(101, 102, 106, 107, 124, 501, 601, 815, 1130, 1201, 1225, 1226)
         val luni = listOf("ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie")
         fun din(d: LocalDate) = Zi(d.year, d.monthValue, d.dayOfMonth)
-        fun azi() = din(LocalDate.now())
+        /** Ziua din România, oriunde ar fi telefonul: termenele și facturile se țin după ea. */
+        fun azi() = din(LocalDate.now(ZoneId.of("Europe/Bucharest")))
         fun zileInLuna(an: Int, luna: Int) = when (luna) {
             2 -> if ((an % 4 == 0 && an % 100 != 0) || an % 400 == 0) 29 else 28
             4, 6, 9, 11 -> 30

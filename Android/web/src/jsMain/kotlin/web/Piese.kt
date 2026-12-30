@@ -160,5 +160,6 @@ fun copiaza(eticheta: String, text: String) { window.navigator.clipboard.writeTe
 val Subiect.simbolul get() = mapOf("inceput" to "flag", "lunar" to "event_available", "factura" to "description", "efactura" to "send", "numerar" to "payments", "cheltuieli" to "shopping_cart", "mixt" to "directions_car", "echipament" to "computer", "strain" to "public",
     "final" to "inventory_2", "regim" to "swap_horiz", "tva" to "speed", "greseala" to "undo", "inchid" to "pause_circle", "control" to "folder")[id] ?: "help_outline"
 fun ziua(s: Long): String { val d = kotlin.js.Date(s * 1000.0); return Zi(d.getFullYear(), d.getMonth() + 1, d.getDate()).text }
-fun candva(s: Long): String { val d = kotlin.js.Date(s * 1000.0); return Abonare.candva(Zi(d.getFullYear(), d.getMonth() + 1, d.getDate()), d.getHours(), d.getMinutes(), S.azi) }
+/** Ora și ziua de pe ceasul omului, nu neapărat cele din România. */
+fun candva(s: Long): String { val d = kotlin.js.Date(s * 1000.0); return Abonare.candva(Zi(d.getFullYear(), d.getMonth() + 1, d.getDate()), d.getHours(), d.getMinutes(), kotlin.js.Date().let { Zi(it.getFullYear(), it.getMonth() + 1, it.getDate()) }) }
 fun ramas(pana: Long): String { val m = (pana - acum()).coerceAtLeast(0) / 60; return if (m >= 2 * 1440) "încă ${m / 1440} zile" else if (m >= 120) "încă ${m / 60} ore" else "încă $m minute" }

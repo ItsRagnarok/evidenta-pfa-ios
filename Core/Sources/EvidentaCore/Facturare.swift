@@ -30,6 +30,9 @@ public struct NumeCheie: Codable, Equatable, Sendable, Identifiable { public let
 public struct Facturare: Codable, Equatable, Sendable {
     public var gata: Bool, emitent: ParteFactura, model: String, culoare: String, mentiuni: String, scadentaZile: Int, stoc: Bool, um: String
     public var sigla: String?, serii: [SerieFacturare], modele: [NumeCheie], culori: [String], judete: [String: String], trimite: Bool
+    /// Ziua din România, spusă de server: telefonul poate fi pe alt fus orar.
+    public var azi: String?
+    public func ziua(_ telefon: Zi) -> Zi { azi.flatMap { Zi(iso: $0) } ?? telefon }
     public func seriiDe(_ tip: String) -> [SerieFacturare] { serii.filter { $0.tip == tip && !$0.inchisa } }
     /// Ce lipsește ca să se poată emite; nil dacă e tot.
     public var lipsa: String? {

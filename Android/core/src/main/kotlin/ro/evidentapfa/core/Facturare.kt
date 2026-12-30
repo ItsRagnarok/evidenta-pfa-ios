@@ -23,7 +23,9 @@ private val citire = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 @Serializable data class Facturare(
     val gata: Boolean = false, val emitent: ParteFactura = ParteFactura(), val model: String = "clasic", val culoare: String = "#2337e0", val mentiuni: String = "", val scadentaZile: Int = 10, val stoc: Boolean = false, val um: String = "buc",
     val sigla: String? = null, val serii: List<SerieFacturare> = emptyList(), val modele: List<NumeCheie> = emptyList(), val culori: List<String> = emptyList(), val judete: Map<String, String> = emptyMap(), val trimite: Boolean = false,
+    /** Ziua din România, spusă de server: telefonul poate fi pe alt fus orar. */ val azi: String? = null,
 ) {
+    fun ziua(telefon: Zi) = azi?.let(Zi::iso) ?: telefon
     fun seriiDe(tip: String) = serii.filter { it.tip == tip && !it.inchisa }
     fun json() = buildJsonObject { put("emitent", Json.encodeToJsonElement(ParteFactura.serializer(), emitent)); put("model", model); put("culoare", culoare); put("mentiuni", mentiuni); put("scadentaZile", scadentaZile); put("stoc", stoc); put("um", um) }.toString()
     /** Ce lipsește ca să se poată emite; null dacă e tot. */
