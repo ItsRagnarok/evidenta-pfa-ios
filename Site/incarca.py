@@ -1,7 +1,7 @@
 """Încarcă fișierele site-ului în Cloudflare Pages și scrie manifestul: python3 incarca.py <folder> <fișier cu permisul temporar>."""
 import base64, hashlib, json, os, sys, time, urllib.request
 dosar, permis = sys.argv[1], open(sys.argv[2]).read().strip()
-TIP = {".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".txt": "text/plain", ".json": "application/json", ".apk": "application/vnd.android.package-archive",
+TIP = {".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain", ".json": "application/json", ".apk": "application/vnd.android.package-archive",
        ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".gz": "application/octet-stream", ".pfb": "application/octet-stream", ".ttf": "font/ttf"}
 def cere(cale, corp):
     r = urllib.request.Request("https://api.cloudflare.com/client/v4/pages/assets/" + cale, json.dumps(corp).encode(), {"Authorization": "Bearer " + permis, "Content-Type": "application/json", "User-Agent": "tincont-site"})
