@@ -14,6 +14,7 @@ struct Acasa: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         if e.profil.regim == .real { real(s, t?.total ?? .zero) } else { norma(e, s.venitBrut, t) }
+                        if let s = depozit.cont.stare, !s.abonament { anuntAbonament(s) }
                         if let i = depozit.noiOblio { anuntOblio(i) }
                         DeFacut(evidenta: e)
                         VStack(alignment: .leading, spacing: 10) {
@@ -34,17 +35,20 @@ struct Acasa: View {
 
     private func anuntOblio(_ i: ImportOblio) -> some View {
         let noi = i.propuneri.filter { $0.stare == .noua }
-        return Button { abonament.cuAcces { oblio = true } } label: {
+        return anunt(noi.count == 1 ? "O încasare nouă în Oblio" : "Încasări noi în Oblio: \(noi.count)", "\(noi.reduce(Bani.zero) { $0 + $1.suma }.text) lei. Verifică și adaugă.", "anunt-oblio") { abonament.cuAcces { oblio = true } }
+    }
+    private func anuntAbonament(_ s: StareCont) -> some View {
+        anunt(depozit.cont.acces ? "Perioada gratuită: \(ramas(s.accesPana))" : "Perioada gratuită s-a încheiat", depozit.cont.acces ? "Vezi abonamentul" : "Datele sunt în siguranță. Alege un abonament ca să continui.", "anunt-abonament") { abonament.arataOferta = true }
+    }
+    private func anunt(_ titlu: String, _ text: String, _ id: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) {
             HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(noi.count == 1 ? "O încasare nouă în Oblio" : "Încasări noi în Oblio: \(noi.count)").font(.headline)
-                    Text("\(noi.reduce(Bani.zero) { $0 + $1.suma }.text) lei. Verifică și adaugă.").font(.subheadline)
-                }
+                VStack(alignment: .leading, spacing: 3) { Text(titlu).font(.headline); Text(text).font(.subheadline) }
                 Spacer(); Image(systemName: "chevron.right").font(.headline)
             }
             .foregroundStyle(Color.cerneala).padding(16).background(Color.pal, in: .rect(cornerRadius: 18)).contentShape(.rect)
         }
-        .buttonStyle(.plain).padding(.horizontal, 20).accessibilityIdentifier("anunt-oblio")
+        .buttonStyle(.plain).padding(.horizontal, 20).accessibilityIdentifier(id)
     }
 
     private func urmatoarele(_ e: Evidenta) -> [Termen] {

@@ -19,6 +19,7 @@ struct SetariView: View {
     var body: some View {
         NavigationStack {
             Form {
+                SectiuneCont()
                 if let b = Binding($ciorna) {
                     Section("Activitate") {
                         TextField("Nume", text: b.nume)
@@ -41,7 +42,7 @@ struct SetariView: View {
                     } header: { Text("Situația ta") } footer: { Text("Ultima opțiune: pornește-o dacă plătești CASS și pentru venituri din chirii, dividende sau dobânzi de cel puțin 6 salarii minime pe an.") }
                     salariu(b)
                     if b.wrappedValue.profil.regim == .real { pierderi(b) }
-                    if abonament.seVinde {
+                    if abonament.seVinde, !abonament.dinCont {
                         Section("Abonament") {
                             if abonament.activ { LabeledContent("ȚinCont Pro", value: "Activ"); Link("Gestionează abonamentul", destination: URL(string: "https://apps.apple.com/account/subscriptions")!) }
                             else { Button("Vezi ȚinCont Pro") { oferta = true } }
@@ -53,7 +54,7 @@ struct SetariView: View {
                         Button("Restaurează dintr-o copie") { alegeFisier = true }
                     } header: { Text("Copie de siguranță") } footer: { Text("Copia conține registrul și setările, fără pozele bonurilor. Păstreaz-o într-un loc sigur, pentru că nu este criptată.") }
                     Section {
-                        NavigationLink { StergeTotView() } label: { Text("Șterge toate datele").foregroundStyle(.red) }
+                        NavigationLink { StergeTotView() } label: { Text(depozit.cont.stare == nil ? "Șterge toate datele" : "Șterge contul și toate datele").foregroundStyle(.red) }
                     } footer: { Text("ȚinCont, versiunea \(Self.versiune)").accessibilityIdentifier("versiune") }
                 }
             }
@@ -159,19 +160,25 @@ private struct AngajareCampuri: View {
 struct StergeTotView: View {
     @Environment(Depozit.self) private var depozit
     @State private var inteles = false
+    @State private var lucreaza = false
     @State private var eroare: String?
+    private func sterge() {
+        lucreaza = true
+        Task { defer { lucreaza = false }; do { try await depozit.cont.stergeCont(); try depozit.stergeTot() } catch { eroare = "Ștergerea nu s-a terminat. \(error.mesajCont)" } }
+    }
     var body: some View {
         Form {
-            Section("Se șterg de pe telefon") {
+            Section(depozit.cont.stare == nil ? "Se șterg de pe telefon" : "Se șterg de pe telefon și din cont") {
                 Label("Registrul, cu \(depozit.evidenta?.registru.operatiuni.count ?? 0) operațiuni", systemImage: "list.bullet")
                 Label("Documentele și pozele atașate", systemImage: "paperclip")
                 Label("Contul Oblio salvat în aplicație", systemImage: "key")
                 Label("Profilul, setările și notificările", systemImage: "gearshape")
+                if let s = depozit.cont.stare { Label("Contul \(s.email), iar abonamentul se oprește", systemImage: "person.crop.circle") }
             }
             Section { if let e = depozit.evidenta { LinkExport("Exportă întâi o copie", e, .copie(azi: depozit.azi)) } } footer: { Text("Copia are registrul și setările, fără documentele atașate. Actele contabile trebuie păstrate mai mulți ani, chiar dacă nu mai folosești aplicația.") }
             Section {
                 Toggle("Am înțeles că nu se mai pot recupera", isOn: $inteles)
-                Button("Șterge tot", role: .destructive) { do { try depozit.stergeTot() } catch { eroare = "Ștergerea nu s-a terminat. \(error.localizedDescription)" } }.disabled(!inteles)
+                Button("Șterge tot", role: .destructive) { sterge() }.disabled(!inteles || lucreaza)
             } footer: { Text("Facturile din contul tău Oblio nu sunt atinse.") }
         }
         .navigationTitle("Șterge toate datele").navigationBarTitleDisplayMode(.inline)

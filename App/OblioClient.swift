@@ -113,7 +113,7 @@ struct ClientOblio: Sendable {
 }
 
 /// O redirecționare ar putea trimite cheia la altă adresă, așa că nu urmăm niciuna.
-private final class FaraRedirectionari: NSObject, URLSessionTaskDelegate {
+final class FaraRedirectionari: NSObject, URLSessionTaskDelegate {
     func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest: URLRequest) async -> URLRequest? { nil }
 }
 

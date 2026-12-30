@@ -26,9 +26,12 @@ final class Depozit {
     /// Document trimis din altă aplicație, care așteaptă să fie adăugat ca plată.
     var primit: Data?
     private let fisier: URL?   // nil = doar în memorie (demo și teste)
+    let cont: Cont
+    /// Crește la fiecare document adăugat sau șters, ca listele să se redeseneze.
+    private var versiuneDocumente = 0
 
-    init(evidenta: Evidenta?, azi: Zi, fisier: URL?) {
-        self.evidenta = evidenta; self.azi = azi; self.an = azi.an; self.fisier = fisier
+    init(evidenta: Evidenta?, azi: Zi, fisier: URL?, cont: Cont? = nil) {
+        self.cont = cont ?? .oprit; self.evidenta = evidenta; self.azi = azi; self.an = azi.an; self.fisier = fisier
     }
 
     static func laPornire() -> Depozit {
@@ -36,9 +39,19 @@ final class Depozit {
         let a = ProcessInfo.processInfo.arguments
         if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); return Depozit(evidenta: e, azi: Zi(2026, 12, 23), fisier: nil) }
         if a.contains("-gol") { return Depozit(evidenta: nil, azi: Zi(2026, 12, 23), fisier: nil) }
+        // Contul, cu un server de probă și un dosar separat.
+        if let s = IntrareGoogle.argument("-server") {
+            let dosar = URL.applicationSupportDirectory.appending(path: "proba")
+            if a.contains("-curat") { try? FileManager.default.removeItem(at: dosar) }
+            return dinDosar(dosar, ContTelefon.creeaza(server: s + "/api", dosar: dosar, seif: "cont-proba"))
+        }
         #endif
-        let f = URL.applicationSupportDirectory.appending(path: "evidenta.json")
-        let d = Depozit(evidenta: nil, azi: .azi, fisier: f)
+        let dosar = URL.applicationSupportDirectory
+        return dinDosar(dosar, ContTelefon.creeaza(server: ContTelefon.server.isEmpty || ContTelefon.clientGoogle.isEmpty ? nil : ContTelefon.server, dosar: dosar))
+    }
+    private static func dinDosar(_ dosar: URL, _ cont: Cont) -> Depozit {
+        let f = dosar.appending(path: "evidenta.json")
+        let d = Depozit(evidenta: nil, azi: .azi, fisier: f, cont: cont)
         guard FileManager.default.fileExists(atPath: f.path) else {
             // Keychain supraviețuiește dezinstalării; la o instalare nouă nu păstrăm cheia veche.
             try? SeifOblio.sterge()
@@ -52,6 +65,11 @@ final class Depozit {
     /// Salvează întâi pe disc; dacă scrierea eșuează, evidența din memorie rămâne cea veche.
     func inlocuieste(_ noua: Evidenta) throws {
         guard eroareCitire == nil else { throw CocoaError(.fileReadCorruptFile) }
+        guard cont.acces else { throw EroareCont("Perioada gratuită sau abonamentul s-a încheiat. Datele rămân în cont; ca să adaugi sau să modifici, alege un abonament din Setări.") }
+        try scrie(noua)
+        cont.schimbat()
+    }
+    private func scrie(_ noua: Evidenta) throws {
         if let fisier {
             try FileManager.default.createDirectory(at: fisier.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(noua).write(to: fisier, options: [.atomic, .completeFileProtection])
@@ -69,10 +87,13 @@ final class Depozit {
     // MARK: Poze de bonuri
     private var dosarBonuri: URL? { fisier?.deletingLastPathComponent().appending(path: "bonuri") }
     func pozaBon(_ id: Int) -> URL? {
+        _ = versiuneDocumente
         guard let dosar = dosarBonuri else { return nil }
         return ["jpg", "pdf"].map { dosar.appending(path: "\(id).\($0)") }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
-    func salveazaPoza(_ d: Data, id: Int) throws {
+    func salveazaPoza(_ d: Data, id: Int) throws { try scrieDocument(d, id: id); cont.documentSchimbat(id) }
+    private func scrieDocument(_ d: Data, id: Int) throws {
+        defer { versiuneDocumente += 1 }
         guard let dosarBonuri else { return }
         try FileManager.default.createDirectory(at: dosarBonuri, withIntermediateDirectories: true)
         try d.write(to: dosarBonuri.appending(path: "\(id).\(d.estePDF ? "pdf" : "jpg")"), options: [.atomic, .completeFileProtection])
@@ -132,7 +153,19 @@ final class Depozit {
     /// Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic.
     func sterge(_ id: Int) throws {
         try modifica { try $0.sterge(id) }
+        if pozaBon(id) != nil { cont.documentSchimbat(id) }
+        defer { versiuneDocumente += 1 }
         while let u = pozaBon(id) { do { try FileManager.default.removeItem(at: u) } catch { return } }
+    }
+}
+
+extension Depozit: RegistruLocal {
+    func dinCont(_ e: Evidenta) throws { try scrie(e); eroareCitire = nil }
+    func document(_ id: Int) -> Data? { pozaBon(id).flatMap { try? Data(contentsOf: $0) } }
+    func documentDinCont(_ d: Data, id: Int) throws { try scrieDocument(d, id: id) }
+    func stergeDocumentele() throws {
+        defer { versiuneDocumente += 1 }
+        if let d = dosarBonuri, FileManager.default.fileExists(atPath: d.path) { try FileManager.default.removeItem(at: d) }
     }
 }
 

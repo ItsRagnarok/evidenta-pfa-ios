@@ -11,7 +11,11 @@ final class Abonament {
     /// Adevărat doar în versiunea instalată din App Store sau TestFlight. La instalarea directă nu există magazin, deci totul e deschis.
     private(set) var seVinde = Abonament.dinMagazin
     var arataOferta = false
-    var acces: Bool { activ || !seVinde }
+    /// Când există cont, accesul vine din el: perioada gratuită sau abonamentul plătit, pe orice dispozitiv.
+    @ObservationIgnored weak var cont: Cont?
+    var acces: Bool { if let cont, cont.pornit { return cont.acces || activ }; return activ || !seVinde }
+    /// Oferta din App Store doar când nu e cont; altfel, abonamentul contului.
+    var dinCont: Bool { cont?.pornit == true }
 
     /// Instalările directe (Sideloadly, Xcode) au în pachet un profil de instalare; cele din App Store și TestFlight nu.
     /// Nu întrebăm StoreKit: fără cont Apple pe telefon, ar cere autentificare la fiecare deschidere.
@@ -65,7 +69,7 @@ struct OfertaView: View {
     }
 
     private static let termeni = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-    private static let confidentialitate = URL(string: "https://github.com/ItsRagnarok/evidenta-pfa-ios/blob/main/CONFIDENTIALITATE.md")!
+    private static let confidentialitate = Adrese.confidentialitate
 
     private var prezentare: some View {
         VStack(alignment: .leading, spacing: 14) {

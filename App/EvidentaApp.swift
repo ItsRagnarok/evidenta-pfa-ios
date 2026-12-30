@@ -6,7 +6,7 @@ struct EvidentaApp: App {
     @State private var depozit = Depozit.laPornire()
     @State private var abonament = Abonament()
     var body: some Scene {
-        WindowGroup { Radacina().environment(depozit).environment(abonament).task { await abonament.porneste() }.preferredColorScheme(Self.aspectTest) }
+        WindowGroup { Radacina().environment(depozit).environment(abonament).onAppear { abonament.cont = depozit.cont }.task { await abonament.porneste() }.preferredColorScheme(Self.aspectTest) }
     }
 }
 
@@ -33,6 +33,8 @@ struct Radacina: View {
             if let e = depozit.eroareCitire {
                 ContentUnavailableView("Evidența nu poate fi citită", systemImage: "exclamationmark.triangle",
                     description: Text("Fișierul a rămas neatins pe telefon. Nu șterge aplicația. \(e)"))
+            } else if !depozit.cont.conectat {
+                Intrare()
             } else if let ev = depozit.evidenta {
                 // Înainte de prima deblocare nu desenăm nimic; după aceea ecranul rămâne viu sub blocare.
                 if ev.blocare && paznic?.aFostDeblocat != true { Color(.systemBackground).ignoresSafeArea() } else { Principal() }
@@ -40,7 +42,14 @@ struct Radacina: View {
                 Pornire()
             }
         }
+        .modifier(AlegeVarianta())
+        // Pleacă în cont la scurt timp după ultima schimbare.
+        .task(id: depozit.cont.schimbari) {
+            guard depozit.cont.schimbari > 0, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
+            await depozit.cont.sincronizeaza(depozit)
+        }
         .onOpenURL { u in
+            if u.scheme == "tincont" { return }   // întoarcerea de la plată: starea contului se citește oricum la deschidere
             // Fișierul primit este o copie în Inbox; după citire nu mai avem nevoie de ea.
             defer { if u.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: u) } }
             do { depozit.primit = try Atasament.dinFisier(u) } catch { eroareDocument = error.localizedDescription }
@@ -51,9 +60,17 @@ struct Radacina: View {
             let activat = depozit.evidenta?.blocare == true
             if paznic == nil { paznic = Self.paznicNou(activat) }
             paznic?.faza(f, activat: activat)
-            if f == .active, paznic?.blocat == false, abonament.acces { Task { await depozit.verificaOblio() } }
+            if f == .active, paznic?.blocat == false { verifica() }
+            if f == .background, depozit.cont.nesalvat { terminaInFundal() }
         }
-        .onChange(of: paznic?.blocat) { _, b in if b == false, abonament.acces { Task { await depozit.verificaOblio() } } }
+        .onChange(of: paznic?.blocat) { _, b in if b == false { verifica() } }
+    }
+
+    private func verifica() { Task { await depozit.cont.sincronizeaza(depozit); if abonament.acces { await depozit.verificaOblio() } } }
+    /// iOS mai lasă câteva secunde ca ultima schimbare să ajungă în cont.
+    private func terminaInFundal() {
+        let t = UIApplication.shared.beginBackgroundTask()
+        Task { await depozit.cont.sincronizeaza(depozit); UIApplication.shared.endBackgroundTask(t) }
     }
 
     #if DEBUG
@@ -83,14 +100,14 @@ struct Principal: View {
             Tab("Termene", systemImage: "calendar") { TermeneView() }
         }
         .tabViewBottomAccessory {
-            Button { cerere = Cerere() } label: {
+            Button { if depozit.cont.acces { cerere = Cerere() } else { abonament.arataOferta = true } } label: {
                 Label("Adaugă încasare sau plată", systemImage: "plus").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("adauga")
         }
         .sheet(item: $cerere, onDismiss: preia) { AdaugaView(primit: $0.document) }
-        .sheet(isPresented: Bindable(abonament).arataOferta) { OfertaView() }
+        .sheet(isPresented: Bindable(abonament).arataOferta) { if abonament.dinCont { AbonamentContView() } else { OfertaView() } }
         .onAppear(perform: preia)
         .onChange(of: depozit.primit) { preia() }
     }
