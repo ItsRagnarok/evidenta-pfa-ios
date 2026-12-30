@@ -49,7 +49,8 @@ struct Radacina: View {
             await depozit.cont.sincronizeaza(depozit)
         }
         .onOpenURL { u in
-            if u.scheme == "tincont" { return }   // întoarcerea de la plată: starea contului se citește oricum la deschidere
+            // De la plată nu e nimic de făcut: starea contului se citește oricum la deschidere.
+            if u.scheme == "tincont" { if u.host() == "intra" { depozit.intoarcere = u }; return }
             // Fișierul primit este o copie în Inbox; după citire nu mai avem nevoie de ea.
             defer { if u.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: u) } }
             do { depozit.primit = try Atasament.dinFisier(u) } catch { eroareDocument = error.localizedDescription }

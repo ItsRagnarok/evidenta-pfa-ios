@@ -78,6 +78,11 @@ const poza = (p, n) => p.screenshot({ path: `${P}/${n}.png` });
   await p.locator("header .meniu summary").click(); await but(p, "Închide luna").click(); await p.locator("dialog").getByRole("button", { name: "Închide luna" }).click(); await p.getByText("Corectezi doar prin stornare").waitFor();
   await p.goto(U + "/app/#/setari"); const [d] = await Promise.all([p.waitForEvent("download"), but(p, "Descarcă o copie").click()]); JSON.parse(fs.readFileSync(await d.path(), "utf8"));
 
+  // Intrarea pe iPhone: din pagină în aplicație, cu cod legat de secretul ei
+  { const secret = "x".repeat(43), sha = require("node:crypto").createHash("sha256").update(secret).digest("hex"), t = await nou({ storageState: await p.context().storageState() }); let cod;
+    await t.goto(`${U}/app/#/telefon/${sha}`); await poza(t, "12-telefon"); t.on("request", (r) => { if (r.url().startsWith("tincont:")) cod = r.url(); }); const [r] = await Promise.all([t.waitForResponse((r) => r.url().endsWith("/web/telefon")), but(t, "Continuă în aplicație").click()]);
+    const j = await api("POST", "/telefon/intra", null, { cod: (await r.json()).cod, secret, dispozitiv: "iPhone" }); assert.equal(j.cont.email, "ana@gmail.com"); console.log("intrarea pe iPhone: bine"); }
+
   // Alt cont nu vede nimic; perioada încheiată lasă doar citirea
   const z = await nou(); await z.addInitScript(() => { window.emailProba = "ion@gmail.com"; }); await z.goto(U + "/app/"); await but(z, "Continuă cu Google").click(); await z.getByRole("heading", { name: "Ce formă ai?" }).waitFor(); console.log("alt cont: gol");
   for (const h of [{}, { "X-TinCont": "1", Origin: "https://rau.ro" }]) assert.equal((await fetch(U + "/web/cont", { headers: h })).status, 403);

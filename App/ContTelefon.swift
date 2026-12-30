@@ -1,5 +1,4 @@
 import SwiftUI
-import AuthenticationServices
 import CryptoKit
 import Security
 import EvidentaCore
@@ -7,7 +6,6 @@ import EvidentaCore
 /// Leagă contul de telefon: internetul, Keychain și fișierele.
 @MainActor enum ContTelefon {
     static let server = Bundle.main.object(forInfoDictionaryKey: "ServerCont") as? String ?? ""
-    static let clientGoogle = Bundle.main.object(forInfoDictionaryKey: "ClientGoogle") as? String ?? ""
 
     /// nil la server = doar pe telefon, fără cont.
     static func creeaza(server: String?, dosar: URL, seif: String = "cont") -> Cont {
@@ -62,48 +60,40 @@ import EvidentaCore
     }
 }
 
-/// Intrarea cu Google prin fereastra sigură a sistemului. Aplicația nu vede parola; primește doar un bilet cu adresa de email.
-@MainActor enum IntrareGoogle {
-    /// nil dacă omul a închis fereastra.
-    static func cere(_ sesiune: WebAuthenticationSession) async throws -> (email: String, bilet: String)? {
-        #if DEBUG
-        // În teste, serverul de probă dă biletul în locul Google.
-        if let e = argument("-bilet-proba"), let s = argument("-server"), let u = URL(string: "\(s)/test/bilet?email=\(e)") {
-            return (e, String(decoding: try await URLSession.shared.data(from: u).0, as: UTF8.self))
-        }
-        #endif
-        let client = ContTelefon.clientGoogle
-        let schema = client.split(separator: ".").reversed().joined(separator: ".")
-        let intoarcere = "\(schema):/oauth2redirect", secret = aleator(), stare = aleator(), unic = aleator()
-        var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
-        c.queryItems = [("client_id", client), ("redirect_uri", intoarcere), ("response_type", "code"), ("scope", "openid email"), ("state", stare), ("nonce", unic),
-                        ("code_challenge", b64(Data(SHA256.hash(data: Data(secret.utf8))))), ("code_challenge_method", "S256"), ("prompt", "select_account"), ("hl", "ro")].map { URLQueryItem(name: $0.0, value: $0.1) }
-        let raspuns: URL
-        do { raspuns = try await sesiune.authenticate(using: c.url!, callback: .customScheme(schema), additionalHeaderFields: [:]) }
-        catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin { return nil }
-        let q = URLComponents(url: raspuns, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        func v(_ n: String) -> String? { q.first { $0.name == n }?.value }
-        let refuz = EroareCont("Google nu a confirmat contul. Încearcă din nou.")
-        if v("error") == "access_denied" { return nil }
-        guard v("state") == stare, let cod = v("code") else { throw refuz }
-
-        var r = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
-        r.httpMethod = "POST"; r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        r.httpBody = Data(FormularOblio.codifica([("client_id", client), ("code", cod), ("code_verifier", secret), ("grant_type", "authorization_code"), ("redirect_uri", intoarcere)]).utf8)
-        let (d, h) = try await URLSession.shared.data(for: r)
-        struct Raspuns: Decodable { let id_token: String }
-        struct Bilet: Decodable { let email: String, nonce: String }
-        guard (h as? HTTPURLResponse)?.statusCode == 200, let b = try? JSONDecoder().decode(Raspuns.self, from: d).id_token,
-              let mijloc = b.split(separator: ".").dropFirst().first, let date = dinB64(String(mijloc)), let x = try? JSONDecoder().decode(Bilet.self, from: date), x.nonce == unic else { throw refuz }
-        return (x.email, b)
+/// Intrarea prin pagina ȚinCont din browser, unde merge contul Google. Aplicația nu vede nici parola, nici biletul Google:
+/// primește un cod bun 5 minute, o singură dată și doar pentru secretul ținut aici.
+@MainActor enum IntrareBrowser {
+    private static let cheie = "intrare-secret"
+    static func adresa() -> URL {
+        let secret = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()
+        // Rămâne și dacă iOS închide aplicația cât ești în browser.
+        UserDefaults.standard.set(secret, forKey: cheie)
+        return URL(string: "https://tincont.electrofield.ro/app/#/telefon/\(amprenta(secret))")!
     }
-    private static func aleator() -> String { b64(Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })) }
-    private static func b64(_ d: Data) -> String { d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
-    private static func dinB64(_ s: String) -> Data? {
-        let t = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        return Data(base64Encoded: t + String(repeating: "=", count: (4 - t.count % 4) % 4))
+    private static func amprenta(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
+    /// Codul și secretul lui, dacă adresa vine de la pagina de intrare.
+    static func cod(din u: URL) -> (cod: String, secret: String)? {
+        guard u.scheme == "tincont", u.host() == "intra", let c = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "cod" })?.value,
+              let s = UserDefaults.standard.string(forKey: cheie) else { return nil }
+        return (c, s)
     }
+    static func terminata() { UserDefaults.standard.removeObject(forKey: cheie) }
     #if DEBUG
+    /// În teste, serverul de probă ține locul paginii din browser.
+    static func deProba() async throws -> URL? {
+        guard let e = argument("-bilet-proba"), let s = argument("-server") else { return nil }
+        let provocare = adresa().absoluteString.split(separator: "/").last.map(String.init) ?? ""
+        func cere(_ cale: String, _ corp: [String: String], _ token: String?) async throws -> [String: Any] {
+            var r = URLRequest(url: URL(string: s + "/api" + cale)!)
+            r.httpMethod = "POST"; r.httpBody = try JSONEncoder().encode(corp)
+            if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            return try JSONSerialization.jsonObject(with: try await URLSession.shared.data(for: r).0) as? [String: Any] ?? [:]
+        }
+        let bilet = String(decoding: try await URLSession.shared.data(from: URL(string: "\(s)/test/bilet?email=\(e)")!).0, as: UTF8.self)
+        let token = try await cere("/google", ["bilet": bilet], nil)["token"] as? String
+        let cod = try await cere("/telefon", ["provocare": provocare], token)["cod"] as? String ?? ""
+        return URL(string: "tincont://intra?cod=\(cod)")
+    }
     static func argument(_ n: String) -> String? { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: n).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
     #endif
 }

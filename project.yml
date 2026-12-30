@@ -10,8 +10,6 @@ settings:
     SWIFT_VERSION: "6.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Clientul Google de tip iOS. Gol: aplicația rămâne doar pe telefon, fără cont.
-    GOOGLE_IOS: ""
     TARGETED_DEVICE_FAMILY: "1"
 targets:
   EvidentaPFA:
@@ -33,7 +31,6 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         LSSupportsOpeningDocumentsInPlace: false
         ServerCont: https://tincont.electrofield.ro/api
-        ClientGoogle: $(GOOGLE_IOS)
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         CFBundleURLTypes: [{ CFBundleURLName: ro.tincont, CFBundleURLSchemes: [tincont] }]
         CFBundleDocumentTypes:

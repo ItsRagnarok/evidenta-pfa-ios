@@ -13,7 +13,7 @@ private actor ServerFals {
         func j(_ x: Any, _ cod: Int = 200) -> (Int, Data) { (cod, try! JSONSerialization.data(withJSONObject: x)) }
         let corp = b.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         func vedere(_ e: String) -> [String: Any] { ["email": e, "accesPana": accesPana, "proba": true, "abonament": false, "seOpreste": false, "revizie": conturi[e]!.revizie] }
-        if cale == "/google" { let e = corp["bilet"] as! String, t = UUID().uuidString; sesiuni[t] = e; if conturi[e] == nil { conturi[e] = (0, nil, [:]) }; return j(["token": t, "cont": vedere(e)]) }
+        if cale == "/telefon/intra" { let e = Cont.email(dinCod: corp["cod"] as! String)!, t = UUID().uuidString; sesiuni[t] = e; if conturi[e] == nil { conturi[e] = (0, nil, [:]) }; return j(["token": t, "cont": vedere(e)]) }
         guard let e = t.flatMap({ sesiuni[$0] }) else { return j(["eroare": "Intră din nou în cont."], 401) }
         let id = Int(cale.split(separator: "/").last ?? "")
         switch (m, id == nil ? cale : "/documente/id") {
@@ -44,7 +44,7 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
     func document(_ id: Int) -> Data? { bonuri[id] }
     func documentDinCont(_ d: Data, id: Int) throws { bonuri[id] = d }
     func stergeDocumentele() throws { bonuri = [:] }
-    func intra(_ e: String) async throws { try await cont.intraGoogle(email: e, bilet: e, dispozitiv: "Test", areEvidenta: evidenta != nil); await sinc() }
+    func intra(_ e: String) async throws { try await cont.intra(cod: Data(#"{"e":"\#(e)"}"#.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "") + ".semn", secret: "s", dispozitiv: "Test", areEvidenta: evidenta != nil); await sinc() }
     func sinc() async { await cont.sincronizeaza(self) }
     @discardableResult func plata(_ nume: String, bon: Data? = nil) throws -> Int {
         let id = try evidenta!.plata(data: Zi(2026, 5, 5), document: nume, explicatie: nume, suma: .lei(10), mod: .banca, categorie: .servicii)

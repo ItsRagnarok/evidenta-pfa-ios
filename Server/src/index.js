@@ -108,6 +108,24 @@ async function intraGoogle(cerere, env) {
   }
   return sesiuneNoua(env, c, x.dispozitiv);
 }
+// Intrarea pe iPhone prin browser: pagina dă un cod bun 5 minute și o singură dată, legat de un secret pe care îl știe doar aplicația care l-a cerut.
+async function codTelefon(cerere, env, c) {
+  const p = String((await corp(cerere)).provocare ?? "");
+  if (!/^[0-9a-f]{64}$/.test(p)) throw new Eroare(400, "Cerere greșită.");
+  const d = btoa(String.fromCharCode(...text.encode(JSON.stringify({ c: c.id, e: c.email, p, x: acum() + 300 })))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return json({ cod: `${d}.${await hmac(env.CHEIE_DATE, `telefon:${d}`)}` });
+}
+async function intraTelefon(cerere, env) {
+  const x = await corp(cerere), [d, s] = String(x.cod ?? "").split("."), nu = () => new Eroare(403, "Codul de intrare nu este bun sau a expirat. Încearcă din nou.");
+  await limiteaza(env, `intra-ip:${await sha(cerere.headers.get("CF-Connecting-IP") ?? "")}`, 60, ORA);
+  if (!d || !s || !egale(s, await hmac(env.CHEIE_DATE, `telefon:${d}`))) throw nu();
+  const v = dinJWT(d);
+  if (v.x < acum() || v.p !== await sha(String(x.secret ?? ""))) throw nu();
+  try { await limiteaza(env, `bilet:${s}`, 1, ORA); } catch { throw nu(); }
+  const c = await env.DB.prepare("SELECT * FROM conturi WHERE id = ?").bind(v.c).first();
+  if (!c) throw nu();
+  return sesiuneNoua(env, c, x.dispozitiv);
+}
 async function sesiuneNoua(env, cont, dispozitiv) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32))), t = acum();
   await env.DB.prepare("INSERT INTO sesiuni (amprenta, cont, dispozitiv, creata, folosita) VALUES (?, ?, ?, ?, ?)").bind(await sha(token), cont.id, String(dispozitiv ?? "Telefon").slice(0, 60), t, t).run();
@@ -316,6 +334,7 @@ async function raspunde(cerere, env) {
     case "POST /cod": return trimiteCod(cerere, env);
     case "POST /intra": return intra(cerere, env);
     case "POST /google": return intraGoogle(cerere, env);
+    case "POST /telefon/intra": return intraTelefon(cerere, env);
     case "POST /stripe": return anuntStripe(cerere, env);
   }
   const c = await autentifica(cerere, env);
@@ -324,6 +343,7 @@ async function raspunde(cerere, env) {
     case "GET /evidenta": return json(await citesteEvidenta(env, c));
     case "PUT /evidenta": return scrieEvidenta(cerere, env, c);
     case "GET /documente": return documente(cerere, env, c, null);
+    case "POST /telefon": return codTelefon(cerere, env, c);
     case "POST /plata": return plata(cerere, env, c, u.origin);
     case "POST /portal": return portal(env, c, u.origin);
     case "POST /retragere": return retragere(env, c);

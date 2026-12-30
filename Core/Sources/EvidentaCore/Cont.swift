@@ -103,12 +103,20 @@ public struct EroareCont: LocalizedError, Sendable {
     // MARK: Intrarea
     public func esteAlLui(_ email: String) -> Bool { proprietar == nil || proprietar == email.trimmingCharacters(in: .whitespaces).lowercased() }
     private struct Intrare: Decodable { let token: String, cont: StareCont }
-    public func intraGoogle(email: String, bilet: String, dispozitiv: String, areEvidenta: Bool) async throws {
+    /// Adresa din codul primit de la pagina de intrare. Serverul verifică restul.
+    public nonisolated static func email(dinCod cod: String) -> String? {
+        struct Date: Decodable { let e: String }
+        var t = String(cod.prefix { $0 != "." }).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        t += String(repeating: "=", count: (4 - t.count % 4) % 4)
+        return Data(base64Encoded: t).flatMap { try? JSONDecoder().decode(Date.self, from: $0).e }
+    }
+    /// Intrarea cu codul dat de pagina din browser. Codul merge o singură dată și doar cu secretul ținut de aplicație.
+    public func intra(cod: String, secret: String, dispozitiv: String, areEvidenta: Bool) async throws {
+        guard let email = Self.email(dinCod: cod) else { throw EroareCont("Codul de intrare nu este bun. Încearcă din nou.") }
         // Verificarea stă aici, nu doar în ecran: registrul altui cont nu are voie să plece în contul acesta.
         func alAltuia() -> EroareCont { EroareCont("Pe telefon sunt datele contului \(proprietar ?? "").") }
         if areEvidenta && !esteAlLui(email) { throw alAltuia() }
-        let r: Intrare = try await cere("POST", "/google", ["bilet": bilet, "dispozitiv": dispozitiv])
-        // Contează adresa spusă de server: la Google ea se poate schimba între timp.
+        let r: Intrare = try await cere("POST", "/telefon/intra", ["cod": cod, "secret": secret, "dispozitiv": dispozitiv])
         if areEvidenta && !esteAlLui(r.cont.email) { throw alAltuia() }
         try pastrare?.puneToken(r.token)
         token = r.token

@@ -1,15 +1,14 @@
 import SwiftUI
-import AuthenticationServices
 import EvidentaCore
 
-/// Intrarea în cont, cu Google. Fără parolă, deci nimeni nu își pierde datele pentru că a uitat-o.
+/// Intrarea în cont, cu Google, prin pagina ȚinCont. Fără parolă, deci nimeni nu își pierde datele pentru că a uitat-o.
 struct Intrare: View {
     @Environment(Depozit.self) private var depozit
-    @Environment(\.webAuthenticationSession) private var sesiune
+    @Environment(\.openURL) private var deschide
     @State private var lucreaza = false
     @State private var eroare: String?
-    /// Biletul de folosit după ce omul acceptă să șteargă de pe telefon datele altui cont.
-    @State private var altCont: (email: String, bilet: String)?
+    /// Codul de folosit după ce omul acceptă să șteargă de pe telefon datele altui cont.
+    @State private var altCont: (cod: String, secret: String)?
 
     var body: some View {
         ScrollView {
@@ -21,6 +20,7 @@ struct Intrare: View {
                     Group { if lucreaza { ProgressView().tint(Color.cobalt) } else { Text("Continuă cu Google").font(.headline) } }.frame(maxWidth: .infinity, minHeight: 54)
                 }
                 .foregroundStyle(Color.cerneala).background(.white, in: .rect(cornerRadius: 16)).disabled(lucreaza)
+                Text("Se deschide pagina ȚinCont în browser. Intri acolo, apoi te întorci singur aici.")
                 Text("Prima dată o încerci gratuit, fără card. Folosești același cont și aceleași date pe orice telefon și în browser, la tincont.electrofield.ro.")
                 if depozit.evidenta != nil, depozit.cont.proprietar == nil { Text("Ce ai deja pe acest telefon rămâne și se salvează în contul tău.").fontWeight(.semibold) }
                 HStack(spacing: 24) { Link("Confidențialitate", destination: Adrese.confidentialitate); Link("Termeni", destination: Adrese.termeni) }.underline().frame(minHeight: 44)
@@ -28,6 +28,7 @@ struct Intrare: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(20).padding(.top, 40)
         }
         .foregroundStyle(.white).background(Color.cobalt.ignoresSafeArea())
+        .onChange(of: depozit.intoarcere, initial: true) { _, u in if let u { depozit.intoarcere = nil; fa { try await primeste(u) } } }
         .alert("Nu ai intrat în cont", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
         .confirmationDialog("Intri cu alt cont?", isPresented: Binding(get: { altCont != nil }, set: { if !$0 { altCont = nil } }), titleVisibility: .visible, presenting: altCont) { x in
             Button("Șterge și continuă", role: .destructive) { fa { try depozit.cont.uita(); try depozit.stergeTot(); try await gata(x) } }
@@ -39,13 +40,18 @@ struct Intrare: View {
         Task { defer { lucreaza = false }; do { try await f() } catch { eroare = error.mesajCont } }
     }
     private func intra() {
-        fa {
-            guard let x = try await IntrareGoogle.cere(sesiune) else { return }
-            if depozit.evidenta != nil, !depozit.cont.esteAlLui(x.email) { altCont = x } else { try await gata(x) }
-        }
+        #if DEBUG
+        if IntrareBrowser.argument("-server") != nil { fa { if let u = try await IntrareBrowser.deProba() { try await primeste(u) } }; return }
+        #endif
+        deschide(IntrareBrowser.adresa())
     }
-    private func gata(_ x: (email: String, bilet: String)) async throws {
-        try await depozit.cont.intraGoogle(email: x.email, bilet: x.bilet, dispozitiv: UIDevice.current.model, areEvidenta: depozit.evidenta != nil)
+    private func primeste(_ u: URL) async throws {
+        guard let x = IntrareBrowser.cod(din: u) else { throw EroareCont("Intrarea nu a pornit din această aplicație. Apasă din nou „Continuă cu Google”.") }
+        if depozit.evidenta != nil, let e = Cont.email(dinCod: x.cod), !depozit.cont.esteAlLui(e) { altCont = x } else { try await gata(x) }
+    }
+    private func gata(_ x: (cod: String, secret: String)) async throws {
+        try await depozit.cont.intra(cod: x.cod, secret: x.secret, dispozitiv: UIDevice.current.model, areEvidenta: depozit.evidenta != nil)
+        IntrareBrowser.terminata()
         await depozit.cont.sincronizeaza(depozit)
     }
 }

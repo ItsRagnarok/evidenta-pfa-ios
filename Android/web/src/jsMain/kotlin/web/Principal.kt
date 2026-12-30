@@ -48,6 +48,7 @@ fun Fel.pagina() {
     when {
         !S.pornita -> div("pornire") { logo(); if (S.eroare != null) { t("p", null, S.eroare!!); buton("Încearcă din nou", plin = true) { S.eroare = null; porneste() } } else t("p", null, "Se deschide evidența ta…") }
         S.cont == null -> intrare()
+        ruta.startsWith("telefon/") -> intrarePeTelefon(ruta.removePrefix("telefon/"))
         S.eroareCitire != null -> div("pornire") { gol("error_outline", "Evidența nu poate fi citită", "Datele tale sunt neatinse în cont. ${S.eroareCitire}") }
         S.evidenta == null -> pornire()
         else -> principal()

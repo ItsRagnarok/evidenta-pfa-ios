@@ -22,6 +22,16 @@ fun Fel.intrare() = div("alb") {
     }
 }
 
+/** Intrarea în aplicația de iPhone: omul e deja în cont aici și confirmă. Codul e bun doar pentru aplicația care l-a cerut. */
+fun Fel.intrarePeTelefon(provocare: String) = div("alb") {
+    div("foaie") {
+        logo(); t("h1", null, "Intri în aplicație?"); t("p", "mare2", "Aplicația ȚinCont de pe acest telefon se leagă la contul ${S.cont!!.email}.")
+        butonMare("Continuă în aplicație") { S.fa { window.location.href = "tincont://intra?cod=" + Server.cere("POST", "/telefon", corp("provocare" to provocare)).text("cod") } }
+        e("button", "text2", "type" to "button") { +"Alt cont"; apasa { S.fa { val r = window.location.hash; iesi(); window.location.hash = r } } }
+        t("p", null, "Dacă nu tu ai pornit intrarea din aplicație, închide pagina.")
+    }
+}
+
 private var pas = 0
 private var nume = ""
 private var forma = Forma.pfa

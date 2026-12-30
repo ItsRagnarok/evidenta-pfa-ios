@@ -1,6 +1,6 @@
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac, generateKeyPairSync, createSign } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import server from "../src/index.js";
@@ -200,4 +200,17 @@ test("fără R2, documentele stau în bază, separate și întregi", async () =>
     assert.equal((await cere("PUT", "/documente/6", { token: a.token, brut: Buffer.concat([Buffer.from("%PDF"), Buffer.alloc(5_000_000)]) })).cod, 413);
     await cere("DELETE", "/cont", { token: a.token }); assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM bucati").first()).n, 0);
   } finally { env.DOCUMENTE = r2; }
+});
+
+test("intrarea pe iPhone prin browser: codul e legat de aplicația care l-a cerut și merge o singură dată", async () => {
+  const a = await cont("ana@iphone.ro"), b = await cont("ion@iphone.ro"), secret = "s".repeat(43), sha = (x) => createHash("sha256").update(x).digest("hex");
+  assert.equal((await cere("POST", "/telefon", { corp: { provocare: sha(secret) } })).cod, 401); assert.equal((await cere("POST", "/telefon", { token: a.token, corp: { provocare: "x" } })).cod, 400);
+  const cod = async (t = a.token) => (await cere("POST", "/telefon", { token: t, corp: { provocare: sha(secret) } })).j.cod, intra = (cod, s = secret) => cere("POST", "/telefon/intra", { corp: { cod, secret: s, dispozitiv: "iPhone" } });
+  const c = await cod(), [d, s] = c.split("."), date = JSON.parse(Buffer.from(d, "base64url"));
+  assert.equal(date.e, "ana@iphone.ro");
+  const deIon = Buffer.from(JSON.stringify({ ...date, c: JSON.parse(Buffer.from((await cod(b.token)).split(".")[0], "base64url")).c })).toString("base64url");
+  for (const x of [["", secret], [d, secret], [`${deIon}.${s}`, secret], [c, "alt secret"], [c, ""]]) assert.equal((await intra(...x)).cod, 403);
+  const r = await intra(c); assert.equal(r.cod, 200); assert.equal(r.j.cont.email, "ana@iphone.ro"); assert.equal((await cere("GET", "/cont", { token: r.j.token })).cod, 200);
+  assert.equal((await intra(c)).cod, 403, "a doua oară nu mai merge");
+  const real = Date.now; const vechi = await cod(); Date.now = () => real() + 301_000; try { assert.equal((await intra(vechi)).cod, 403, "expiră"); } finally { Date.now = real; }
 });
