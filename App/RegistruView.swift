@@ -10,6 +10,7 @@ struct RegistruView: View {
     @Environment(Abonament.self) private var abonament
     @State private var oblio = false
     @State private var extras = false
+    @State private var facturi = false
     @State private var document: URL?
     @State private var modificata: Operatiune?
     @State private var deSters: Operatiune?
@@ -48,6 +49,7 @@ struct RegistruView: View {
                     Menu("Acțiuni", systemImage: "ellipsis") {
                         Button("Importă extrasul bancar", systemImage: "building.columns") { abonament.cuAcces { extras = true } }
                         Button("Importă din Oblio", systemImage: "square.and.arrow.down") { abonament.cuAcces { oblio = true } }
+                        Button("Facturi", systemImage: "doc.text") { abonament.cuAcces { facturi = true } }
                         if !ops.isEmpty {
                             LinkExport("Registrul lunii (PDF)", e, .registruPDF(an: an, luna: l))
                             LinkExport("Exportă luna (CSV)", e, .registruCSV(an: an, luna: l))
@@ -68,6 +70,7 @@ struct RegistruView: View {
                 .alertaEroare($eroare)
                 .sheet(isPresented: $oblio) { OblioView() }
                 .sheet(isPresented: $extras) { ExtrasView() }
+                .sheet(isPresented: $facturi) { FacturiView() }
                 .quickLookPreview($document)
             }
         }

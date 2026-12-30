@@ -48,7 +48,7 @@ enum CumFac {
                 "Trimite fiecare factură emisă, către firme și către persoane fizice.",
                 "La persoane fizice care nu îți dau CNP-ul, se trec 13 zerouri.",
                 "Verifică să apară ca validată. Dacă e respinsă, corecteaz-o și retrimite-o.",
-                "Dacă ești conectat la Oblio, aplicația îți arată pe Acasă facturile netrimise și termenul lor."],
+                "Dacă ești conectat la Oblio, vezi pe Acasă facturile netrimise și termenul lor și le trimiți de acolo."],
                 atentie: "Obligația e a ta, chiar dacă folosești un program. Pentru întârziere se dau amenzi.",
                 sursa: "OUG 120/2021, modificată prin OUG 138/2024 și OUG 89/2025", linkuri: [spv]),
             Subiect(id: "numerar", titlu: "Încasez sau plătesc numerar", simbol: "banknote", cand: "La fiecare încasare sau plată cash.", pasi: [
@@ -186,6 +186,8 @@ struct PasiView: View {
 struct DeFacut: View {
     let evidenta: Evidenta
     @Environment(Depozit.self) private var depozit
+    @Environment(Abonament.self) private var abonament
+    @State private var facturi = false
 
     var body: some View {
         let e = evidenta, azi = depozit.azi
@@ -197,8 +199,8 @@ struct DeFacut: View {
                 Text("De făcut").font(.title3.bold())
                 if let f = depozit.netrimise.first {
                     let n = depozit.netrimise.count
-                    rand("efactura", n == 1 ? "Trimite factura \(f.document) în e-Factura" : "Trimite \(n) facturi în e-Factura",
-                         f.termen < azi ? "Termenul a trecut pe \(f.termen.zi) \(f.termen.numeLuna)" : "Până pe \(f.termen.zi) \(f.termen.numeLuna)", "paperplane", f.termen.numar - azi.numar <= 2)
+                    randFactura(n == 1 ? "Trimite factura \(f.document) în e-Factura" : "Trimite \(n) facturi în e-Factura",
+                         f.termen < azi ? "Termenul a trecut pe \(f.termen.zi) \(f.termen.numeLuna)" : "Până pe \(f.termen.zi) \(f.termen.numeLuna)", f.termen.numar - azi.numar <= 2)
                 }
                 if brut >= prag { rand("tva", brut >= Praguri.tva ? "Ai trecut de plafonul de TVA" : "Te apropii de plafonul de TVA", "\(brut.lei) din \(Praguri.tva.lei) lei", "gauge.with.needle", brut >= Praguri.tva) }
                 if faraFactura > 0 { rand("cheltuieli", faraFactura == 1 ? "O plată nu are factură" : "Plăți fără factură: \(faraFactura)", "Atașeaz-o din Registru, altfel nu e cheltuială", "doc.badge.ellipsis", false) }
@@ -207,12 +209,17 @@ struct DeFacut: View {
         }
     }
     private func rand(_ id: String, _ t: String, _ d: String, _ s: String, _ urgent: Bool) -> some View {
-        NavigationLink { if let x = CumFac.subiect(id) { SubiectView(subiect: x) } } label: {
-            HStack(spacing: 14) {
-                Image(systemName: s).font(.title3).foregroundStyle(Color.cerneala).frame(width: 44, height: 44).background(urgent ? Color.portocaliu : .pal, in: .rect(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 2) { Text(t).font(.headline); Text(d).font(.subheadline).foregroundStyle(.secondary) }
-                Spacer(minLength: 4); Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-            }.contentShape(.rect)
-        }.buttonStyle(.plain).accessibilityIdentifier("defacut-\(id)")
+        NavigationLink { if let x = CumFac.subiect(id) { SubiectView(subiect: x) } } label: { desen(t, d, s, urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-\(id)")
+    }
+    /// Facturile netrimise vin din Oblio, deci se trimit de aici.
+    private func randFactura(_ t: String, _ d: String, _ urgent: Bool) -> some View {
+        Button { abonament.cuAcces { facturi = true } } label: { desen(t, d, "paperplane", urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-efactura").sheet(isPresented: $facturi) { FacturiView() }
+    }
+    private func desen(_ t: String, _ d: String, _ s: String, _ urgent: Bool) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: s).font(.title3).foregroundStyle(Color.cerneala).frame(width: 44, height: 44).background(urgent ? Color.portocaliu : .pal, in: .rect(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 2) { Text(t).font(.headline); Text(d).font(.subheadline).foregroundStyle(.secondary) }
+            Spacer(minLength: 4); Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+        }.contentShape(.rect)
     }
 }

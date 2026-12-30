@@ -150,6 +150,7 @@ public struct FacturaNoua: Equatable, Sendable {
 
 public struct FacturaEmisa: Decodable, Equatable, Sendable {
     public let serie: String, numar: String, link: String?
+    public init(_ f: FacturaOblio) { serie = f.serie; numar = f.numar; link = f.link }
     public var document: String { [serie, numar].filter { !$0.isEmpty }.joined(separator: " ") }
     enum CodingKeys: String, CodingKey { case seriesName, number, link }
     public init(from d: any Decoder) throws {

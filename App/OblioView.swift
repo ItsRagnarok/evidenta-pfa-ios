@@ -40,7 +40,7 @@ struct OblioView: View {
             if let i = depozit.noiOblio { rezultat = i; alese = Set(i.propuneri.filter { $0.stare == .noua }.map(\.id)) }
             if demo, rezultat != nil { cont = ContOblio(email: "", cheie: "", firma: .init(cif: "1", company: "Ana Marin PFA")) }
             guard cont == nil, !demo else { return }
-            do { cont = try SeifOblio.citeste() } catch { eroare = error.localizedDescription }
+            do { cont = try depozit.contOblio() } catch { eroare = error.localizedDescription }
         }
     }
 
@@ -62,7 +62,7 @@ struct OblioView: View {
         Section("Cum e protejată cheia") {
             Label("Se păstrează criptat, doar pe acest telefon", systemImage: "lock.iphone")
             Label("Pleacă numai către oblio.eu, fără alt server", systemImage: "arrow.right.circle")
-            Label("Aplicația doar citește facturile, nu le modifică", systemImage: "eye")
+            Label("Nimic nu se emite și nu se schimbă în Oblio fără să apeși tu", systemImage: "hand.tap")
         }
         Section { Avertisment("Cheia Oblio dă acces la tot contul, Oblio nu oferă una doar pentru citire. Dacă pierzi telefonul, resetează parola Oblio și cheia se schimbă.") }
     }
@@ -78,6 +78,7 @@ struct OblioView: View {
     @ViewBuilder private func conectat(_ c: ContOblio) -> some View {
         Section {
             LabeledContent("Firma", value: c.firma.company)
+            NavigationLink("Facturile tale") { FacturiLista() }
             Button { ruleaza { try await cauta(c) } } label: { HStack { Text("Caută încasările din \(String(depozit.an))"); if lucreaza { Spacer(); ProgressView() } } }.disabled(lucreaza)
             Button("Deconectează", role: .destructive) { deconectare = true }.disabled(lucreaza)
         } footer: { Text("Caută în facturile emise din \(String(depozit.an - 2)) încoace. Venitul se trece la data încasării, nu la data facturii.") }
@@ -129,8 +130,7 @@ struct OblioView: View {
         Task {
             defer { lucreaza = false }
             do { try await f() }
-            catch let e as URLError { eroare = e.code == .notConnectedToInternet ? "Nu ai internet." : "Nu m-am putut conecta la Oblio. Încearcă din nou." }
-            catch { eroare = error.localizedDescription }
+            catch { eroare = mesajOblio(error) }
         }
     }
     private func conecteaza() async throws {
@@ -140,8 +140,9 @@ struct OblioView: View {
     }
     private func salveaza(_ f: FirmaOblio) throws {
         let c = ContOblio(email: email, cheie: cheie, firma: f)
-        if !demo { try SeifOblio.salveaza(c) }
+        try depozit.puneContOblio(c)
         cont = c; cheie = ""; firme = []
+        Task { try? await depozit.reiaFacturi() }
     }
     private func cauta(_ c: ContOblio) async throws {
         let an = depozit.an
@@ -149,6 +150,7 @@ struct OblioView: View {
         let t = try await client.autentifica(email: c.email, cheie: c.cheie)
         let f = try await client.facturi(token: t, cif: c.firma.cif, de: Zi(an - 2, 1, 1), pana: depozit.azi)
         guard let e = depozit.evidenta else { return }
+        depozit.primesteFacturi(f)
         let r = ImportOblio(f, registru: e.registru, an: an, azi: depozit.azi)
         rezultat = r; alese = Set(r.propuneri.filter { $0.stare == .noua }.map(\.id))
     }
@@ -158,7 +160,7 @@ struct OblioView: View {
         catch { eroare = error.localizedDescription }
     }
     private func deconecteaza() {
-        do { if !demo { try SeifOblio.sterge() }; depozit.oblioVazut(); cont = nil; rezultat = nil; alese = []; email = ""; cheie = "" }
+        do { try depozit.puneContOblio(nil); cont = nil; rezultat = nil; alese = []; email = ""; cheie = "" }
         catch { eroare = error.localizedDescription }
     }
 }

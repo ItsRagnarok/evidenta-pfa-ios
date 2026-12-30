@@ -196,6 +196,17 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(a.staticTexts["Orange Romania"].waitForExistence(timeout: 5)); captura("33-dupa-extras")
     }
 
+    /// Extrasul găsește singur factura plătită: în registru intră cu numărul ei, iar din „de încasat” dispare.
+    func testExtrasCuFactura() {
+        let a = porneste("-demo", "-oblio-auto", "-extras-demo")
+        XCTAssertTrue(a.buttons["anunt-facturi"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap()
+        a.buttons["Acțiuni"].tap(); XCTAssertTrue(a.buttons["Importă extrasul bancar"].waitForExistence(timeout: 5)); a.buttons["Importă extrasul bancar"].tap()
+        let i = a.buttons["importa-extras"]; XCTAssertTrue(i.waitForExistence(timeout: 10)); XCTAssertEqual(i.label, "Importă 3")
+        XCTAssertTrue(a.staticTexts.matching(NSPredicate(format: "label CONTAINS 'plătește factura MD 0053'")).firstMatch.exists); captura("56-extras-factura"); i.tap()
+        XCTAssertTrue(a.staticTexts.matching(NSPredicate(format: "label CONTAINS 'MD 0053'")).firstMatch.waitForExistence(timeout: 15)); XCTAssertTrue(i.waitForNonExistence(timeout: 5))
+        a.tabBars.buttons["Acasă"].tap(); let b = a.buttons["anunt-facturi"]; XCTAssertTrue(b.waitForExistence(timeout: 5)); XCTAssertTrue(b.label.contains("Toate sunt plătite"), b.label)
+    }
+
     /// Ce scriai înainte de blocare trebuie să fie tot acolo după deblocare.
     func testBlocareaNuPierdeDate() {
         let a = porneste("-demo", "-blocat")
@@ -213,6 +224,23 @@ final class Capturi: XCTestCase {
         let b = a.buttons["anunt-oblio"]; XCTAssertTrue(b.waitForExistence(timeout: 20)); captura("35-anunt-oblio"); b.tap()
         XCTAssertTrue(a.buttons["importa"].waitForExistence(timeout: 5)); XCTAssertEqual(a.buttons["importa"].label, "Importă 2"); a.buttons["importa"].tap()
         XCTAssertTrue(b.waitForNonExistence(timeout: 5))
+    }
+
+    /// Cine nu a plătit, încasare trecută o singură dată în ambele locuri și factură nouă al cărei răspuns se pierde.
+    func testFacturi() {
+        func text(_ a: XCUIApplication, _ t: String) -> XCUIElement { a.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+        let a = porneste("-demo", "-oblio-auto")
+        let b = a.buttons["anunt-facturi"]; XCTAssertTrue(b.waitForExistence(timeout: 20)); XCTAssertTrue(b.label.contains("De încasat: 3.000,00 lei"), b.label); XCTAssertTrue(b.label.contains("întârzie 3 zile"), b.label); b.tap()
+        XCTAssertTrue(text(a, "Întârziată 3 zile").waitForExistence(timeout: 5)); captura("50-facturi"); a.buttons["factura-53"].tap()
+        let t = a.buttons["Trece încasarea"]; XCTAssertTrue(a.navigationBars["MD 0053"].waitForExistence(timeout: 5)); captura("51-factura"); for _ in 0..<4 where !(t.exists && t.isHittable) { a.swipeUp() }; t.tap()
+        XCTAssertTrue(text(a, "Nimic de încasat").waitForExistence(timeout: 15)); captura("52-platita")
+        a.buttons["Factură nouă"].tap(); let c = a.buttons["client-Studio Nord SRL"]; XCTAssertTrue(c.waitForExistence(timeout: 10)); c.tap()
+        let p = a.textFields["pentru-ce"]; XCTAssertTrue(p.waitForExistence(timeout: 5)); p.tap(); p.typeText("pica"); let s = a.textFields["Suma, lei"]; s.tap(); s.typeText("1500,50"); captura("53-factura-noua")
+        let e = a.buttons["emite"]; for _ in 0..<4 where !(e.exists && e.isHittable) { a.swipeUp() }; e.tap(); let da = a.alerts.buttons["Emite"]; XCTAssertTrue(da.waitForExistence(timeout: 5)); da.tap()
+        XCTAssertTrue(a.alerts.buttons["OK"].waitForExistence(timeout: 10)); a.alerts.buttons["OK"].tap(); let v = a.buttons["Verifică factura"]; XCTAssertTrue(v.waitForExistence(timeout: 5)); captura("54-verifica"); v.tap()
+        XCTAssertTrue(a.alerts.staticTexts["Factura MD 0055 e emisă și trimisă în SPV."].waitForExistence(timeout: 10)); a.alerts.buttons["Gata"].tap()
+        XCTAssertTrue(text(a, "1.500,50 lei").waitForExistence(timeout: 10)); captura("55-dupa-emitere"); a.buttons["Închide"].tap()
+        a.tabBars.buttons["Registru"].tap(); XCTAssertTrue(text(a, "MD 0053").waitForExistence(timeout: 5))
     }
 
     /// Aceleași ecrane pe modul întunecat, cum le vede cine îl folosește pe telefon.
@@ -269,7 +297,7 @@ final class Capturi: XCTestCase {
         // Factura 53 din datele fictive e emisă vineri 18 decembrie și netrimisă: termenul e luni 28.
         let f = a.buttons["defacut-efactura"]; XCTAssertTrue(f.waitForExistence(timeout: 20)); XCTAssertTrue(f.label.contains("28 decembrie"), f.label)
         XCTAssertTrue(a.buttons["defacut-lunar"].exists); a.swipeUp(); captura("46-de-facut"); if !f.isHittable { a.swipeDown() }; f.tap()
-        XCTAssertTrue(a.navigationBars["Trimit în e-Factura"].waitForExistence(timeout: 5)); captura("47-subiect")
+        XCTAssertTrue(a.navigationBars["Facturi"].waitForExistence(timeout: 5)); captura("47-facturi"); a.buttons["Închide"].tap(); XCTAssertTrue(a.navigationBars["Facturi"].waitForNonExistence(timeout: 5))
         a.tabBars.buttons["Termene"].tap(); let c = a.buttons["Cum fac?"]; XCTAssertTrue(c.waitForExistence(timeout: 5)); for _ in 0..<3 where !c.isHittable { a.swipeUp() }; c.tap()
         XCTAssertTrue(a.staticTexts["Abia am început"].waitForExistence(timeout: 5)); captura("48-cum-fac")
         let s = a.searchFields.firstMatch; s.tap(); s.typeText("casă de marcat")

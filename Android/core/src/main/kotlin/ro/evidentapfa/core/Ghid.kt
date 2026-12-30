@@ -105,7 +105,7 @@ object CumFac {
                 "Trimite fiecare factură emisă, către firme și către persoane fizice.",
                 "La persoane fizice care nu îți dau CNP-ul, se trec 13 zerouri.",
                 "Verifică să apară ca validată. Dacă e respinsă, corecteaz-o și retrimite-o.",
-                "Dacă ești conectat la Oblio, aplicația îți arată pe Acasă facturile netrimise și termenul lor."),
+                "Dacă ești conectat la Oblio, vezi pe Acasă facturile netrimise și termenul lor și le trimiți de acolo."),
                 atentie = "Obligația e a ta, chiar dacă folosești un program. Pentru întârziere se dau amenzi.",
                 sursa = "OUG 120/2021, modificată prin OUG 138/2024 și OUG 89/2025", linkuri = listOf(spv)),
             Subiect(id = "numerar", titlu = "Încasez sau plătesc numerar", cand = "La fiecare încasare sau plată cash.", pasi = listOf(

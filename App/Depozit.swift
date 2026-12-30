@@ -114,6 +114,55 @@ final class Depozit {
     /// Facturi emise în Oblio care nu au ajuns în e-Factura.
     private(set) var netrimise: [FacturaNetrimisa] = []
     private var ultimaVerificare: Date?
+    /// Facturile din Oblio, așa cum au venit ultima oară; `nil` până la prima citire.
+    private(set) var facturi: [FacturaOblio]?
+    var deIncasat: [FacturaDeIncasat] {
+        guard let f = facturi, let e = evidenta else { return [] }
+        return FacturaDeIncasat.gaseste(f, registru: e.registru)
+    }
+    #if DEBUG
+    @ObservationIgnored private var contDemo: ContOblio?
+    private static var demo: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
+    #endif
+    func contOblio() throws -> ContOblio? {
+        #if DEBUG
+        if Self.demo { return contDemo ?? (ProcessInfo.processInfo.arguments.contains("-oblio-auto") ? ContOblio(email: "a", cheie: "cheie", firma: .init(cif: "12345674", company: "Ana Marin PFA")) : nil) }
+        #endif
+        return try SeifOblio.citeste()
+    }
+    func puneContOblio(_ c: ContOblio?) throws {
+        if c == nil { uitaOblio() }
+        #if DEBUG
+        if Self.demo { contDemo = c; return }
+        #endif
+        if let c { try SeifOblio.salveaza(c) } else { try SeifOblio.sterge() }
+    }
+    private func uitaOblio() { noiOblio = nil; facturi = nil; netrimise = []; ultimaVerificare = nil }
+    func primesteFacturi(_ f: [FacturaOblio]) {
+        facturi = f; ultimaVerificare = Date()
+        netrimise = FacturaNetrimisa.gaseste(f, azi: azi)
+        guard let e = evidenta else { return }
+        let i = ImportOblio(f, registru: e.registru, an: azi.an, azi: azi)
+        noiOblio = i.propuneri.contains { $0.stare == .noua } ? i : nil
+    }
+    func reiaFacturi() async throws {
+        guard let c = try contOblio() else { return }
+        let client = ClientOblio.curent, t = try await client.autentifica(email: c.email, cheie: c.cheie)
+        primesteFacturi(try await client.facturi(token: t, cif: c.firma.cif, de: Zi(azi.an - 2, 1, 1), pana: azi))
+    }
+    /// Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe.
+    func marcheaza(_ l: [IncasareOblio]) async -> String? {
+        guard !l.isEmpty else { return nil }
+        var picate: [(IncasareOblio, String)] = []
+        do {
+            guard let c = try contOblio() else { throw EroareOblio.refuz("Contul Oblio nu mai e legat.") }
+            let client = ClientOblio.curent, t = try await client.autentifica(email: c.email, cheie: c.cheie)
+            for i in l { do { try await client.incaseaza(token: t, cif: c.firma.cif, i) } catch { picate.append((i, mesajOblio(error))) } }
+        } catch { picate = l.map { ($0, mesajOblio(error)) } }
+        try? await reiaFacturi()
+        guard let prima = picate.first else { return nil }
+        return "Încasarea e în registru, dar în Oblio nu s-a marcat: \(picate.map { "\($0.0.serie) \($0.0.numar)" }.joined(separator: ", ")). \(prima.1) Încearcă din nou din Facturi."
+    }
 
     func verificaOblio() async {
         #if DEBUG
@@ -123,17 +172,9 @@ final class Depozit {
         #endif
         guard evidenta != nil, demo || fisier != nil, ultimaVerificare.map({ Date().timeIntervalSince($0) > 3600 }) ?? true else { return }
         // Fără cont conectat sau fără internet nu deranjăm: importul manual arată eroarea.
-        guard let c = demo ? ContOblio(email: "a", cheie: "cheie", firma: .init(cif: "1", company: "Demo")) : (try? SeifOblio.citeste()) else { return }
+        guard (try? contOblio()) != nil else { return }
         ultimaVerificare = Date()
-        do {
-            let client = ClientOblio.curent, an = azi.an
-            let t = try await client.autentifica(email: c.email, cheie: c.cheie)
-            let f = try await client.facturi(token: t, cif: c.firma.cif, de: Zi(an - 2, 1, 1), pana: azi)
-            guard let e = evidenta else { return }
-            let i = ImportOblio(f, registru: e.registru, an: an, azi: azi)
-            netrimise = FacturaNetrimisa.gaseste(f, azi: azi)
-            noiOblio = i.propuneri.contains { $0.stare == .noua } ? i : nil
-        } catch { ultimaVerificare = nil }
+        do { try await reiaFacturi() } catch { ultimaVerificare = nil }
     }
     func oblioVazut() { noiOblio = nil }
 
@@ -149,7 +190,7 @@ final class Depozit {
             where ["registru-", "evidenta-", "inventar-"].contains(where: { u.lastPathComponent.hasPrefix($0) }) { try? fm.removeItem(at: u) }
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         }
-        primit = nil; noiOblio = nil; netrimise = []; ultimaVerificare = nil; an = azi.an; evidenta = nil
+        primit = nil; uitaOblio(); an = azi.an; evidenta = nil
     }
 
     /// Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic.

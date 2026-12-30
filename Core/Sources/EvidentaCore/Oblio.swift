@@ -15,14 +15,16 @@ public struct FacturaOblio: Decodable, Sendable {
             data = Zi(iso: c.text(.issueDate)); tip = c.text(.type); numar = c.text(.number); valoare = c.bani(.value)
         }
     }
-    let id: String, serie: String, numar: String, client: String, moneda: String
+    public let id: String, serie: String, numar: String, client: String
+    let moneda: String
     let activa: Bool
     let emisa: Zi?
     /// Trimisă în SPV din Oblio; `nil` dacă Oblio nu e legat la SPV, deci nu știm.
-    let inSPV: Bool?
+    public let inSPV: Bool?
     /// `nil` când Oblio nu a trimis deloc lista de încasări.
     let incasari: [Incasare]?
-    let scadenta: Zi?, total: Bani?, link: String?
+    let scadenta: Zi?, total: Bani?
+    public let link: String?
     static let lei: Set<String> = ["RON", "LEI", ""]
     /// Deschidem doar adrese de la Oblio.
     static func linkBun(_ s: String) -> String? { s.hasPrefix("https://www.oblio.eu/") && !s.contains { $0.isWhitespace || $0 == "\"" || $0 == "<" } ? s : nil }
@@ -30,8 +32,6 @@ public struct FacturaOblio: Decodable, Sendable {
     var rest: Bani? { guard let total, let incasari else { return nil }; return total - incasari.compactMap(\.valoare).reduce(.zero, +) }
     func areIncasare(_ d: Zi, _ s: Bani) -> Bool { (incasari ?? []).contains { $0.data == d && $0.valoare == s } }
     public var document: String { [serie, numar].filter { !$0.isEmpty }.joined(separator: " ") }
-    public var cod: String { id }
-    public var adresa: String? { link }
 
     enum CodingKeys: String, CodingKey { case id, seriesName, number, currency, canceled, draft, client, collects, issueDate, type, einvoiceStatus, dueDate, total, link }
     enum ClientKeys: String, CodingKey { case name }

@@ -5,6 +5,7 @@ struct Acasa: View {
     @Environment(Depozit.self) private var depozit
     @State private var setari = false
     @State private var oblio = false
+    @State private var facturi = false
     @Environment(Abonament.self) private var abonament
 
     var body: some View {
@@ -16,6 +17,7 @@ struct Acasa: View {
                         if e.profil.regim == .real { real(s, t?.total ?? .zero) } else { norma(e, s.venitBrut, t) }
                         if let s = depozit.cont.stare, !s.abonament { anuntAbonament(s) }
                         if let i = depozit.noiOblio { anuntOblio(i) }
+                        if depozit.facturi != nil { anuntFacturi(depozit.deIncasat) }
                         DeFacut(evidenta: e)
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Urmează").font(.title3.bold())
@@ -29,6 +31,7 @@ struct Acasa: View {
                 }
                 .sheet(isPresented: $setari) { SetariView() }
                 .sheet(isPresented: $oblio) { OblioView() }
+                .sheet(isPresented: $facturi) { FacturiView() }
             }
         }
     }
@@ -36,6 +39,12 @@ struct Acasa: View {
     private func anuntOblio(_ i: ImportOblio) -> some View {
         let noi = i.propuneri.filter { $0.stare == .noua }
         return anunt(noi.count == 1 ? "O încasare nouă în Oblio" : "Încasări noi în Oblio: \(noi.count)", "\(noi.reduce(Bani.zero) { $0 + $1.suma }.text) lei. Verifică și adaugă.", "anunt-oblio") { abonament.cuAcces { oblio = true } }
+    }
+    private func anuntFacturi(_ l: [FacturaDeIncasat]) -> some View {
+        let tarzie = l.filter { $0.dinRegistru == nil && $0.intarziere(depozit.azi) > 0 }.max { $0.intarziere(depozit.azi) < $1.intarziere(depozit.azi) }
+        let titlu = l.isEmpty ? "Facturile tale" : "De încasat: \(FacturaDeIncasat.totalLei(l).text) lei"
+        let text = tarzie.map { "\($0.client) întârzie \(zile($0.intarziere(depozit.azi)))" } ?? (l.isEmpty ? "Toate sunt plătite. Emite una nouă." : l.count == 1 ? "O factură neplătită încă" : "\(l.count) facturi neplătite încă")
+        return anunt(titlu, text, "anunt-facturi") { abonament.cuAcces { facturi = true } }
     }
     private func anuntAbonament(_ s: StareCont) -> some View {
         anunt(depozit.cont.acces ? "Perioada gratuită: \(ramas(s.accesPana))" : "Perioada gratuită s-a încheiat", depozit.cont.acces ? "Vezi abonamentul" : "Datele sunt în siguranță. Alege un abonament ca să continui.", "anunt-abonament") { abonament.arataOferta = true }
