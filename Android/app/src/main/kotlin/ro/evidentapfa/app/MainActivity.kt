@@ -175,6 +175,9 @@ fun NavHostController.inapoi() { if (gata) popBackStack() }
             composable("sterge") { StergeTotEcran(nav) }
             composable("oblio") { OblioEcran(nav) }
             composable("extras") { ExtrasEcran(nav) }
+            composable("facturi") { FacturiEcran(nav) }
+            composable("factura/{id}") { FacturaEcran(nav, it.arguments?.getString("id").orEmpty()) }
+            composable("facturanoua") { FacturaNouaEcran(nav) }
             composable("abonament") { AbonamentEcran(nav) }
             composable("termen/{cheie}") { GhidTermen(nav, it.arguments?.getString("cheie").orEmpty()) }
             composable("inventar/{an}") { InventarEcran(nav, it.arguments!!.getString("an")!!.toInt()) }

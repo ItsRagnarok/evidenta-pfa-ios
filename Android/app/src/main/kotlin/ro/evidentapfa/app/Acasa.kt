@@ -62,6 +62,11 @@ import ro.evidentapfa.core.*
         d.cont.stare?.takeIf { !it.abonament }?.let { x -> Anunt(if (d.cont.acces) "Perioada gratuită: ${ramas(x.accesPana)}" else "Perioada gratuită s-a încheiat", if (d.cont.acces) "Vezi abonamentul" else "Datele sunt în siguranță. Alege un abonament ca să continui.", Icons.Outlined.HourglassTop) { nav.du("abonament") } }
         Actualizare.pagina?.let { u -> Anunt("Există o versiune nouă", "Descarc-o și instaleaz-o peste aceasta. Datele rămân.", Icons.Outlined.SystemUpdate) { runCatching { Export.pagina(c, u) } } }
         d.noiOblio?.let { i -> Anunt(if (i.noi.size == 1) "O încasare nouă în Oblio" else "Încasări noi în Oblio: ${i.noi.size}", "${i.noi.totalDe { it.suma }.text} lei. Verifică și adaugă.", Icons.Outlined.Download) { nav.du("oblio") } }
+        if (d.facturi != null) {
+            val l = d.deIncasat
+            val x = l.filter { it.dinRegistru == null }.maxByOrNull { it.intarziere(d.azi) }?.takeIf { it.intarziere(d.azi) > 0 }
+            Anunt(if (l.isEmpty()) "Facturile tale" else "De încasat: ${FacturaDeIncasat.totalLei(l).text} lei", if (x != null) "${x.client} întârzie ${zile(x.intarziere(d.azi))}" else if (l.isEmpty()) "Toate sunt plătite. Emite una nouă." else if (l.size == 1) "O factură neplătită încă" else "${l.size} facturi neplătite încă", Icons.Outlined.Description) { nav.du("facturi") }
+        }
         DeFacut(nav, e)
         Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(6.dp)) {
             Titlu("Urmează")
@@ -90,7 +95,7 @@ fun Depozit.termeneViitoare(e: Evidenta) = (e.termene(azi.an - 1) + e.termene(az
     val brut = e.situatie(azi.an).venitBrut
     val tva = brut >= Praguri.tva.procent(80)
     if (d.netrimise.isEmpty() && faraFactura == 0 && luna == null && !tva) return
-    @Composable fun rand(id: String, t: String, s: String, i: ImageVector, urgent: Boolean) = Row(Modifier.clip(RoundedCornerShape(16.dp)).clickable { nav.du("subiect/$id") }.padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    @Composable fun rand(id: String, t: String, s: String, i: ImageVector, urgent: Boolean, ruta: String = "subiect/$id") = Row(Modifier.clip(RoundedCornerShape(16.dp)).clickable { nav.du(ruta) }.padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Patrat(if (urgent) Portocaliu else Pal, 48.dp) { Icon(i, null) }
         Column(Modifier.weight(1f)) { Text(t, fontWeight = FontWeight.SemiBold); Text(s, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
         Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -99,7 +104,7 @@ fun Depozit.termeneViitoare(e: Evidenta) = (e.termene(azi.an - 1) + e.termene(az
         Titlu("De făcut")
         d.netrimise.firstOrNull()?.let { f ->
             rand("efactura", if (d.netrimise.size == 1) "Trimite factura ${f.document} în e-Factura" else "Trimite ${d.netrimise.size} facturi în e-Factura",
-                (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", Icons.AutoMirrored.Outlined.Send, f.termen.numar - azi.numar <= 2)
+                (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", Icons.AutoMirrored.Outlined.Send, f.termen.numar - azi.numar <= 2, if (d.netrimise.size == 1) "factura/${f.id}" else "facturi")
         }
         if (tva) rand("tva", if (brut >= Praguri.tva) "Ai trecut de plafonul de TVA" else "Te apropii de plafonul de TVA", "${brut.lei} din ${Praguri.tva.lei} lei", Icons.Outlined.Speed, brut >= Praguri.tva)
         if (faraFactura > 0) rand("cheltuieli", if (faraFactura == 1) "O plată nu are factură" else "Plăți fără factură: $faraFactura", "Atașeaz-o din Registru, altfel nu e cheltuială", Icons.AutoMirrored.Outlined.NoteAdd, false)

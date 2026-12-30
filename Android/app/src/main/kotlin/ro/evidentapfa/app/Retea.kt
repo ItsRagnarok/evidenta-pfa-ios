@@ -74,13 +74,19 @@ object Retea {
     fun formular(vararg c: Pair<String, String>) = c.joinToString("&") { (k, v) -> "$k=" + URLEncoder.encode(v, "UTF-8") }
 }
 
-/** Vorbește direct cu Oblio, fără alt server: autentificare, lista firmelor și lista facturilor. */
-class ClientOblio(private val trimite: suspend (url: String, post: String?, autorizare: String?) -> Raspuns = { u, p, a -> Retea.cere(u, p, autorizare = a) }) {
-    private suspend fun <T> cere(url: String, post: String? = null, token: String? = null, citeste: (String) -> T): T {
-        val r = trimite("https://www.oblio.eu/api/$url", post, token?.let { "Bearer $it" })
+class CerereOblio(val metoda: String, val url: String, val corp: String?, val tip: String, val autorizare: String?)
+/** Oblio a înțeles cererea și a refuzat-o, deci sigur nu a făcut nimic. */
+class RefuzOblio(m: String) : EroareCuMesaj(m)
+
+/** Vorbește direct cu Oblio, fără alt server. */
+class ClientOblio(private val trimite: suspend (CerereOblio) -> Raspuns = { c -> Retea.octeti(c.url, c.metoda, c.corp?.encodeToByteArray(), c.tip, c.autorizare).let { (cod, b) -> Raspuns(cod, b.decodeToString()) } }) {
+    private suspend fun <T> cere(url: String, post: String? = null, token: String? = null, metoda: String = if (post == null) "GET" else "POST", tip: String = "application/x-www-form-urlencoded", citeste: (String) -> T): T {
+        val r = trimite(CerereOblio(metoda, "https://www.oblio.eu/api/$url", post, tip, token?.let { "Bearer $it" }))
         when {
             r.cod == 200 -> Unit
-            r.cod in setOf(401, 403) || (r.cod == 400 && post != null) -> throw EroareCuMesaj("Oblio nu a acceptat emailul sau cheia. Cheia se schimbă când îți resetezi parola Oblio.")
+            r.cod in setOf(401, 403) || (r.cod == 400 && token == null) -> throw EroareCuMesaj("Oblio nu a acceptat emailul sau cheia. Cheia se schimbă când îți resetezi parola Oblio.")
+            // La emitere și încasare, Oblio spune ce nu e bine: seria, clientul, factura deja încasată.
+            r.cod in 400..499 && r.cod != 429 && post != null -> throw RefuzOblio(RaspunsuriOblio.motiv(r.text)?.let { "Oblio a refuzat: $it" } ?: "Oblio a refuzat cererea. Verifică datele.")
             r.cod == 429 -> throw EroareCuMesaj("Prea multe cereri către Oblio. Încearcă din nou peste un minut.")
             else -> throw EroareCuMesaj("Oblio nu a putut răspunde acum (cod ${r.cod}). Încearcă mai târziu.")
         }
@@ -98,6 +104,24 @@ class ClientOblio(private val trimite: suspend (url: String, post: String?, auto
             if (r.size < 100) return toate
             if (toate.size >= 20_000) throw EroareCuMesaj("Sunt prea multe facturi în Oblio pentru un singur import.")
             delay(400)   // limita Oblio: 30 de cereri la 10 secunde
+        }
+    }
+    suspend fun serii(token: String, cif: String) = cere("nomenclature/series?" + Retea.formular("cif" to cif), token = token, citeste = RaspunsuriOblio::serii)
+    suspend fun clienti(token: String, cif: String): List<ClientFactura> {
+        val toti = mutableListOf<ClientFactura>()
+        while (toti.size < 5_000) { val r = cere("nomenclature/clients?" + Retea.formular("cif" to cif, "offset" to "${toti.size}"), token = token, citeste = RaspunsuriOblio::clienti); toti += r; if (r.size < 250) break; delay(400) }
+        return toti
+    }
+    suspend fun emite(token: String, cif: String, f: FacturaNoua) = cere("docs/invoice", f.json(cif), token, tip = "application/json", citeste = RaspunsuriOblio::emisa)
+    suspend fun trimiteSPV(token: String, cif: String, serie: String, numar: String) = cere("docs/einvoice", Retea.formular("cif" to cif, "seriesName" to serie, "number" to numar), token, citeste = RaspunsuriOblio::spv)
+    /** Marchează încasarea. Se uită întâi dacă nu e deja acolo. */
+    suspend fun incaseaza(token: String, cif: String, i: IncasareOblio) {
+        val f = cere("docs/invoice/list?" + Retea.formular("cif" to cif, "seriesName" to i.serie, "number" to i.numar, "draft" to "0", "canceled" to "0", "withCollects" to "1"), token = token, citeste = FacturaOblio::lista)
+        when (i.verifica(f)) {
+            IncasareOblio.Verificare.dejaMarcata -> Unit
+            IncasareOblio.Verificare.platita -> throw RefuzOblio("Factura ${i.serie} ${i.numar} are deja altă încasare în Oblio.")
+            IncasareOblio.Verificare.lipsa -> throw RefuzOblio("Nu mai găsesc factura ${i.serie} ${i.numar} în Oblio.")
+            IncasareOblio.Verificare.sePoate -> cere("docs/invoice/collect", Retea.formular(*i.campuri(cif).toTypedArray()), token, "PUT") { }
         }
     }
 }

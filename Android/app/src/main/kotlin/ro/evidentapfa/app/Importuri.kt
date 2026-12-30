@@ -1,5 +1,6 @@
 package ro.evidentapfa.app
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -15,7 +16,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ro.evidentapfa.core.*
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
@@ -40,8 +43,8 @@ import java.nio.charset.Charset
     var deconecteaza by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { erori.incearca { cont = d.contOblio() } }
     fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
-    fun tine(f: FirmaOblio) { val x = ContOblio(email.trim(), cheie.trim(), f); d.puneContOblio(x); cont = x; cheie = ""; firme = emptyList() }
-    if (deconecteaza) Confirma("Deconectezi Oblio?", "Cheia se șterge de pe telefon. Încasările importate rămân în registru.", "Deconectează", renunta = { deconecteaza = false }) { erori.incearca { d.puneContOblio(null); d.noiOblio = null; cont = null; rezultat = null; alese = emptySet() } }
+    fun tine(f: FirmaOblio) { val x = ContOblio(email.trim(), cheie.trim(), f); d.puneContOblio(x); cont = x; cheie = ""; firme = emptyList(); c.launch { runCatching { d.reiaFacturi() } } }
+    if (deconecteaza) Confirma("Deconectezi Oblio?", "Cheia se șterge de pe telefon. Încasările importate rămân în registru.", "Deconectează", renunta = { deconecteaza = false }) { erori.incearca { d.puneContOblio(null); cont = null; rezultat = null; alese = emptySet() } }
 
     Ecran("Import din Oblio", { nav.inapoi() }, actiuni = {
         rezultat?.takeIf { cont != null }?.let { r -> TextButton({ if (erori.incearca { d.modifica { e -> e.importa(r.propuneri.filter { it.id in alese }) } }) { d.noiOblio = null; nav.popBackStack() } }, enabled = alese.isNotEmpty() && !lucreaza) { Text("Importă ${alese.size}") } }
@@ -54,7 +57,7 @@ import java.nio.charset.Charset
                 Box(Modifier.padding(16.dp, 8.dp)) { ButonMare("Conectează", email.isNotBlank() && cheie.isNotBlank(), lucreaza) { fa { val f = d.oblio.firme(d.oblio.autentifica(email.trim(), cheie.trim())); if (f.size == 1) tine(f[0]) else firme = f } } }
             }
             grup("Cum e protejată cheia") {
-                RandText("Se păstrează criptat, doar pe acest telefon", Icons.Outlined.PhonelinkLock); RandText("Pleacă numai către oblio.eu, nu și în contul tău ȚinCont", Icons.Outlined.Shield); RandText("Aplicația doar citește facturile, nu le modifică", Icons.Outlined.Visibility)
+                RandText("Se păstrează criptat, doar pe acest telefon", Icons.Outlined.PhonelinkLock); RandText("Pleacă numai către oblio.eu, nu și în contul tău ȚinCont", Icons.Outlined.Shield); RandText("Nimic nu se emite și nu se schimbă în Oblio fără să apeși tu", Icons.Outlined.TouchApp)
             }
             item { Nota("Cheia Oblio dă acces la tot contul, Oblio nu oferă una doar pentru citire. Dacă pierzi telefonul, resetează parola Oblio și cheia se schimbă.") }
             return@Ecran
@@ -62,6 +65,7 @@ import java.nio.charset.Charset
         if (x == null) { grup("Alege firma") { for (f in firme) RandText(f.company, Icons.Outlined.Business, f.cif) { erori.incearca { tine(f) } } }; return@Ecran }
         grup(subsol = "Caută în facturile emise din ${d.an - 2} încoace. Venitul se trece la data încasării, nu la data facturii.") {
             RandText(x.firma.company, Icons.Outlined.Business, "CIF ${x.firma.cif}")
+            RandText("Facturile tale", Icons.Outlined.Description, "Cine nu a plătit și factură nouă", sageata = true) { nav.du("facturi") }
             Box(Modifier.padding(16.dp, 8.dp)) { ButonMare("Caută încasările din ${d.an}", lucreaza = lucreaza) { fa {
                 rezultat = null; alese = emptySet()
                 val r = ImportOblio.din(d.facturiOblio(x, d.an), d.evidenta!!.registru, d.an, d.azi)
@@ -95,16 +99,27 @@ import java.nio.charset.Charset
     var propuneri by remember { mutableStateOf<List<PropunereExtras>>(emptyList()) }
     var alese by remember { mutableStateOf<Set<String>>(emptySet()) }
     var deschisa by remember { mutableStateOf<String?>(null) }
-    fun pregateste(t: String) { propuneri = ReguliExtras.propuneri(ExtrasBancar.citeste(t), d.evidenta!!); alese = propuneri.filter { it.stare == PropunereExtras.Stare.noua && it.sigura }.map { it.id }.toSet() }
+    val c = rememberCoroutineScope()
+    var lucreaza by remember { mutableStateOf(false) }
+    var ramas by remember { mutableStateOf<String?>(null) }
+    BackHandler(lucreaza) { }
+    suspend fun pregateste(t: String) {
+        val l = ExtrasBancar.citeste(t)
+        // Fără Oblio sau fără internet, extrasul merge ca înainte, doar că nu leagă facturile.
+        if (d.facturi == null) try { d.reiaFacturi() } catch (_: java.io.IOException) { }
+        propuneri = ReguliExtras.propuneri(l, d.evidenta!!, d.deIncasat); alese = propuneri.filter { it.stare == PropunereExtras.Stare.noua && it.sigura }.map { it.id }.toSet()
+    }
+    fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
+    ramas?.let { m -> AlertDialog({ ramas = null; nav.popBackStack() }, { TextButton({ ramas = null; nav.popBackStack() }) { Text("Am înțeles") } }, text = { Text(m) }) }
     val alege = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-        if (u != null) erori.incearca {
+        if (u != null) fa {
             val b = context.citesteOcteti(u)
             if (b.estePDF) throw EroareExtras(true)
             // Unele bănci folosesc încă setul de caractere vechi al Windows.
             pregateste(try { Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(b)).toString() } catch (_: java.nio.charset.CharacterCodingException) { String(b, Charset.forName("windows-1250")) })
         }
     }
-    LaunchedEffect(Unit) { if (pornire != null) erori.incearca { pregateste(pornire) } }
+    LaunchedEffect(Unit) { if (pornire != null) fa { pregateste(pornire) } }
 
     propuneri.firstOrNull { it.id == deschisa }?.let { p ->
         fun pune(n: PropunereExtras) { propuneri = propuneri.map { if (it.id == p.id) n else it } }
@@ -115,14 +130,24 @@ import java.nio.charset.Charset
                     Alegere("Categorie", p.categorie, Categorie.entries.map { it to it.nume }) { pune(p.copy(categorie = it)) }
                     if (p.categorie.cereProcent) Pas("Pentru activitate: ${p.procent}%", p.procent, 0..100, 5) { pune(p.copy(procent = it)) }
                     Alegere("Furnizor din", p.origine, ORIGINI) { pune(p.copy(origine = it)) }
-                } else Grup(subsol = "Oprește pentru bani puși de tine sau împrumuturi.") { Comutator("Este venit din activitate", p.esteVenit) { pune(p.copy(esteVenit = it)) } }
+                } else {
+                    Grup(subsol = "Oprește pentru bani puși de tine sau împrumuturi.") { Comutator("Este venit din activitate", p.esteVenit) { pune(p.copy(esteVenit = it)) } }
+                    val f = d.deIncasat.filter { it.inLei && it.dinRegistru == null && it.rest >= p.linie.suma && propuneri.none { x -> x.id != p.id && x.factura?.id == it.id } }
+                    if (p.esteVenit && f.isNotEmpty()) Grup(subsol = "Încasarea ia numărul facturii și se marchează în Oblio.") { Alegere("Factura plătită", p.factura?.id, listOf<Pair<String?, String>>(null to "Niciuna") + f.map { it.id to "${it.document}, ${it.client}, ${it.rest.text} lei" }) { v -> pune(p.copy(factura = f.firstOrNull { it.id == v })) } }
+                }
                 ButonMare("Gata") { alese = alese + p.id; deschisa = null }
             }
         }
     }
 
-    Ecran("Extras bancar", { nav.inapoi() }, actiuni = {
-        if (propuneri.isNotEmpty()) TextButton({ if (erori.incearca { d.modifica { e -> e.importaExtras(propuneri.filter { it.id in alese }) } }) nav.popBackStack() }, enabled = alese.isNotEmpty()) { Text("Importă ${alese.size}") }
+    Ecran("Extras bancar", { if (!lucreaza) nav.inapoi() }, actiuni = {
+        if (propuneri.isNotEmpty()) TextButton({ fa {
+            val a = propuneri.filter { it.id in alese }
+            d.modifica { e -> e.importaExtras(a) }
+            // Odată trecută în registru, încasarea se marchează și în Oblio, chiar dacă omul pleacă din aplicație.
+            val m = withContext(NonCancellable) { d.marcheaza(IncasareOblio.din(a)) }
+            if (m == null) nav.popBackStack() else ramas = m
+        } }, enabled = alese.isNotEmpty() && !lucreaza) { Text("Importă ${alese.size}") }
     }) {
         if (propuneri.isEmpty()) {
             grup(subsol = "Merge cu extrase CSV, CAMT.053 (XML) și MT940. Le descarci din internet banking, de la Extrase sau Export. Fișierul se citește pe telefon și nu pleacă nicăieri.") { RandText("Alege fișierul", Icons.Outlined.UploadFile) { iesire(); alege.launch(arrayOf("*/*")) } }
@@ -130,11 +155,13 @@ import java.nio.charset.Charset
             return@Ecran
         }
         @Composable fun rand(p: PropunereExtras) = RandAles(p.nume, "${p.linie.data.zi} ${p.linie.data.lunaScurta}, " + when (p.stare) {
-            PropunereExtras.Stare.noua -> if (!p.estePlata) (if (p.esteVenit) "venit" else "bani puși de tine") else if (p.categorie == Categorie.altele && p.id !in alese) "alege categoria" else p.categorie.nume
+            PropunereExtras.Stare.noua -> if (!p.estePlata) (if (p.seLeaga) "plătește factura ${p.factura!!.document}" else if (p.esteVenit) "venit" else "bani puși de tine") else if (p.categorie == Categorie.altele && p.id !in alese) "alege categoria" else p.categorie.nume
             PropunereExtras.Stare.inRegistru -> "deja importată"; PropunereExtras.Stare.seamana -> "pare să fie deja în registru"; PropunereExtras.Stare.lunaInchisa -> "luna este închisă"; PropunereExtras.Stare.valuta -> "în ${p.linie.moneda}, adaug-o manual în lei"
         }, null, (if (p.estePlata) "−" else "+") + p.linie.suma.abs.text, p.id in alese, p.sePoateAlege, { if (p.id in alese) alese = alese - p.id else if (p.estePlata && p.categorie == Categorie.altele) deschisa = p.id else alese = alese + p.id }) { deschisa = p.id }
         val (noi, restul) = propuneri.partition { it.stare == PropunereExtras.Stare.noua }
-        val (sigure, neclare) = noi.partition { it.sigura }
+        val (cuFactura, fara) = noi.partition { it.seLeaga }
+        val (sigure, neclare) = fara.partition { it.sigura }
+        if (cuFactura.isNotEmpty()) grup("Facturi plătite", "Intră în registru cu numărul facturii și se marchează încasate în Oblio.") { cuFactura.forEach { rand(it) } }
         if (sigure.isNotEmpty()) grup("Recunoscute", "Apasă pe o linie ca să schimbi categoria. Bifa alege ce intră în registru.") { sigure.forEach { rand(it) } }
         if (neclare.isNotEmpty()) grup("Spune ce sunt", "Alege o dată categoria. Data viitoare, pentru același partener, o pun singură.") { neclare.forEach { rand(it) } }
         if (restul.isNotEmpty()) grup("Deja în registru sau de verificat") { restul.forEach { rand(it) } }

@@ -174,7 +174,7 @@ class Erori {
     e.text?.let { t -> AlertDialog({ e.text = null }, { TextButton({ e.text = null }) { Text("OK") } }, title = { Text("Nu a mers") }, text = { Text(t) }) }
     return e
 }
-@Composable fun Eticheta(text: String) = Text(text, Modifier.padding(top = 4.dp).clip(RoundedCornerShape(7.dp)).background(Portocaliu).padding(8.dp, 3.dp), Cerneala, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+@Composable fun Eticheta(text: String, fond: Color = Portocaliu) = Text(text, Modifier.padding(top = 4.dp).clip(RoundedCornerShape(7.dp)).background(fond).padding(8.dp, 3.dp), Cerneala, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
 @Composable fun Patrat(fond: Color, marime: Dp, continut: @Composable BoxScope.() -> Unit) = Box(Modifier.size(marime).clip(RoundedCornerShape(16.dp)).background(fond), Alignment.Center) { CompositionLocalProvider(LocalContentColor provides Cerneala) { continut() } }
 
 /** Pe ecranele cu albastru sus, ceasul și bateria se scriu cu alb. */

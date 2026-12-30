@@ -84,9 +84,35 @@ class EcraneTest {
         r.onNode(hasSetTextAction() and hasText("Cheia secretă API")).performTextReplacement("cheie"); apasa("Conectează"); r.waitForIdle(); apasa("Caută încasările din 2026"); r.waitForIdle(); poza("23-oblio"); apasa("Importă 2"); r.waitForIdle()
         assertEquals(2, d.evidenta!!.registru.operatiuni.count { it.sursa?.startsWith("oblio:") == true })
     }
+    private fun cuFacturi(o: OblioDemo, plus: (Depozit) -> Unit = {}): Depozit {
+        val d = Depozit(Demo.evidenta, Demo.azi, null, null, oblio = o.client).also { it.puneContOblio(ContOblio("a", "cheie", FirmaOblio("1", "Demo"))); runBlocking { it.reiaFacturi() }; plus(it) }
+        r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { Radacina() } } }
+        return d
+    }
+    @Test fun facturiNeplatite() {
+        val o = OblioDemo(); val d = cuFacturi(o)
+        r.onNodeWithText("De încasat: 3.000,00 lei").performScrollTo(); exista("Atelier Brad SRL întârzie 3 zile"); poza("30-acasa-facturi"); r.onNodeWithText("De încasat: 3.000,00 lei").performClick(); r.waitForIdle(); exista("Întârziată 3 zile"); poza("31-facturi")
+        r.onNodeWithText("Atelier Brad SRL").performClick(); r.waitForIdle(); exista("Trimite un mesaj de reamintire"); poza("32-factura"); deruleaza("Trece încasarea")
+        r.onNode(hasSetTextAction() and hasText("3.000,00")).performTextReplacement("9000"); deruleaza("Trece încasarea"); apasa("Trece încasarea"); r.waitForIdle(); exista("Suma e mai mare"); apasa("OK")
+        r.onNode(hasSetTextAction() and hasText("9000")).performTextReplacement("3000"); deruleaza("Trece încasarea"); apasa("Trece încasarea"); r.waitForIdle()
+        assertEquals(Bani.lei(3000), d.evidenta!!.registru.operatiuni.last().suma); assertEquals("MD 0053", d.evidenta!!.registru.operatiuni.last().document); assertTrue(o.cereri.single().startsWith("PUT docs/invoice/collect cif=1&seriesName=MD&number=0053&collect[type]=Ordin de plata")); exista("Nimic de încasat")
+    }
+    @Test fun facturaNoua() {
+        val o = OblioDemo(); val d = cuFacturi(o); r.onNodeWithText("De încasat: 3.000,00 lei").performScrollTo().performClick(); apasa("Factură nouă"); r.waitForIdle(); apasa("Studio Nord SRL"); exista("Alege alt client")
+        r.onNode(hasSetTextAction() and hasText("Pentru ce")).performTextInput("Design"); deruleaza("Emite factura"); apasa("Emite factura"); exista("Scrie suma."); apasa("OK"); deruleaza("Suma, lei"); r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("1.500,50"); poza("33-factura-noua")
+        // Oblio emite, dar răspunsul se pierde: factura se regăsește, nu se emite din nou.
+        o.pica = true; deruleaza("Emite factura"); apasa("Emite factura"); exista("Emiți factura?"); apasa("Emite"); r.waitForIdle(); exista("Oblio nu a răspuns. Apasă"); apasa("OK"); apasa("Verifică factura"); r.waitForIdle(); exista("Factura MD 0055 e emisă și trimisă în SPV."); poza("34-emisa"); apasa("Gata"); r.waitForIdle()
+        assertEquals(1, o.cereri.count { it.startsWith("POST docs/invoice ") }); assertTrue("\"price\":1500.5" in o.cereri[0]); assertTrue(o.cereri[1].startsWith("POST docs/einvoice cif=1&seriesName=MD&number=0055")); assertEquals(Bani(450_050), FacturaDeIncasat.totalLei(d.deIncasat)); exista("4.500,50 lei")
+    }
+    @Test fun extrasLegatDeFactura() {
+        val o = OblioDemo(); val d = Depozit(Demo.evidenta, Demo.azi, null, null, oblio = o.client).also { it.puneContOblio(ContOblio("a", "cheie", FirmaOblio("1", "Demo"))) }
+        r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { ExtrasEcran(rememberNavController(), DemoExtras.text + "21.12.2026;Atelier Brad;plata;;3.000,00;R9\n") } } }; r.waitForIdle()
+        exista("Facturi plătite"); exista("plătește factura MD 0053"); poza("35-extras-factura"); apasa("Importă 3"); r.waitForIdle()
+        assertTrue(d.evidenta!!.registru.operatiuni.any { it.document == "MD 0053" && it.sursa!!.startsWith("banca:") }); assertTrue("collect[documentNumber]=R9&collect[value]=3000.00&collect[issueDate]=2026-12-21" in o.cereri.single()); assertTrue(d.deIncasat.isEmpty())
+    }
     @Test fun extras() {
         val d = Depozit(Demo.evidenta, Demo.azi, null, null)
-        r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { ExtrasEcran(rememberNavController(), Demo.extras) } } }
+        r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { ExtrasEcran(rememberNavController(), DemoExtras.text) } } }
         exista("Recunoscute"); exista("pare să fie deja în registru"); exista("alege categoria"); poza("24-extras"); r.onNodeWithText("Atelier Lemn SRL").performClick(); r.waitForIdle(); poza("25-ce-este")
         r.onNodeWithText("Categorie").performClick(); r.onNode(hasText("Materiale și marfă") and hasClickAction()).performClick(); apasa("Gata"); r.waitForIdle(); exista("Importă 3")
     }

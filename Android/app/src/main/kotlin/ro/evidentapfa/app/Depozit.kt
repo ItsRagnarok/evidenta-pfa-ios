@@ -66,8 +66,34 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     }
 
     // Oblio, verificat singur la deschidere
-    fun contOblio(): ContOblio? = seif?.citeste()?.let(ContOblio::dinJson)
-    fun puneContOblio(c: ContOblio?) { if (c == null) seif?.sterge() else seif?.salveaza(c.json()) }
+    private var contInMemorie: ContOblio? = null   // doar în teste, unde nu există seif
+    fun contOblio(): ContOblio? = if (seif == null) contInMemorie else seif.citeste()?.let(ContOblio::dinJson)
+    fun puneContOblio(c: ContOblio?) { if (c == null) { seif?.sterge(); uitaOblio() } else seif?.salveaza(c.json()); contInMemorie = c }
+    /** Facturile din Oblio, așa cum au venit ultima oară; null până la prima citire. */
+    var facturi by mutableStateOf<List<FacturaOblio>?>(null); private set
+    val deIncasat get() = facturi?.let { f -> evidenta?.let { FacturaDeIncasat.gaseste(f, it.registru) } }.orEmpty()
+    private fun uitaOblio() { noiOblio = null; facturi = null; netrimise = emptyList(); ultimaVerificare = 0 }
+    suspend fun reiaFacturi() {
+        val c = contOblio() ?: return
+        primeste(facturiOblio(c, azi.an))
+    }
+    private fun primeste(f: List<FacturaOblio>) {
+        facturi = f; ultimaVerificare = System.currentTimeMillis()
+        netrimise = FacturaNetrimisa.gaseste(f, azi)
+        noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, azi.an, azi).takeIf { it.noi.isNotEmpty() }
+    }
+    /** Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe. */
+    suspend fun marcheaza(l: List<IncasareOblio>): String? {
+        if (l.isEmpty()) return null
+        val picate = mutableListOf<Pair<IncasareOblio, String>>()
+        try {
+            val c = contOblio() ?: throw EroareCuMesaj("Contul Oblio nu mai e legat.")
+            val t = oblio.autentifica(c.email, c.cheie)
+            for (i in l) try { oblio.incaseaza(t, c.firma.cif, i) } catch (e: java.io.IOException) { picate += i to e.mesaj }
+        } catch (e: java.io.IOException) { picate.clear(); picate += l.map { it to e.mesaj } }
+        try { reiaFacturi() } catch (_: java.io.IOException) { }
+        return if (picate.isEmpty()) null else "Încasarea e în registru, dar în Oblio nu s-a marcat: ${picate.joinToString { "${it.first.serie} ${it.first.numar}" }}. ${picate[0].second} Încearcă din nou din Facturi."
+    }
     /** Încasări noi găsite în Oblio, de confirmat. Nimic nu intră în registru de aici. */
     var noiOblio by mutableStateOf<ImportOblio?>(null)
     /** Facturi emise în Oblio care nu au ajuns în e-Factura. */
@@ -80,10 +106,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         val c = runCatching { contOblio() }.getOrNull() ?: return
         ultimaVerificare = System.currentTimeMillis()
         try {
-            val f = facturiOblio(c, azi.an)
-            val i = ImportOblio.din(f, (evidenta ?: return).registru, azi.an, azi)
-            netrimise = FacturaNetrimisa.gaseste(f, azi)
-            noiOblio = i.takeIf { it.noi.isNotEmpty() }
+            primeste(facturiOblio(c, azi.an))
         } catch (e: Exception) {
             ultimaVerificare = 0
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -97,7 +120,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         seif?.sterge()
         fisier?.let { it.delete(); check(!it.baseFile.exists()) { "Registrul nu a putut fi șters." } }
         context?.let { File(it.cacheDir, "exporturi").deleteRecursively(); Amintiri.anuleaza(it) }
-        primit = null; noiOblio = null; netrimise = emptyList(); ultimaVerificare = 0; an = azi.an; versiuneDocumente++; evidenta = null
+        primit = null; uitaOblio(); an = azi.an; versiuneDocumente++; evidenta = null
     }
 
     companion object {

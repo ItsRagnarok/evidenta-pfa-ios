@@ -17,14 +17,36 @@ object Demo {
         e
     }
     /** Răspunsuri fictive, în formatul din documentația Oblio. */
-    val oblio = ClientOblio { u, post, _ ->
-        fun f(id: Int, client: String, c: String) = """{"id":"$id","draft":"0","canceled":"0","seriesName":"MD","number":"00$id","currency":"RON","issueDate":"2026-12-${if (id == 53) 18 else 10}","einvoiceStatus":{"text":"","sent":${id != 53},"code":0},"client":{"name":"$client"},"collects":[$c]}"""
+    val oblio get() = OblioDemo().client
+}
+/** Ține minte ce se emite și ce se încasează, ca Oblio. */
+class OblioDemo {
+    val cereri = mutableListOf<String>()
+    private val emise = mutableListOf<String>()
+    private val incasate = mutableMapOf<String, String>()
+    var pica = false
+    val client = ClientOblio { q ->
+        val u = q.url; val post = q.corp
+        if (post != null && !u.endsWith("/token")) cereri += "${q.metoda} ${u.substringAfter("/api/")} ${java.net.URLDecoder.decode(post, "UTF-8")}"
+        fun f(id: Int, client: String, c: String) = """{"id":"$id","draft":"0","canceled":"0","seriesName":"MD","number":"00$id","currency":"RON","issueDate":"2026-12-${if (id == 53) 18 else 10}","dueDate":"2026-12-${if (id == 53) 20 else 27}","total":"${mapOf(51 to "2450.5", 52 to "800", 48 to "6500", 53 to "3000", 54 to "1500")[id]}","link":"https://www.oblio.eu/f/$id","einvoiceStatus":{"text":"","sent":${id != 53},"code":0},"client":{"name":"$client"},"collects":[$c]}"""
         fun c(d: String, v: String, t: String) = """{"issueDate":"$d","type":"$t","number":"1","value":$v}"""
         when {
             u.endsWith("/authorize/token") -> if ("client_secret=cheie" in post.orEmpty()) Raspuns(200, """{"access_token":"demo"}""") else Raspuns(401, "{}")
             u.endsWith("/companies") -> Raspuns(200, """{"status":200,"data":[{"cif":"12345674","company":"Ana Marin PFA"}]}""")
-            else -> Raspuns(200, """{"status":200,"data":[${listOf(f(51, "Librăria Cedru SRL", c("2026-12-18", "2450.5", "Ordin de plata")), f(52, "Pensiunea Mălin", c("2026-12-20", "800", "Chitanta")), f(48, "Studio Nord SRL", c("2026-12-22", "6500", "Ordin de plata")), f(53, "Atelier Brad SRL", "")).joinToString(",")}]}""")
+            "/nomenclature/series" in u -> Raspuns(200, """{"data":[{"type":"Factura","name":"MD","next":"0055","default":true}]}""")
+            "/nomenclature/clients" in u -> Raspuns(200, """{"data":[{"cif":"RO37311090","name":"Studio Nord SRL","city":"Cluj-Napoca"}]}""")
+            u.endsWith("/docs/invoice") -> {
+                val x = org.json.JSONObject(post!!)
+                emise += """{"id":"90","draft":"0","canceled":"0","seriesName":"MD","number":"0055","currency":"RON","issueDate":"${x.getString("issueDate")}","dueDate":"${x.getString("dueDate")}","total":"${x.getJSONArray("products").getJSONObject(0).getDouble("price")}","client":{"name":"${x.getJSONObject("client").getString("name")}"},"collects":[]}"""
+                if (pica) { pica = false; throw java.io.IOException("fără răspuns") }
+                Raspuns(200, """{"data":{"seriesName":"MD","number":"0055"}}""")
+            }
+            u.endsWith("/einvoice") -> Raspuns(200, """{"data":{"text":"ok","sent":true,"code":0}}""")
+            u.endsWith("/collect") -> { incasate["53"] = c("2026-12-21", "3000", "Ordin de plata"); Raspuns(200, """{"data":{}}""") }
+            else -> Raspuns(200, """{"status":200,"data":[${(listOf(f(51, "Librăria Cedru SRL", c("2026-12-18", "2450.5", "Ordin de plata")), f(52, "Pensiunea Mălin", c("2026-12-20", "800", "Chitanta")), f(48, "Studio Nord SRL", c("2026-12-22", "6500", "Ordin de plata")), f(53, "Atelier Brad SRL", incasate["53"].orEmpty())) + emise).filter { "number=" !in u || "\"number\":\"${u.substringAfter("number=").substringBefore("&")}\"" in it }.joinToString(",")}]}""")
         }
     }
-    const val extras = "Data tranzacției;Beneficiar;Descriere;Debit;Credit;Referință\n22.12.2026;Studio Nord SRL;Factura MD-0048;;6.500,00;R1\n18.12.2026;;Comision administrare cont;15,00;;R2\n16.12.2026;Orange Romania;Factura telefon;64,90;;R3\n14.12.2026;Atelier Lemn SRL;Rafturi birou;420,00;;R4\n"
+}
+object DemoExtras {
+    const val text = "Data tranzacției;Beneficiar;Descriere;Debit;Credit;Referință\n22.12.2026;Studio Nord SRL;Factura MD-0048;;6.500,00;R1\n18.12.2026;;Comision administrare cont;15,00;;R2\n16.12.2026;Orange Romania;Factura telefon;64,90;;R3\n14.12.2026;Atelier Lemn SRL;Rafturi birou;420,00;;R4\n"
 }

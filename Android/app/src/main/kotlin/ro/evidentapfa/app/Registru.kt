@@ -47,6 +47,7 @@ import ro.evidentapfa.core.*
             @Composable fun rand(t: String, i: androidx.compose.ui.graphics.vector.ImageVector, f: () -> Unit) = DropdownMenuItem({ Text(t) }, { meniu = false; f() }, leadingIcon = { Icon(i, null) })
             rand("Importă extrasul bancar", Icons.Outlined.AccountBalance) { nav.du(if (d.cont.acces) "extras" else "abonament") }
             rand("Importă din Oblio", Icons.Outlined.Download) { nav.du(if (d.cont.acces) "oblio" else "abonament") }
+            rand("Facturi", Icons.Outlined.Description) { nav.du(if (d.cont.acces) "facturi" else "abonament") }
             if (ops.isNotEmpty()) {
                 rand("Registrul lunii (PDF)", Icons.Outlined.PictureAsPdf) { erori.incearca { Export.trimite(c, Export.registru(c, e, an, l)) } }
                 rand("Exportă luna (CSV)", Icons.Outlined.TableChart) { erori.incearca { Export.trimite(c, Export.csv(c, e, an, l)) } }
