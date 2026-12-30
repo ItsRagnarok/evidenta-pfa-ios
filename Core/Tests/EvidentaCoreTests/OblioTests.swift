@@ -126,12 +126,12 @@ final class FacturiOblioTests: XCTestCase {
         XCTAssertEqual([i.verifica(inainte), i.verifica(dupa), i.verifica([]), i.verifica(try citeste(f(14, "x", "5200", c("2026-12-19", "1"))))], [.sePoate, .dejaMarcata, .lipsa, .platita])
     }
     func testFacturaNoua() throws {
-        var n = FacturaNoua(client: .init(nume: " Studio Nord ", cif: "RO37311090", nou: true), descriere: "Design, decembrie", suma: Bani(500_050), emisa: Zi(2026, 12, 30), scadenta: Zi(2027, 1, 14), serie: "AM", cheie: "k1")
+        var n = FacturaNoua(client: .init(nume: " Studio Nord ", cif: "RO12345674", nou: true), descriere: "Design, decembrie", suma: Bani(500_050), emisa: Zi(2026, 12, 30), scadenta: Zi(2027, 1, 14), serie: "AM", cheie: "k1")
         XCTAssertNil(n.lipsa)
         let j = JSONEncoder(); j.outputFormatting = [.sortedKeys]
-        XCTAssertEqual(String(decoding: try j.encode(n.cerere(cif: "1")), as: UTF8.self), #"{"cif":"1","client":{"autocomplete":1,"cif":"RO37311090","name":"Studio Nord"},"currency":"RON","dueDate":"2027-01-14","idempotencyKey":"k1","issueDate":"2026-12-30","language":"RO","precision":2,"products":[{"measuringUnit":"buc","name":"Design, decembrie","price":5000.5,"productType":"Serviciu","quantity":1,"save":0,"vatIncluded":1}],"seriesName":"AM"}"#)
+        XCTAssertEqual(String(decoding: try j.encode(n.cerere(cif: "1")), as: UTF8.self), #"{"cif":"1","client":{"autocomplete":1,"cif":"RO12345674","name":"Studio Nord"},"currency":"RON","dueDate":"2027-01-14","idempotencyKey":"k1","issueDate":"2026-12-30","language":"RO","precision":2,"products":[{"measuringUnit":"buc","name":"Design, decembrie","price":5000.5,"productType":"Serviciu","quantity":1,"save":0,"vatIncluded":1}],"seriesName":"AM"}"#)
         XCTAssertEqual(n.regasita(try citeste(f(9, "Studio Nord", "5000.5", emisa: "2026-12-30")), stiute: [])?.id, "9"); XCTAssertNil(n.regasita(try citeste(f(9, "Studio Nord", "5000.5", emisa: "2026-12-30")), stiute: ["9"]))
-        n.client.cif = "RO37311091"; XCTAssertEqual(n.lipsa, "CUI-ul nu este corect. Verifică cifrele."); n.client.cif = ""; XCTAssertEqual(n.lipsa, "Pentru o persoană fizică trebuie județul, localitatea și adresa.")
+        n.client.cif = "RO12345675"; XCTAssertEqual(n.lipsa, "CUI-ul nu este corect. Verifică cifrele."); n.client.cif = ""; XCTAssertEqual(n.lipsa, "Pentru o persoană fizică trebuie județul, localitatea și adresa.")
         n.client = .init(nume: "Ion", nou: false); XCTAssertNil(n.lipsa); n.scadenta = Zi(2026, 12, 29); XCTAssertNotNil(n.lipsa); n.scadenta = n.emisa; n.suma = .zero; XCTAssertEqual(n.lipsa, "Scrie suma.")
         let d = JSONDecoder()
         XCTAssertEqual(SerieOblio.deFacturi(try d.decode(RaspunsOblio<[SerieOblio]>.self, from: Data(#"{"data":[{"type":"Proforma","name":"PR","default":true},{"type":"Factura","name":"B","next":"3","default":false},{"type":"Factura","name":"AM","next":"0017","default":true}]}"#.utf8)).data).map(\.nume), ["AM", "B"])

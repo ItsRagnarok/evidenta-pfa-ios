@@ -197,7 +197,7 @@ extension ClientOblio {
         } else if u.contains("/nomenclature/series") {
             j = #"{"data":[{"type":"Factura","name":"MD","next":"0055","default":true}]}"#
         } else if u.contains("/nomenclature/clients") {
-            j = #"{"data":[{"cif":"RO37311090","name":"Studio Nord SRL","city":"Cluj-Napoca"}]}"#
+            j = #"{"data":[{"cif":"RO12345674","name":"Studio Nord SRL","city":"Cluj-Napoca"}]}"#
         } else if u.hasSuffix("/docs/invoice") {
             // Oblio emite, dar răspunsul se pierde.
             if await OblioDemo.unul.emite(r.httpBody ?? Data()) { throw URLError(.timedOut) }

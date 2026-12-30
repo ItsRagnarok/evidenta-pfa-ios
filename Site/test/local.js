@@ -24,7 +24,7 @@ globalThis.fetch = async (a, o) => {
     if (c === "nomenclature/companies") return Response.json({ status: 200, data: [{ cif: "12345674", company: "Ana Marin" }] });
     const q = new URLSearchParams(c.split("?")[1] ?? ""), bun = (data) => Response.json({ status: 200, data }), rau = (m) => Response.json({ status: 400, statusMessage: m }, { status: 400 });
     if (c.startsWith("nomenclature/series")) return bun([{ type: "Proforma", name: "PR", next: "1", default: true }, { type: "Factura", name: "AM", next: String(numar).padStart(4, "0"), default: true }]);
-    if (c.startsWith("nomenclature/clients")) return bun([{ cif: "RO37311090", name: "Studio Nord", state: "Cluj", city: "Cluj-Napoca", address: "Strada Lungă 1", email: "contact@exemplu.ro" }, { cif: "", name: "Atelier Brad", state: "Brașov", city: "Brașov", address: "Strada Scurtă 2" }]);
+    if (c.startsWith("nomenclature/clients")) return bun([{ cif: "RO12345674", name: "Studio Nord", state: "Cluj", city: "Cluj-Napoca", address: "Strada Lungă 1", email: "contact@exemplu.ro" }, { cif: "", name: "Atelier Brad", state: "Brașov", city: "Brașov", address: "Strada Scurtă 2" }]);
     if (c.startsWith("docs/invoice/list")) return bun(facturi.filter((f) => !q.has("number") || (f.seriesName === q.get("seriesName") && f.number === q.get("number"))));
     if (c === "docs/invoice" && o.method === "POST") {
       const x = JSON.parse(o.body); cereri.push(x);

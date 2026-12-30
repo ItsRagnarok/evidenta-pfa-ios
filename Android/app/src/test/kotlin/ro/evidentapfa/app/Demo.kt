@@ -34,7 +34,7 @@ class OblioDemo {
             u.endsWith("/authorize/token") -> if ("client_secret=cheie" in post.orEmpty()) Raspuns(200, """{"access_token":"demo"}""") else Raspuns(401, "{}")
             u.endsWith("/companies") -> Raspuns(200, """{"status":200,"data":[{"cif":"12345674","company":"Ana Marin PFA"}]}""")
             "/nomenclature/series" in u -> Raspuns(200, """{"data":[{"type":"Factura","name":"MD","next":"0055","default":true}]}""")
-            "/nomenclature/clients" in u -> Raspuns(200, """{"data":[{"cif":"RO37311090","name":"Studio Nord SRL","city":"Cluj-Napoca"}]}""")
+            "/nomenclature/clients" in u -> Raspuns(200, """{"data":[{"cif":"RO12345674","name":"Studio Nord SRL","city":"Cluj-Napoca"}]}""")
             u.endsWith("/docs/invoice") -> {
                 val x = org.json.JSONObject(post!!)
                 emise += """{"id":"90","draft":"0","canceled":"0","seriesName":"MD","number":"0055","currency":"RON","issueDate":"${x.getString("issueDate")}","dueDate":"${x.getString("dueDate")}","total":"${x.getJSONArray("products").getJSONObject(0).getDouble("price")}","client":{"name":"${x.getJSONObject("client").getString("name")}"},"collects":[]}"""

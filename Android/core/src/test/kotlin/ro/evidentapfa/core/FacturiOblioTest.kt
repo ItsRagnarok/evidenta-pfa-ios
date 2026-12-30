@@ -50,11 +50,11 @@ class FacturiOblioTest {
         assertEquals(listOf("sePoate", "dejaMarcata", "lipsa", "platita"), listOf(inainte, dupa, emptyList(), citeste(f(14, "x", "5200", c("2026-12-19", "1")))).map { i.verifica(it).name })
     }
     @Test fun facturaNoua() {
-        val n = FacturaNoua(ClientFactura(" Studio Nord ", "RO37311090", nou = true), "Design, decembrie", Bani(500_050), Zi(2026, 12, 30), Zi(2027, 1, 14), "AM", "k1")
+        val n = FacturaNoua(ClientFactura(" Studio Nord ", "RO12345674", nou = true), "Design, decembrie", Bani(500_050), Zi(2026, 12, 30), Zi(2027, 1, 14), "AM", "k1")
         assertNull(n.lipsa)
-        assertEquals(Json.parseToJsonElement("""{"cif":"1","client":{"autocomplete":1,"cif":"RO37311090","name":"Studio Nord"},"currency":"RON","dueDate":"2027-01-14","idempotencyKey":"k1","issueDate":"2026-12-30","language":"RO","precision":2,"products":[{"measuringUnit":"buc","name":"Design, decembrie","price":5000.5,"productType":"Serviciu","quantity":1,"save":0,"vatIncluded":1}],"seriesName":"AM"}"""), Json.parseToJsonElement(n.json("1")))
+        assertEquals(Json.parseToJsonElement("""{"cif":"1","client":{"autocomplete":1,"cif":"RO12345674","name":"Studio Nord"},"currency":"RON","dueDate":"2027-01-14","idempotencyKey":"k1","issueDate":"2026-12-30","language":"RO","precision":2,"products":[{"measuringUnit":"buc","name":"Design, decembrie","price":5000.5,"productType":"Serviciu","quantity":1,"save":0,"vatIncluded":1}],"seriesName":"AM"}"""), Json.parseToJsonElement(n.json("1")))
         val x = citeste(f(9, "Studio Nord", "5000.5", emisa = "2026-12-30")); assertEquals("9", n.regasita(x, emptySet())?.id); assertNull(n.regasita(x, setOf("9")))
-        assertEquals("CUI-ul nu este corect. Verifică cifrele.", n.copy(client = n.client.copy(cif = "RO37311091")).lipsa); assertEquals("Pentru o persoană fizică trebuie județul, localitatea și adresa.", n.copy(client = n.client.copy(cif = "")).lipsa)
+        assertEquals("CUI-ul nu este corect. Verifică cifrele.", n.copy(client = n.client.copy(cif = "RO12345675")).lipsa); assertEquals("Pentru o persoană fizică trebuie județul, localitatea și adresa.", n.copy(client = n.client.copy(cif = "")).lipsa)
         val v = n.copy(client = ClientFactura("Ion")); assertNull(v.lipsa); assertNotNull(v.copy(scadenta = Zi(2026, 12, 29)).lipsa); assertEquals("Scrie suma.", v.copy(suma = Bani.zero).lipsa)
         assertEquals(listOf("AM", "B"), RaspunsuriOblio.serii("""{"data":[{"type":"Proforma","name":"PR","default":true},{"type":"Factura","name":"B","next":"3","default":false},{"type":"Factura","name":"AM","next":"0017","default":true}]}""").map { it.nume })
         assertTrue(RaspunsuriOblio.spv("""{"data":{"text":"ok","sent":true,"code":0}}""").trimisa); assertFalse(RaspunsuriOblio.spv("""{"data":{"text":"Are erori","sent":true,"code":2}}""").trimisa)
