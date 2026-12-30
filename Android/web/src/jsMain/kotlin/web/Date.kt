@@ -15,7 +15,7 @@ class EroareCuMesaj(m: String) : Exception(m)
 class Refuz(val cod: Int, m: String) : Exception(m)
 val Throwable.mesaj get() = if (this is EroareCuMesaj || this is Refuz || this is EroareRegistru || this is EroareExtras) message!! else "Ceva nu a mers. Încearcă din nou."
 
-data class StareCont(val email: String, val accesPana: Long, val abonament: Boolean, val seOpreste: Boolean)
+data class StareCont(val email: String, val accesPana: Long, val abonament: Boolean, val seOpreste: Boolean, val stare: String?, val anual: Boolean, val seTaxeaza: Long)
 fun acum() = (kotlin.js.Date.now() / 1000).toLong()
 
 /** Vorbește cu serverul prin adresa site-ului. Cheia contului stă într-un cookie pe care pagina nu îl poate citi. */
@@ -59,6 +59,7 @@ object S {
     var netrimise = emptyList<FacturaNetrimisa>()
     private var ultimaOblio = 0L
     val acces get() = (cont?.accesPana ?: 0) > acum()
+    val abonare get() = cont!!.let { StareAbonament.din(it.stare, it.accesPana, it.abonament, acum()) }
 
     /** Rulează ceva care durează. Cât lucrează, butoanele stau oprite; orice eroare se arată omului. */
     fun fa(f: suspend () -> Unit) {
@@ -71,7 +72,7 @@ object S {
 
     fun iesit() { cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
-    private fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true") }
+    fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0) }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */
     suspend fun improspateaza() {
         azi = Zi.azi()
@@ -95,7 +96,7 @@ object S {
      */
     suspend fun modifica(f: (Evidenta?) -> Evidenta) {
         if (eroareCitire != null) throw EroareCuMesaj(eroareCitire!!)
-        if (!acces) throw EroareCuMesaj("Perioada gratuită sau abonamentul s-a încheiat. Datele rămân în cont; ca să adaugi sau să modifici, alege un abonament din Acasă.")
+        if (!acces) throw EroareCuMesaj("Contul este închis până la plată. Datele tale rămân în cont.")
         repeat(4) {
             val n = f(evidenta)
             try {

@@ -61,6 +61,16 @@ async function octeti(cerere, maxim) {
 }
 
 // Contul
+// Cu CARD_INTAI, cele 24 de ore gratuite încep abia după ce omul alege abonamentul și pune cardul.
+const probaNoua = (env, t) => env.CARD_INTAI ? 0 : t + Number(env.PROBA_ORE) * ORA;
+const PRETURI = { lunar: "29,99", anual: "249,99" };
+/** nou: alege abonamentul și pune cardul; proba: gratuit, cu cardul pus; gratuit: proba veche, fără card; activ; picata: plata nu a trecut; incheiat. */
+const stareCont = (c) => {
+  if (c.platit_pana > acum()) return c.stare === "trialing" ? "proba" : "activ";
+  if (["past_due", "unpaid", "incomplete"].includes(c.stare)) return "picata";
+  if (c.proba_pana > acum()) return "gratuit";
+  return c.proba_pana || c.proba_luata ? "incheiat" : "nou";
+};
 const areAcces = (c) => Math.max(c.proba_pana, c.platit_pana) > acum();
 // Intrarea cu Google
 const dinB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -101,7 +111,7 @@ async function intraGoogle(cerere, env) {
   if (!c) {
     // Doar pentru Gmail și Google Workspace putem fi siguri că adresa e și acum a acestui om; altfel nu legăm un cont existent.
     const sigur = email.endsWith("@gmail.com") || !!g.hd;
-    await env.DB.prepare("INSERT INTO conturi (id, email, creat, proba_pana, google) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING").bind(crypto.randomUUID(), email, t, t + Number(env.PROBA_ORE) * ORA, g.sub).run();
+    await env.DB.prepare("INSERT INTO conturi (id, email, creat, proba_pana, google) VALUES (?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING").bind(crypto.randomUUID(), email, t, probaNoua(env, t), g.sub).run();
     if (sigur) await env.DB.prepare("UPDATE conturi SET google = ? WHERE email = ? AND google IS NULL").bind(g.sub, email).run();
     c = await env.DB.prepare("SELECT * FROM conturi WHERE google = ?").bind(g.sub).first();
     if (!c) throw new Eroare(409, "Există deja un cont cu acest email, făcut altfel. Intră cum ai intrat prima dată.");
@@ -132,7 +142,7 @@ async function sesiuneNoua(env, cont, dispozitiv) {
   return json({ token, cont: vedere(cont, await revizia(env, cont.id)) });
 }
 
-const vedere = (c, revizie) => ({ email: c.email, accesPana: Math.max(c.proba_pana, c.platit_pana), proba: c.platit_pana <= acum(), abonament: c.platit_pana > acum(), seOpreste: !!c.se_opreste, revizie });
+const vedere = (c, revizie) => ({ email: c.email, stare: stareCont(c), plan: c.plan ?? null, seTaxeaza: c.taxare ?? 0, accesPana: Math.max(c.proba_pana, c.platit_pana), proba: c.platit_pana <= acum(), abonament: c.platit_pana > acum(), seOpreste: !!c.se_opreste, revizie });
 const revizia = async (env, id) => (await env.DB.prepare("SELECT revizie FROM evidente WHERE cont = ?").bind(id).first())?.revizie ?? 0;
 
 async function autentifica(cerere, env) {
@@ -148,6 +158,45 @@ function emailCurat(e) {
   return x;
 }
 
+// Emailuri
+const b64 = (s) => btoa(String.fromCharCode(...text.encode(s)));
+const antet = (s) => /^[\x20-\x7e]*$/.test(s) ? s : (s.match(/.{1,12}/gsu) ?? []).map((x) => `=?UTF-8?B?${b64(x)}?=`).join("\r\n ");
+const curatHTML = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** Mesajul întreg, ca text și ca pagină simplă cu un buton. */
+function mesajEmail(env, m) {
+  const hotar = `tincont-${crypto.randomUUID()}`, linii = (x) => b64(x).replace(/.{1,76}/g, "$&\r\n");
+  const html = `<!doctype html><html lang="ro"><body style="margin:0;background:#f1f2fa;font:17px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;color:#11132b"><div style="max-width:480px;margin:0 auto;padding:28px 20px"><div style="background:#2337e0;color:#fff;font-weight:800;font-size:20px;padding:18px 24px;border-radius:18px 18px 0 0">ȚinCont</div><div style="background:#fff;padding:24px;border-radius:0 0 18px 18px">${m.text.split("\n\n").map((x) => `<p style="margin:0 0 16px">${curatHTML(x).replace(/\n/g, "<br>")}</p>`).join("")}${m.buton ? `<a href="${m.adresa}" style="display:block;background:#2337e0;color:#fff;text-align:center;text-decoration:none;font-weight:700;padding:16px;border-radius:14px">${curatHTML(m.buton)}</a>` : ""}</div></div></body></html>`;
+  return [`From: ${antet("ȚinCont")} <${env.SMTP_CONT}>`, `To: <${m.to}>`, ...(env.EMAIL_CONTACT ? [`Reply-To: <${env.EMAIL_CONTACT}>`] : []), `Subject: ${antet(m.subject)}`, `Date: ${new Date().toUTCString().replace("GMT", "+0000")}`,
+    `Message-ID: <${crypto.randomUUID()}@${env.SMTP_CONT.split("@")[1]}>`, "Auto-Submitted: auto-generated", "MIME-Version: 1.0", `Content-Type: multipart/alternative; boundary="${hotar}"`, "",
+    `--${hotar}`, "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64", "", linii(m.text + (m.buton ? `\n\n${m.buton}: ${m.adresa}` : "")),
+    `--${hotar}`, "Content-Type: text/html; charset=utf-8", "Content-Transfer-Encoding: base64", "", linii(html), `--${hotar}--`].join("\r\n");
+}
+/** Trimite prin căsuța de email a domeniului, pe conexiune criptată. */
+async function smtp(env, m) {
+  const connect = env.CONEXIUNE ?? (await import("cloudflare:sockets")).connect;
+  const s = connect({ hostname: env.SMTP_SERVER, port: 465 }, { secureTransport: "on" }), w = s.writable.getWriter(), r = s.readable.getReader(), d = new TextDecoder();
+  let primit = "";
+  const spune = async (linie, bun) => {
+    if (linie !== null) await w.write(text.encode(linie + "\r\n"));
+    for (;;) {
+      const x = /^(?:\d{3}-[^\n]*\n)*(\d{3})(?: [^\n]*)?\r?\n/.exec(primit);
+      if (x) { primit = primit.slice(x[0].length); if (x[1] !== bun) throw new Error(`smtp ${x[1]} în loc de ${bun}`); return; }
+      const { value, done } = await r.read();
+      if (done) throw new Error("smtp închis");
+      primit += d.decode(value, { stream: true });
+    }
+  };
+  let ceas;
+  try {
+    await Promise.race([new Promise((_, nu) => { ceas = setTimeout(() => nu(new Error("smtp fără răspuns")), 20_000); }), (async () => {
+      await spune(null, "220"); await spune("EHLO tincont.electrofield.ro", "250"); await spune("AUTH LOGIN", "334"); await spune(b64(env.SMTP_CONT), "334"); await spune(b64(env.SMTP_PAROLA), "235");
+      await spune(`MAIL FROM:<${env.SMTP_CONT}>`, "250"); await spune(`RCPT TO:<${m.to}>`, "250"); await spune("DATA", "354"); await spune(mesajEmail(env, m) + "\r\n.", "250");
+      try { await w.write(text.encode("QUIT\r\n")); } catch {}
+    })()]);
+  } finally { clearTimeout(ceas); try { await s.close(); } catch {} }
+}
+const trimiteEmail = (env, m) => env.SMTP_PAROLA ? smtp(env, m) : env.EMAIL.send({ from: { email: env.EXPEDITOR, name: "ȚinCont" }, to: m.to, subject: m.subject, text: m.text + (m.buton ? `\n\n${m.buton}: ${m.adresa}` : "") });
+
 async function trimiteCod(cerere, env) {
   const email = emailCurat((await corp(cerere)).email);
   await limiteaza(env, `cod-ip:${await sha(cerere.headers.get("CF-Connecting-IP") ?? "")}`, 20, ORA);
@@ -158,8 +207,8 @@ async function trimiteCod(cerere, env) {
   await env.DB.prepare("INSERT INTO coduri (email, amprenta, expira, incercari) VALUES (?1, ?2, ?3, 0) ON CONFLICT (email) DO UPDATE SET amprenta = ?2, expira = ?3, incercari = 0")
     .bind(email, await hmac(env.CHEIE_DATE, `${email}:${cod}`), acum() + 600).run();
   try {
-    await env.EMAIL.send({
-      from: { email: env.EXPEDITOR, name: "ȚinCont" }, to: email, subject: `${cod} este codul tău ȚinCont`,
+    await trimiteEmail(env, {
+      to: email, subject: `${cod} este codul tău ȚinCont`,
       text: `Codul tău de intrare în ȚinCont este ${cod}.\n\nEste bun 10 minute. Nu îl da nimănui: noi nu îl cerem niciodată.\nDacă nu ai cerut tu codul, ignoră mesajul.`,
     });
   } catch (e) { console.error("email", e?.code ?? e?.message); throw new Eroare(502, "Nu am putut trimite emailul. Verifică adresa sau încearcă mai târziu."); }
@@ -175,7 +224,7 @@ async function intra(cerere, env) {
   const sters = await env.DB.prepare("DELETE FROM coduri WHERE email = ? AND amprenta = ?").bind(email, c.amprenta).run();
   if (!sters.meta.changes) throw new Eroare(403, "Codul a fost deja folosit. Cere altul.");
   const t = acum(), id = crypto.randomUUID();
-  await env.DB.prepare("INSERT INTO conturi (id, email, creat, proba_pana) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING").bind(id, email, t, t + Number(env.PROBA_ORE) * ORA).run();
+  await env.DB.prepare("INSERT INTO conturi (id, email, creat, proba_pana) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING").bind(id, email, t, probaNoua(env, t)).run();
   const cont = await env.DB.prepare("SELECT * FROM conturi WHERE email = ?").bind(email).first();
   return sesiuneNoua(env, cont, x.dispozitiv);
 }
@@ -186,7 +235,7 @@ async function citesteEvidenta(env, c) {
   return r ? { revizie: r.revizie, date: await decomprima(await decripteaza(env, c.id, r.date)) } : { revizie: 0, date: null };
 }
 async function scrieEvidenta(cerere, env, c) {
-  if (!areAcces(c)) throw new Eroare(402, "Perioada gratuită sau abonamentul s-a încheiat. Datele tale rămân în cont.");
+  if (!areAcces(c)) throw new Eroare(402, "Contul este închis până la plată. Datele tale rămân în cont.");
   const x = await corp(cerere, 8_000_000), baza = Number(x.baza);
   if (!Number.isSafeInteger(baza) || baza < 0 || typeof x.date !== "string") throw new Eroare(400, "Cerere greșită.");
   try { if (JSON.parse(x.date).versiune !== 1) throw 0; } catch { throw new Eroare(400, "Evidența trimisă nu este validă."); }
@@ -236,7 +285,7 @@ async function documente(cerere, env, c, id) {
     return json({ ok: true });
   }
   if (cerere.method !== "PUT") throw new Eroare(405, "Cerere greșită.");
-  if (!areAcces(c)) throw new Eroare(402, "Perioada gratuită sau abonamentul s-a încheiat. Datele tale rămân în cont.");
+  if (!areAcces(c)) throw new Eroare(402, "Contul este închis până la plată. Datele tale rămân în cont.");
   const b = new Uint8Array(await octeti(cerere, d.maxim));
   const tip = b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 ? "pdf" : b[0] === 0xff && b[1] === 0xd8 ? "jpg" : null;
   if (!tip) throw new Eroare(415, "Se pot păstra doar PDF-uri și poze.");
@@ -263,28 +312,71 @@ async function actualizeazaAbonament(env, idAbonament) {
   const s = await stripe(env, "GET", `subscriptions/${encodeURIComponent(idAbonament)}`);
   const cont = s.metadata?.cont;
   if (!cont) return;
-  const activ = ["active", "trialing", "past_due"].includes(s.status);
-  const sfarsit = s.items?.data?.[0]?.current_period_end ?? s.current_period_end ?? 0;
-  // La o plată respinsă, 3 zile în plus cât Stripe mai încearcă; după anulare, accesul se oprește.
-  const pana = activ ? (s.status === "past_due" ? (s.items?.data?.[0]?.current_period_start ?? s.current_period_start ?? 0) + 3 * ZI : sfarsit + ORA) : 0;
+  const rand = s.items?.data?.[0], inceput = rand?.current_period_start ?? s.current_period_start ?? 0, sfarsit = rand?.current_period_end ?? s.current_period_end ?? 0;
+  // Prima plată, cea de după cele 24 de ore, trebuie să treacă pe loc; altfel contul se închide. La reînnoiri, 3 zile cât Stripe mai încearcă.
+  const prima = !!s.trial_end && inceput <= s.trial_end;
+  const pana = s.status === "past_due" ? (prima ? 0 : inceput + 3 * ZI) : ["active", "trialing"].includes(s.status) ? sfarsit + ORA : 0;
+  const plan = rand?.price?.id ? (rand.price.id === env.PRET_LUNAR ? "lunar" : "anual") : null;
   // Un abonament vechi oprit nu are voie să închidă accesul dat de unul nou.
-  await env.DB.prepare("UPDATE conturi SET client_stripe = ?1, abonament = ?2, stare = ?3, platit_pana = ?4, se_opreste = ?5 WHERE id = ?6 AND (abonament IS NULL OR abonament = ?2 OR ?4 > platit_pana)")
-    .bind(typeof s.customer === "string" ? s.customer : s.customer.id, s.id, s.status, pana, s.cancel_at_period_end || s.cancel_at ? 1 : 0, cont).run();
+  const scris = await env.DB.prepare("UPDATE conturi SET client_stripe = ?1, abonament = ?2, stare = ?3, platit_pana = ?4, se_opreste = ?5, plan = COALESCE(?7, plan), taxare = ?8, proba_luata = MAX(proba_luata, ?9) WHERE id = ?6 AND (abonament IS NULL OR abonament = ?2 OR ?4 > platit_pana)")
+    .bind(typeof s.customer === "string" ? s.customer : s.customer.id, s.id, s.status, pana, s.cancel_at_period_end || s.cancel_at ? 1 : 0, cont, plan, sfarsit, s.trial_end ? 1 : 0).run();
+  if (scris.meta.changes) await anunta(env, cont, s, plan ?? "anual", sfarsit, prima);
+}
+const candva = (t) => new Date(t * 1000).toLocaleString("ro-RO", { timeZone: "Europe/Bucharest", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).replace(/,? (?:la )?(?=\d\d:)/, ", ora ");
+/** Emailurile despre plată, fiecare o singură dată. Dacă emailul nu pleacă, abonamentul merge mai departe. */
+async function anunta(env, cont, s, plan, sfarsit, prima) {
+  const ce = s.status === "trialing" && !s.cancel_at_period_end && !s.cancel_at ? "proba" : s.status === "past_due" ? "picata" : null;
+  if (!ce || !env.EMAILURI) return;
+  const nou = await env.DB.prepare("INSERT INTO limite (cheie, pana, n) VALUES (?, ?, 1) ON CONFLICT (cheie) DO NOTHING").bind(`email:${ce}:${s.id}:${ce === "picata" ? sfarsit : ""}`, acum() + 60 * ZI).run();
+  if (!nou.meta.changes) return;
+  const c = await env.DB.prepare("SELECT email FROM conturi WHERE id = ?").bind(cont).first(), lei = `${PRETURI[plan]} lei`, adresa = "https://tincont.electrofield.ro/app/#/abonament";
+  try {
+    await trimiteEmail(env, ce === "proba"
+      ? { to: c.email, subject: "Ai 24 de ore gratuite în ȚinCont", text: `Salut!\n\nFolosești tot ce are ȚinCont, gratuit, până pe ${candva(sfarsit)}. Atunci se iau ${lei} de pe card, pentru abonamentul ${plan}.\n\nNu vrei să continui? Oprești din aplicație, de la Abonament, și nu plătești nimic.`, buton: "Vezi sau oprește abonamentul", adresa }
+      : { to: c.email, subject: "Plata pentru ȚinCont nu a trecut", text: `Salut!\n\nBanca nu a aprobat plata de ${lei} pentru abonamentul ${plan}.\n\n${prima ? "Contul tău este închis până la plată. Datele sunt păstrate în siguranță, iar contul se redeschide imediat ce plătești." : "Mai încercăm câteva zile. Verifică dacă ai bani pe card sau schimbă cardul, ca să nu se închidă contul."}`, buton: prima ? "Plătește și redeschide contul" : "Verifică abonamentul", adresa });
+  } catch (e) { console.error("email", e?.message); }
+}
+/** La sfârșitul celor 24 de ore, Stripe lasă factura o oră în așteptare. O încasăm pe loc. */
+async function incaseazaAcum(env, idAbonament) {
+  const s = await stripe(env, "GET", `subscriptions/${encodeURIComponent(idAbonament)}`);
+  if (!s.metadata?.cont || s.status !== "active" || !s.latest_invoice) return;
+  const f = encodeURIComponent(typeof s.latest_invoice === "string" ? s.latest_invoice : s.latest_invoice.id), i = await stripe(env, "GET", `invoices/${f}`);
+  if (i.status !== "draft" || !(i.amount_due > 0)) return;
+  // Dacă banca refuză, Stripe trece abonamentul pe „neplătit”, iar noi citim starea imediat după.
+  try { await stripe(env, "POST", `invoices/${f}/finalize`, { auto_advance: "true" }); await stripe(env, "POST", `invoices/${f}/pay`); } catch (e) { if (!(e instanceof Eroare)) throw e; }
+}
+/** Oprește sau reia plata automată. În cele 24 de ore, oprirea înseamnă că nu se ia niciun ban. */
+async function opreste(env, c, da) {
+  if (!c.abonament || c.platit_pana <= acum()) throw new Eroare(404, "Nu ai un abonament activ.");
+  await stripe(env, "POST", `subscriptions/${encodeURIComponent(c.abonament)}`, { cancel_at_period_end: String(da) });
+  await actualizeazaAbonament(env, c.abonament);
+  const n = await env.DB.prepare("SELECT * FROM conturi WHERE id = ?").bind(c.id).first();
+  return json(vedere(n, await revizia(env, c.id)));
 }
 async function plata(cerere, env, c, baza) {
   if (c.platit_pana > acum()) throw new Eroare(409, "Ai deja un abonament activ.");
-  const pret = (await corp(cerere)).plan === "lunar" ? env.PRET_LUNAR : env.PRET_ANUAL;
+  const plan = (await corp(cerere)).plan === "lunar" ? "lunar" : "anual", stare = stareCont(c), proba = !!env.CARD_INTAI && stare === "nou";
+  // Plata picată se înlocuiește cu una nouă: abonamentul vechi se închide, ca Stripe să nu mai ia bani și pentru el.
+  if (stare === "picata" && c.abonament) {
+    const v = await stripe(env, "GET", `subscriptions/${encodeURIComponent(c.abonament)}`);
+    if (["active", "trialing"].includes(v.status)) { await actualizeazaAbonament(env, c.abonament); throw new Eroare(409, "Plata tocmai a trecut. Contul este deschis din nou."); }
+    if (v.status !== "canceled") await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(c.abonament)}`);
+    const f = typeof v.latest_invoice === "string" ? v.latest_invoice : v.latest_invoice?.id;
+    if (f && (await stripe(env, "GET", `invoices/${encodeURIComponent(f)}`)).status === "open") await stripe(env, "POST", `invoices/${encodeURIComponent(f)}/void`);
+  }
   const s = await stripe(env, "POST", "checkout/sessions", {
-    mode: "subscription", locale: "ro", "line_items[0][price]": pret, "line_items[0][quantity]": "1",
+    mode: "subscription", locale: "ro", "line_items[0][price]": plan === "lunar" ? env.PRET_LUNAR : env.PRET_ANUAL, "line_items[0][quantity]": "1",
     client_reference_id: c.id, "subscription_data[metadata][cont]": c.id, "subscription_data[description]": "ȚinCont",
+    ...(proba ? { "subscription_data[trial_period_days]": "1", payment_method_collection: "always" } : {}),
     ...(c.client_stripe ? { customer: c.client_stripe } : { customer_email: c.email }),
     // Pagina de plată: simplă, în culorile aplicației, doar cu cardul (și Apple Pay sau Google Pay, unde există).
     "branding_settings[display_name]": "ȚinCont", "branding_settings[background_color]": "#2337e0", "branding_settings[button_color]": "#ff9447",
     "branding_settings[border_style]": "pill", "branding_settings[font_family]": "inter",
     "branding_settings[icon][type]": "url", "branding_settings[icon][url]": "https://raw.githubusercontent.com/ItsRagnarok/evidenta-pfa-ios/main/App/Assets.xcassets/AppIcon.appiconset/icon.png",
     "payment_method_types[0]": "card", "wallet_options[link][display]": "never", "adaptive_pricing[enabled]": "false", billing_address_collection: "required",
-    "custom_text[submit][message]": "Oprești oricând din aplicație. În primele 14 zile te poți retrage și primești toți banii înapoi.",
-    success_url: `${baza}/gata`, cancel_url: `${baza}/gata?anulat=1`,
+    "custom_text[submit][message]": proba ? `Azi plătești 0 lei. După 24 de ore se iau ${PRETURI[plan]} lei, dacă nu oprești din aplicație până atunci. Ai și 14 zile în care te poți retrage, cu toți banii înapoi.`
+      : "Oprești oricând din aplicație. În primele 14 zile te poți retrage și primești toți banii înapoi.",
+    success_url: `${baza}/gata?s={CHECKOUT_SESSION_ID}`, cancel_url: `${baza}/gata?anulat=1`,
   });
   return json({ adresa: s.url });
 }
@@ -310,6 +402,7 @@ async function anuntStripe(cerere, env) {
   const bun = env.STRIPE_ANUNTURI && t && Math.abs(acum() - Number(t)) < 300 && await (async () => { const a = await hmac(env.STRIPE_ANUNTURI, `${t}.${b}`); return semnaturi.some((s) => egale(s, a)); })();
   if (!bun) throw new Eroare(400, "Semnătură greșită.");
   const e = JSON.parse(b), o = e.data.object;
+  if (e.type === "customer.subscription.updated" && e.data.previous_attributes?.status === "trialing" && o.status === "active") await incaseazaAcum(env, o.id);
   if (e.type.startsWith("customer.subscription.")) await actualizeazaAbonament(env, o.id);
   else if (e.type === "checkout.session.completed" && o.subscription) await actualizeazaAbonament(env, o.subscription);
   return json({ ok: true });
@@ -317,10 +410,17 @@ async function anuntStripe(cerere, env) {
 
 async function stergeCont(env, c) {
   // Întâi abonamentul: dacă nu se poate opri, contul rămâne, ca omul să nu plătească pentru ceva șters.
-  if (c.abonament && c.platit_pana > acum()) await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(c.abonament)}`);
+  // Și o plată picată trebuie oprită: Stripe ar mai încerca să ia banii.
+  if (c.abonament && !["canceled", "incomplete_expired"].includes(c.stare)) await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(c.abonament)}`);
   await depozit(env).stergeTot(c.id);
   await env.DB.batch(["istoric", "evidente", "documente", "sesiuni"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE cont = ?`).bind(c.id)).concat(env.DB.prepare("DELETE FROM conturi WHERE id = ?").bind(c.id)));
   return json({ ok: true });
+}
+
+/** La întoarcerea de la Stripe citim direct abonamentul, fără să așteptăm anunțul lor. */
+async function dupaPlata(env, sesiune) {
+  if (!/^cs_[A-Za-z0-9_]{10,200}$/.test(sesiune ?? "")) return;
+  try { const x = await stripe(env, "GET", `checkout/sessions/${sesiune}`); if (x.status === "complete" && x.subscription) await actualizeazaAbonament(env, typeof x.subscription === "string" ? x.subscription : x.subscription.id); } catch (e) { console.error("gata", e?.message); }
 }
 
 const pagina = (titlu, mesaj) => new Response(`<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${titlu}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#2337e0;color:#fff;font:18px system-ui;text-align:center}main{padding:32px;max-width:420px}h1{font-size:32px}a{display:block;margin-top:28px;padding:16px;border-radius:16px;background:#fff;color:#11132b;font-weight:700;text-decoration:none}</style><main><h1>${titlu}</h1><p>${mesaj}</p><a href="tincont://gata">Înapoi în aplicație</a></main></html>`,
@@ -330,7 +430,7 @@ async function raspunde(cerere, env) {
   const u = new URL(cerere.url), ruta = `${cerere.method} ${u.pathname}`;
   switch (ruta) {
     case "GET /": return json({ serviciu: "ȚinCont" });
-    case "GET /gata": return u.searchParams.has("anulat") ? pagina("Plata nu s-a făcut", "Nu s-a luat niciun ban. Poți încerca din nou din aplicație.") : pagina("Mulțumim!", "Abonamentul se activează singur în câteva secunde.");
+    case "GET /gata": return u.searchParams.has("anulat") ? pagina("Plata nu s-a făcut", "Nu s-a luat niciun ban. Poți încerca din nou din aplicație.") : (await dupaPlata(env, u.searchParams.get("s")), pagina("Mulțumim!", "Contul tău este gata. Întoarce-te în aplicație."));
     case "POST /cod": return trimiteCod(cerere, env);
     case "POST /intra": return intra(cerere, env);
     case "POST /google": return intraGoogle(cerere, env);
@@ -347,6 +447,8 @@ async function raspunde(cerere, env) {
     case "POST /plata": return plata(cerere, env, c, u.origin);
     case "POST /portal": return portal(env, c, u.origin);
     case "POST /retragere": return retragere(env, c);
+    case "POST /opreste": return opreste(env, c, true);
+    case "POST /reia": return opreste(env, c, false);
     case "POST /iesire": await env.DB.prepare("DELETE FROM sesiuni WHERE amprenta = ?").bind(c.sesiune).run(); return json({ ok: true });
     case "DELETE /cont": return stergeCont(env, c);
   }

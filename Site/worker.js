@@ -125,7 +125,11 @@ const APLICATIE = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' http
 export default {
   async fetch(cerere, env) {
     const u = new URL(cerere.url), p = u.pathname;
-    if (p === "/gata" && citeste(cerere, "tincont-web") === "1") return Response.redirect(`${u.origin}/app/#/abonament`, 302);
+    if (p === "/gata" && citeste(cerere, "tincont-web") === "1") {
+      // Serverul citește întâi plata de la Stripe, ca pagina să se deschidă cu contul deja pornit.
+      try { await env.API.fetch(new Request(u.origin + p + u.search)); } catch {}
+      return Response.redirect(`${u.origin}/app/#/${u.searchParams.has("anulat") ? "abonament" : "acasa"}`, 302);
+    }
     if (p.startsWith("/api/") || p === "/gata") return env.API.fetch(new Request(u.origin + (p === "/gata" ? p : p.slice(4)) + u.search, cerere));
     if (p.startsWith("/web/")) return web(cerere, env, u);
     if (p === "/descarca") return Response.redirect(u.origin + "/TinCont.apk", 302);

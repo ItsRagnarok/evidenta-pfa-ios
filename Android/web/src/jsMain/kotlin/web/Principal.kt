@@ -50,6 +50,9 @@ fun Fel.pagina() {
         S.cont == null -> intrare()
         ruta.startsWith("telefon/") -> intrarePeTelefon(ruta.removePrefix("telefon/"))
         S.eroareCitire != null -> div("pornire") { gol("error_outline", "Evidența nu poate fi citită", "Datele tale sunt neatinse în cont. ${S.eroareCitire}") }
+        // Întâi cardul, apoi 24 de ore gratuite. Dacă plata nu trece, contul stă închis până se plătește.
+        S.abonare == StareAbonament.nou -> cardIntai()
+        !S.acces && !(ruta == "sterge" && S.evidenta != null) -> contInchis()
         S.evidenta == null -> pornire()
         else -> principal()
     }

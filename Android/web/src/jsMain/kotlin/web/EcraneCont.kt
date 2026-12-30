@@ -16,7 +16,7 @@ fun Fel.intrare() = div("alb") {
             uitaEcranul(); S.improspateaza()
             if (S.evidenta != null) S.spune("Bine ai revenit"); S.pornesteOblio()
         } }, { S.eroare = "Intrarea cu Google nu s-a încărcat. Oprește blocarea de reclame pentru acest site sau verifică internetul, apoi reîncarcă pagina."; deseneaza() }) } }
-        t("p", null, "Prima dată o încerci gratuit, fără card. Folosești același cont și aceleași date ca în aplicația de pe telefon.")
+        t("p", null, "Primele 24 de ore sunt gratuite: pui cardul, dar plătești 0 lei și poți opri oricând. Folosești același cont și aceleași date ca în aplicația de pe telefon.")
         t("p", null, "Pe un calculator care nu este al tău, ieși din cont la final.")
         e("p") { e("a", null, "href" to "/confidentialitate") { +"Confidențialitate" }; +"   "; e("a", null, "href" to "/termeni") { +"Termeni" } }
     }
@@ -81,32 +81,82 @@ fun Fel.pornire() = div("alb") {
 }
 suspend fun iesi() { try { Server.brut("POST", "/iesire") } catch (e: Refuz) { if (e.cod != 401) throw e }; js("globalThis.google && google.accounts && google.accounts.id && google.accounts.id.disableAutoSelect()"); uitaEcranul(); S.iesit(); window.location.hash = "" }
 
-object Preturi { const val LUNA = "29,99 lei"; const val AN = "249,99 lei"; const val AN_DETALIU = "20,83 lei pe lună, cu 109,89 lei mai puțin" }
+private suspend fun mergi(cale: String, vararg c: Pair<String, String>) { window.location.href = Server.cere("POST", cale, corp(*c)).text("adresa") }
+private var anual = true
+private fun Fel.planuri() = div("planuri", "role" to "radiogroup", "aria-label" to "Abonament") {
+    for ((t, d, a) in listOf(Triple("Un an", Abonare.AN_DETALIU, true), Triple("O lună", "Fără obligații", false))) e("button", null, "type" to "button", "role" to "radio", "aria-checked" to "${anual == a}") { div("text") { t("b", null, t); t("span", null, d) }; t("b", "suma", Abonare.pret(a)); apasa { anual = a } }
+}
+private fun Fel.iesire() = e("button", "text2", "type" to "button") { +"Ieși din cont (${S.cont!!.email})"; apasa { S.fa { iesi() } } }
+private suspend fun verificaPlata() { S.improspateaza(); if (!S.acces) S.spune("Plata nu a ajuns încă. Încearcă peste câteva secunde.") }
+
+/** Contul nou alege abonamentul și pune cardul. Azi plătește 0 lei, iar după 24 de ore se ia suma aleasă. */
+fun Fel.cardIntai() = div("alb deschis") {
+    div("foaie") {
+        logo()
+        t("h1", null, "Încearcă gratuit"); t("p", "mare2", "Ai 24 de ore gratuite, cu tot inclus. Alege ce urmează după ele.")
+        planuri()
+        div("cronologie") {
+            div { t("b", null, "Azi"); t("span", null, "Folosești tot"); t("b", "suma", "0 lei") }
+            div { t("b", null, candva(acum() + 86_400).replaceFirstChar { it.uppercase() }); t("span", null, "Începe abonamentul, dacă nu îl oprești până atunci"); t("b", "suma", Abonare.pret(anual)) }
+        }
+        butonMare("Începe cele 24 de ore gratuite") { S.fa { mergi("/plata", "plan" to if (anual) "anual" else "lunar") } }
+        nota(Abonare.EXPLICATIE)
+        buton("Am pus cardul, verifică din nou", "refresh") { S.fa { verificaPlata() } }
+        e("p") { e("a", null, "href" to "/termeni") { +"Termeni" } }
+        iesire()
+    }
+}
+
+/** Contul închis: datele rămân, se pot descărca, iar plata îl redeschide. */
+fun Fel.contInchis() = div("alb deschis") {
+    val s = S.cont!!; val st = S.abonare
+    div("foaie inchis") {
+        div("lacat") { simbol("lock") }
+        t("h1", null, "Contul este închis"); t("p", "mare2", Abonare.motiv(st, s.anual))
+        if (st == StareAbonament.deVerificat) butonMare("Verifică din nou") { S.fa { verificaPlata() } }
+        else {
+            for (a in listOf(s.anual, !s.anual)) e("button", if (a == s.anual) "mare" else "mare contur", "type" to "button", "disabled" to if (S.lucreaza) "" else null) { +"Plătește ${Abonare.pret(a)} ${if (a) "pe an" else "pe lună"}"; apasa { S.fa { mergi("/plata", "plan" to if (a) "anual" else "lunar") } } }
+            buton("Am plătit, verifică din nou", "refresh") { S.fa { verificaPlata() } }
+        }
+        t("p", null, "Datele tale sunt păstrate în siguranță.")
+        S.evidenta?.let { e -> buton("Descarcă o copie a datelor", "download") { Export.copie(e) }; e("a", "text2", "href" to "#/sterge") { +"Șterge contul" } }
+        iesire()
+    }
+}
+
 class AbonamentEcran : Ecran() {
     override val titlu = "Abonament"
     override val inapoi = "acasa"
-    private var anual = true
-    private suspend fun mergi(cale: String, vararg c: Pair<String, String>) { window.location.href = Server.cere("POST", cale, corp(*c)).text("adresa") }
     override fun Fel.continut() {
         val s = S.cont ?: return
-        if (s.abonament) {
-            grup(subsol = if (s.seOpreste) "Abonamentul nu se mai reînnoiește. Până atunci ai acces la tot." else "Se reînnoiește singur. Îl oprești oricând.") { randSuma("ȚinCont", "Activ", "Până pe ${ziua(s.accesPana)}", tare = true) }
-            grup {
-                randText("Gestionează abonamentul", "credit_card", "Cardul, facturile și oprirea, pe pagina Stripe", activ = !S.lucreaza) { S.fa { mergi("/portal") } }
-                randText("Retrage-te din contract", "undo", "În primele 14 zile, cu banii înapoi", activ = !S.lucreaza) { confirma("Te retragi din contract?", "Abonamentul se oprește acum și primești banii înapoi pe cardul cu care ai plătit. Se poate în primele 14 zile. Datele rămân în cont și le poți descărca.", "Retrage-mă") { S.fa { Server.cere("POST", "/retragere", corp()); S.improspateaza() } } }
+        when (S.abonare) {
+            StareAbonament.proba -> {
+                div("card oferta") { t("h2", null, "Gratuit până ${candva(s.seTaxeaza)}"); e("p") { t("span", null, if (s.seOpreste) "Ai oprit abonamentul. Nu se ia niciun ban, iar contul se închide atunci." else "După aceea se plătesc ${Abonare.pret(s.anual)} pentru ${if (s.anual) "un an" else "o lună"}.") } }
+                if (s.seOpreste) butonMare("Continuă cu abonamentul") { S.fa { S.pune(Server.cere("POST", "/reia", corp())); S.spune("Abonamentul continuă") } }
+                grup { randText("Cardul și facturile", "credit_card", "Pe pagina Stripe", activ = !S.lucreaza) { S.fa { mergi("/portal") } } }
+                if (!s.seOpreste) {
+                    e("button", "mare contur rosu", "type" to "button", "disabled" to if (S.lucreaza) "" else null) { +"Oprește, nu vreau să plătesc"; apasa { confirma("Oprești abonamentul?", "Nu se ia niciun ban. Folosești aplicația până ${candva(s.seTaxeaza)}, iar datele rămân în cont.", "Oprește") { S.fa { S.pune(Server.cere("POST", "/opreste", corp())); S.spune("Abonamentul e oprit") } } } }
+                    nota("Dacă oprești acum, nu se ia niciun ban. Folosești aplicația până la sfârșitul celor 24 de ore, iar datele rămân în cont.")
+                }
             }
-            return
+            StareAbonament.activ -> {
+                grup(subsol = if (s.seOpreste) "Abonamentul nu se mai reînnoiește. Până atunci ai acces la tot." else "Se reînnoiește singur. Îl oprești oricând.") { randSuma("ȚinCont", Abonare.pret(s.anual), "Activ până pe ${ziua(s.accesPana)}", tare = true) }
+                grup {
+                    randText("Gestionează abonamentul", "credit_card", "Cardul, facturile și oprirea, pe pagina Stripe", activ = !S.lucreaza) { S.fa { mergi("/portal") } }
+                    randText("Retrage-te din contract", "undo", "În primele 14 zile, cu banii înapoi", activ = !S.lucreaza) { confirma("Te retragi din contract?", "Abonamentul se oprește acum, contul se închide și primești banii înapoi pe cardul cu care ai plătit. Se poate în primele 14 zile. Datele rămân în cont și le poți descărca.", "Retrage-mă") { S.fa { Server.cere("POST", "/retragere", corp()); S.improspateaza() } } }
+                }
+            }
+            else -> {
+                div("card oferta") {
+                    t("h2", null, "Perioada gratuită: ${ramas(s.accesPana)}")
+                    for (t in listOf("Registrul, taxele și termenele, explicate pas cu pas", "Facturile din Oblio, legate de bancă", "Extrasul bancar, pus pe categorii", "Bonuri și facturi citite automat", "Același cont în browser și pe telefon")) e("p") { simbol("check"); t("span", null, t) }
+                }
+                planuri()
+                butonMare("Continuă la plată") { S.fa { mergi("/plata", "plan" to if (anual) "anual" else "lunar") } }
+                nota("Plata se face pe pagina Stripe, în siguranță. Se reînnoiește singur și îl oprești oricând. Dacă nu continui, contul se închide la sfârșitul perioadei gratuite, iar datele rămân păstrate.")
+                buton("Am plătit, verifică din nou", "refresh") { S.fa { S.improspateaza(); if (S.cont?.abonament != true) S.spune("Plata nu a ajuns încă. Încearcă peste câteva secunde.") } }
+            }
         }
-        div("card oferta") {
-            t("h2", null, if (S.acces) "Perioada gratuită: ${ramas(s.accesPana)}" else "Perioada gratuită s-a încheiat")
-            for (t in listOf("Registrul, taxele și termenele, explicate pas cu pas", "Încasările vin singure din Oblio", "Extrasul bancar, pus pe categorii", "Bonuri și facturi citite automat", "Același cont în browser și pe telefon")) e("p") { simbol("check"); t("span", null, t) }
-        }
-        div("planuri", "role" to "radiogroup", "aria-label" to "Abonament") {
-            for ((t, p, d, a) in listOf(listOf("Un an", Preturi.AN, Preturi.AN_DETALIU, "1"), listOf("O lună", Preturi.LUNA, "Fără obligații", ""))) e("button", null, "type" to "button", "role" to "radio", "aria-checked" to "${anual == (a == "1")}") { div("text") { t("b", null, t); t("span", null, d) }; t("b", "suma", p); apasa { anual = a == "1" } }
-        }
-        butonMare("Continuă la plată") { S.fa { mergi("/plata", "plan" to if (anual) "anual" else "lunar") } }
-        nota("Plata se face pe pagina Stripe, în siguranță. Se reînnoiește singur și îl oprești oricând. Dacă nu continui, datele rămân în cont: le vezi și le exporți, dar nu mai poți adăuga.")
-        buton("Am plătit, verifică din nou", "refresh") { S.fa { S.improspateaza(); if (S.cont?.abonament != true) S.spune("Plata nu a ajuns încă. Încearcă peste câteva secunde.") } }
     }
 }
 
@@ -178,8 +228,8 @@ class SetariEcran : Ecran() {
             }
             div {
                 grup("Contul tău") {
-                    randText(s.email, "account_circle", if (S.acces) "Tot ce salvezi ajunge în cont" else "Doar citire, până alegi un abonament")
-                    randText("Abonament", "credit_card", if (s.abonament) "Activ până pe ${ziua(s.accesPana)}" else if (S.acces) "Perioada gratuită, ${ramas(s.accesPana)}" else "Perioada gratuită s-a încheiat", sageata = true) { du("abonament") }
+                    randText(s.email, "account_circle", "Tot ce salvezi ajunge în cont")
+                    randText("Abonament", "credit_card", if (S.abonare == StareAbonament.activ) "Activ până pe ${ziua(s.accesPana)}" else if (S.abonare == StareAbonament.proba) "Gratuit până ${candva(s.seTaxeaza)}" else "Perioada gratuită, ${ramas(s.accesPana)}", sageata = true) { du("abonament") }
                     randText("Ieși din cont", "logout", activ = !S.lucreaza) { confirma("Ieși din cont?", "Datele rămân în contul tău și le găsești când intri din nou." + if (schimbat) " Setările nesalvate se pierd." else "", "Ieși", false) { S.fa { iesi() } } }
                 }
                 grup("Pe telefon", "Aceleași date, în aplicația nativă. Intri cu același cont Google.") { e("a", "rand", "href" to "/descarca") { simbol("phone_android"); t("span", "text", "Descarcă pentru Android") } }

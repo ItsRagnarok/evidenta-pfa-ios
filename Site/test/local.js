@@ -9,6 +9,21 @@ const b64 = (x) => Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).to
 const bilet = async (email) => { const c = `${b64({ alg: "RS256", kid: "proba" })}.${b64({ iss: "https://accounts.google.com", aud: CLIENT, sub: "g-" + email, email, email_verified: true, exp: Date.now() / 1000 + 3000, jti: Math.random() })}`; return `${c}.${Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", chei.privateKey, Buffer.from(c))).toString("base64url")}`; };
 const inapoi = globalThis.fetch;
 export const cereri = [];
+const sesiuni = new Map(), abonamente = new Map(), facturiStripe = new Map(), acum = () => Math.floor(Date.now() / 1000);
+/** Omul a pus cardul pe pagina de probă. */
+function platit(s, refuza) {
+  const y = sesiuni.get(s), id = "sub_" + s, t = acum(), proba = !!y["subscription_data[trial_period_days]"], pana = t + (proba ? 1 : 365) * 86400;
+  abonamente.set(id, { id, refuza, customer: "cus_1", status: proba ? "trialing" : "active", start_date: t, trial_end: proba ? pana : null, latest_invoice: "in_" + s, metadata: { cont: y["subscription_data[metadata][cont]"] }, items: { data: [{ price: { id: y["line_items[0][price]"] }, current_period_start: t, current_period_end: pana }] } });
+  facturiStripe.set("in_" + s, { status: "paid", amount_due: 0 });
+}
+/** Trec cele 24 de ore: Stripe pune abonamentele pe activ și ne anunță. */
+async function trec24() {
+  for (const a of abonamente.values()) if (a.status === "trialing") {
+    const r = a.items.data[0]; a.status = a.cancel_at_period_end ? "canceled" : "active"; a.trial_end = r.current_period_start = acum() - 1; r.current_period_end = acum() + 365 * 86400; if (a.status === "active") facturiStripe.set(a.latest_invoice, { status: "draft", amount_due: 1 });
+    const b = JSON.stringify({ type: "customer.subscription.updated", data: { object: { id: a.id, status: a.status }, previous_attributes: { status: "trialing" } } }), t = acum(), { createHmac } = await import("node:crypto");
+    await server.fetch(new Request("http://x/stripe", { method: "POST", body: b, headers: { "Stripe-Signature": `t=${t},v1=${createHmac("sha256", "whsec").update(`${t}.${b}`).digest("hex")}` } }), env);
+  }
+}
 const factura = (id, name, total, dueDate, collects, issueDate = "2026-12-04") => ({ id, seriesName: "AM", number: id.padStart(4, "0"), currency: "RON", canceled: "0", draft: "0", issueDate, dueDate, total, link: `https://www.oblio.eu/utils/show_file/?id=${id}`, einvoiceStatus: { text: "Netrimisă", sent: false, code: -1 }, client: { name }, collects });
 const facturi = [{ ...factura("9", "Client din Oblio", "1500.5000", "2026-11-12", [{ issueDate: "2026-11-05", type: "Ordin de plata", number: "1", value: "1500.50" }], "2026-11-02"), number: "7", einvoiceStatus: { text: "ok", sent: true, code: 1 } },
   factura("14", "Studio Nord", "5200.0000", "2026-12-18", []), factura("15", "Atelier Brad", "4000.0000", "2027-01-05", []), factura("16", "Casa Lemn", "3200.0000", "2027-01-12", [])], emise = new Map();
@@ -17,6 +32,15 @@ globalThis.fetch = async (a, o) => {
   const u = String(a.url ?? a);
   if (u.startsWith("https://www.googleapis.com/oauth2/v3/certs")) return Response.json({ keys: [jwk] });
   if (u.startsWith("https://curs.bnr.ro/")) { const an = new Date().getFullYear(); return new Response(`<DataSet><Cube date="${an}-01-05"><Rate currency="EUR">5.0912</Rate></Cube><Cube date="${an}-12-18"><Rate currency="EUR">5.1000</Rate><Rate currency="USD">4.4000</Rate></Cube></DataSet>`); }
+  if (u.startsWith("https://api.stripe.com/v1/")) {
+    // Stripe de probă: pagina de plată e /test/stripe, iar cardul „refuza” nu are bani la sfârșitul celor 24 de ore.
+    const [ce, id, act] = u.slice(26).split("?")[0].split("/"), y = Object.fromEntries(new URLSearchParams(String(o.body ?? "")));
+    if (ce === "checkout" && !act) { const s = `cs_test_${String(sesiuni.size).padStart(12, "0")}`; sesiuni.set(s, y); return Response.json({ url: `${y.success_url.split("/gata")[0]}/test/stripe?s=${s}` }); }
+    if (ce === "checkout") return Response.json({ status: "complete", subscription: "sub_" + act });
+    if (ce === "invoices") { const f = facturiStripe.get(id); if (act === "finalize") f.status = "open"; if (act === "void") f.status = "void"; if (act === "pay") { const a = [...abonamente.values()].find((x) => x.latest_invoice === id); if (a.refuza) { a.status = "past_due"; return Response.json({ error: { code: "card_declined" } }, { status: 402 }); } f.status = "paid"; } return Response.json(f); }
+    if (ce === "subscriptions") { const a = abonamente.get(id); if (!a) return Response.json({ error: { code: "resource_missing" } }, { status: 404 }); if (o.method === "DELETE") a.status = "canceled"; if (y.cancel_at_period_end) a.cancel_at_period_end = y.cancel_at_period_end === "true"; return Response.json(a); }
+    return Response.json({ error: {} }, { status: 400 });
+  }
   if (u.startsWith("https://www.oblio.eu/api/")) {
     const c = u.slice(25); cereri.push(c);
     if (c === "authorize/token") return String(o.body).includes("client_secret=buna") ? Response.json({ access_token: "tok" }) : Response.json({}, { status: 400 });
@@ -44,7 +68,7 @@ globalThis.fetch = async (a, o) => {
   return inapoi(a, o);
 };
 const mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"] });
-const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async () => {} }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT };
+const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async () => {} }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, CARD_INTAI: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
 for (const s of readFileSync(new URL("../../Server/schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
 const TIP = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json" };
 const ASSETS = { fetch: async (c) => {
@@ -60,7 +84,10 @@ createServer(async (q, r) => {
   let a;
   try {
     if (u.pathname === "/test/bilet") a = new Response(await bilet(u.searchParams.get("email")));
-    else if (u.pathname === "/test/expira") { await env.DB.prepare("UPDATE conturi SET proba_pana = 1").run(); a = new Response("ok"); }
+    else if (u.pathname === "/test/trec24") { await trec24(); a = new Response("ok"); }
+    else if (u.pathname === "/test/fara-card") { await env.DB.prepare("UPDATE conturi SET proba_pana = ?").bind(acum() + 86400).run(); a = new Response("ok"); }
+    else if (u.pathname === "/test/stripe") { const s = u.searchParams.get("s"), y = sesiuni.get(s); a = new Response(`<!doctype html><meta charset="utf-8"><h1>Stripe de probă</h1><p id="ce">${y["line_items[0][price]"]} ${y["subscription_data[trial_period_days]"] ?? "fara"} ${y["custom_text[submit][message]"]}</p><a href="/test/card?s=${s}">Card bun</a> <a href="/test/card?refuza=1&s=${s}">Card fără bani</a> <a href="/gata?anulat=1">Înapoi</a>`, { headers: { "Content-Type": "text/html" } }); }
+    else if (u.pathname === "/test/card") { const s = u.searchParams.get("s"); platit(s, u.searchParams.has("refuza")); a = Response.redirect(`${u.origin}/gata?s=${s}`, 302); }
     else if (u.pathname === "/test/oblio") a = Response.json(cereri);
     else a = await site.fetch(new Request(u, { method: q.method, headers: q.headers, body: corp.length ? corp : undefined }), mediu);
   } catch (e) { console.error(e); a = new Response("eroare", { status: 500 }); }

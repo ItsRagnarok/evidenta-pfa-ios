@@ -45,7 +45,7 @@ class AcasaEcran : Ecran() {
             }
         }
         div("langa") {
-            S.cont!!.takeIf { !it.abonament }?.let { x -> anunt("abonament", if (S.acces) "Perioada gratuită: ${ramas(x.accesPana)}" else "Perioada gratuită s-a încheiat", if (S.acces) "Vezi abonamentul" else "Datele sunt în siguranță. Alege un abonament ca să continui.", "hourglass_top") }
+            S.cont!!.let { x -> Abonare.anunt(S.abonare, x.anual, x.seOpreste, ramas(if (S.abonare == StareAbonament.proba) x.seTaxeaza else x.accesPana), candva(x.seTaxeaza)) }?.let { (t, d) -> anunt("abonament", t, d, "hourglass_top") }
             S.noiOblio?.let { i -> anunt("oblio", if (i.noi.size == 1) "O încasare nouă în Oblio" else "Încasări noi în Oblio: ${i.noi.size}", "${i.noi.totalDe { it.suma }.text} lei. Verifică și adaugă.", "download") }
             if (S.facturi != null) S.deIncasat.let { l ->
                 val x = l.filter { it.dinRegistru == null }.maxByOrNull { it.intarziere(S.azi) }?.takeIf { it.intarziere(S.azi) > 0 }

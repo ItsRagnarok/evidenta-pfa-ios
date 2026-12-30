@@ -7,7 +7,7 @@ import server from "../src/index.js";
 
 // Baza și depozitul de documente sunt cele reale din Cloudflare, rulate local. Emailul și Stripe sunt false.
 let mf, env;
-const emailuri = [], st = { abonamente: {}, cereri: [], plati: [] };
+const emailuri = [], st = { abonamente: {}, cereri: [], plati: [], facturi: {}, cardRefuzat: false, sesiune: null };
 const acum = () => Math.floor(Date.now() / 1000);
 const evidenta = (n) => JSON.stringify({ versiune: 1, nume: n });
 
@@ -18,6 +18,8 @@ globalThis.fetch = async (url, o) => {
   assert.equal(u.hostname, "api.stripe.com");
   st.cereri.push({ m: o.method, cale: u.pathname.slice(4), corp });
   const p = u.pathname.slice(4).split("/");
+  if (p[0] === "invoices") { const f = st.facturi[p[1]]; if (p[2] === "finalize") f.status = "open"; if (p[2] === "void") f.status = "void"; if (p[2] === "pay") { const a = Object.values(st.abonamente).find((x) => x.latest_invoice === p[1]); if (st.cardRefuzat) { a.status = "past_due"; return Response.json({ error: { code: "card_declined" } }, { status: 402 }); } f.status = "paid"; } return Response.json(f); }
+  if (p[0] === "checkout" && p[2]) return Response.json({ status: "complete", subscription: st.sesiune });
   if (p[0] === "checkout") return Response.json({ url: "https://checkout.stripe.com/x" });
   if (p[0] === "billing_portal") return Response.json({ url: "https://billing.stripe.com/x" });
   if (p[0] === "charges") return Response.json({ data: st.plati });
@@ -25,13 +27,14 @@ globalThis.fetch = async (url, o) => {
   const a = st.abonamente[p[1]];
   if (!a) return Response.json({ error: { code: "resource_missing" } }, { status: 404 });
   if (o.method === "DELETE") a.status = "canceled";
+  if (o.method === "POST" && corp.cancel_at_period_end) a.cancel_at_period_end = corp.cancel_at_period_end === "true";
   return Response.json(a);
 };
 
 before(async () => {
   mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"], r2Buckets: ["DOCUMENTE"] });
   const b = await mf.getBindings();
-  env = { DB: b.DB, DOCUMENTE: b.DOCUMENTE, EMAIL: { send: async (m) => { emailuri.push(m); } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: "client-nostru,client-iphone", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
+  env = { DB: b.DB, DOCUMENTE: b.DOCUMENTE, EMAIL: { send: async (m) => { emailuri.push(m); } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: "client-nostru,client-iphone", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a", EMAILURI: "1" };
   for (const s of readFileSync(new URL("../schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
 });
 after(() => mf.dispose());
@@ -213,4 +216,74 @@ test("intrarea pe iPhone prin browser: codul e legat de aplicația care l-a ceru
   const r = await intra(c); assert.equal(r.cod, 200); assert.equal(r.j.cont.email, "ana@iphone.ro"); assert.equal((await cere("GET", "/cont", { token: r.j.token })).cod, 200);
   assert.equal((await intra(c)).cod, 403, "a doua oară nu mai merge");
   const real = Date.now; const vechi = await cod(); Date.now = () => real() + 301_000; try { assert.equal((await intra(vechi)).cod, 403, "expiră"); } finally { Date.now = real; }
+});
+
+// Cardul întâi: 24 de ore gratuite, apoi taxarea singură
+async function cuCard(email, plan = "price_a") {
+  env.CARD_INTAI = "1";
+  try {
+    const c = await cont(email), id = await idCont(email), sub = `sub_${email.split("@")[0]}`, t = acum();
+    st.abonamente[sub] = { id: sub, customer: "cus_9", status: "trialing", start_date: t, trial_end: t + 86400, latest_invoice: `in_${sub}`, metadata: { cont: id }, items: { data: [{ price: { id: plan }, current_period_start: t, current_period_end: t + 86400 }] } };
+    st.facturi[`in_${sub}`] = { id: `in_${sub}`, status: "paid", amount_due: 0 };
+    return { ...c, sub, id, t };
+  } finally { delete env.CARD_INTAI; }
+}
+/** Au trecut cele 24 de ore: Stripe pune abonamentul pe activ, cu factura încă neîncasată. */
+async function dupa24(x) {
+  const a = st.abonamente[x.sub], r = a.items.data[0]; a.status = "active"; a.trial_end = r.current_period_start = acum() - 1; r.current_period_end = acum() + 365 * 86400; st.facturi[a.latest_invoice] = { id: a.latest_invoice, status: "draft", amount_due: 24999 };
+  await anunt({ type: "customer.subscription.updated", data: { object: { id: x.sub, status: "active" }, previous_attributes: { status: "trialing" } } });
+}
+const stare = async (token) => (await cere("GET", "/cont", { token })).j;
+
+test("cont nou: fără acces până pune cardul, apoi 24 de ore cu 0 lei", async () => {
+  const x = await cuCard("card1@exemplu.ro"); env.CARD_INTAI = "1";
+  assert.equal(x.cont.stare, "nou"); assert.equal(x.cont.accesPana, 0); assert.equal((await cere("PUT", "/evidenta", { token: x.token, corp: { baza: 0, date: evidenta("a") } })).cod, 402);
+  await cere("POST", "/plata", { token: x.token, corp: { plan: "lunar" } }); let p = st.cereri.at(-1).corp;
+  assert.equal(p["subscription_data[trial_period_days]"], "1"); assert.equal(p.payment_method_collection, "always"); assert.match(p["custom_text[submit][message]"], /^Azi plătești 0 lei\. După 24 de ore se iau 29,99 lei/); assert.equal(p.success_url, "https://api.exemplu.ro/gata?s={CHECKOUT_SESSION_ID}");
+  // La întoarcerea de la Stripe contul e deschis, chiar dacă anunțul lor întârzie. Emailul pleacă o singură dată.
+  st.sesiune = x.sub; const n = emailuri.length; assert.equal((await cere("GET", "/gata?s=cs_live_abcdefghij")).cod, 200); await Promise.all([1, 2].map(() => anunt({ type: "customer.subscription.created", data: { object: { id: x.sub } } })));
+  const c = await stare(x.token); assert.equal(c.stare, "proba"); assert.equal(c.plan, "anual"); assert.equal(c.seTaxeaza, x.t + 86400); assert.ok(c.accesPana > acum() + 86000);
+  assert.equal(emailuri.length, n + 1); assert.equal(emailuri.at(-1).subject, "Ai 24 de ore gratuite în ȚinCont"); assert.match(emailuri.at(-1).text, /până pe \d+ \p{L}+, ora \d\d:\d\d\. Atunci se iau 249,99 lei/u);
+  assert.equal((await cere("PUT", "/evidenta", { token: x.token, corp: { baza: 0, date: evidenta("a") } })).cod, 200); delete env.CARD_INTAI;
+});
+test("după 24 de ore se ia plata pe loc și abonamentul merge mai departe", async () => {
+  const x = await cuCard("card2@exemplu.ro"); await anunt({ type: "customer.subscription.created", data: { object: { id: x.sub } } }); await dupa24(x);
+  assert.equal(st.facturi[`in_${x.sub}`].status, "paid"); const c = await stare(x.token); assert.equal(c.stare, "activ"); assert.ok(c.accesPana > acum() + 364 * 86400);
+});
+test("plata nu trece: contul se închide pe loc, datele rămân, iar la plată se redeschide fără altă perioadă gratuită", async () => {
+  const x = await cuCard("card3@exemplu.ro"); await anunt({ type: "customer.subscription.created", data: { object: { id: x.sub } } }); await cere("PUT", "/evidenta", { token: x.token, corp: { baza: 0, date: evidenta("a") } });
+  st.cardRefuzat = true; await dupa24(x); st.cardRefuzat = false;
+  let c = await stare(x.token); assert.equal(c.stare, "picata"); assert.ok(c.accesPana < acum()); assert.equal((await cere("PUT", "/evidenta", { token: x.token, corp: { baza: 1, date: evidenta("b") } })).cod, 402); assert.equal((await cere("GET", "/evidenta", { token: x.token })).j.date, evidenta("a"));
+  assert.equal(emailuri.at(-1).subject, "Plata pentru ȚinCont nu a trecut"); assert.match(emailuri.at(-1).text, /Contul tău este închis până la plată/); const n = emailuri.length; await anunt({ type: "customer.subscription.updated", data: { object: { id: x.sub } } }); assert.equal(emailuri.length, n);
+  env.CARD_INTAI = "1"; assert.ok((await cere("POST", "/plata", { token: x.token, corp: { plan: "lunar" } })).j.adresa); delete env.CARD_INTAI;
+  assert.equal(st.abonamente[x.sub].status, "canceled", "cel vechi nu mai ia bani"); assert.equal(st.facturi[`in_${x.sub}`].status, "void"); assert.equal(st.cereri.at(-1).corp["subscription_data[trial_period_days]"], undefined);
+  await anunt({ type: "customer.subscription.deleted", data: { object: { id: x.sub } } }); assert.equal((await stare(x.token)).stare, "incheiat");
+  st.abonamente.sub_nou3 = { id: "sub_nou3", customer: "cus_9", status: "active", start_date: acum(), metadata: { cont: x.id }, items: { data: [{ price: { id: "price_l" }, current_period_start: acum(), current_period_end: acum() + 30 * 86400 }] } };
+  await anunt({ type: "customer.subscription.created", data: { object: { id: "sub_nou3" } } }); c = await stare(x.token); assert.equal(c.stare, "activ"); assert.equal(c.plan, "lunar");
+});
+test("oprirea în cele 24 de ore: nu se ia nimic, accesul ține până la sfârșit și se poate răzgândi", async () => {
+  const x = await cuCard("card4@exemplu.ro", "price_l"); await anunt({ type: "customer.subscription.created", data: { object: { id: x.sub } } });
+  let r = (await cere("POST", "/opreste", { token: x.token })).j; assert.equal(r.seOpreste, true); assert.equal(r.stare, "proba"); assert.equal(r.plan, "lunar"); r = (await cere("POST", "/reia", { token: x.token })).j; assert.equal(r.seOpreste, false);
+  await cere("POST", "/opreste", { token: x.token }); st.abonamente[x.sub].status = "canceled"; await anunt({ type: "customer.subscription.deleted", data: { object: { id: x.sub } } });
+  assert.equal((await stare(x.token)).stare, "incheiat"); assert.equal(st.facturi[`in_${x.sub}`].amount_due, 0); assert.equal((await cere("POST", "/opreste", { token: x.token })).cod, 404);
+});
+test("la o reînnoire respinsă rămân 3 zile", async () => {
+  const x = await abonat("reinnoire@exemplu.ro", { status: "past_due", trial_end: acum() - 40 * 86400 }); const c = await stare(x.token); assert.equal(c.stare, "activ"); assert.ok(c.accesPana > acum() + 2.9 * 86400 && c.accesPana < acum() + 3.1 * 86400); assert.match(emailuri.at(-1).text, /Mai încercăm câteva zile/);
+});
+test("emailul pleacă prin căsuța domeniului, cu parola și mesajul întregi", async () => {
+  const linii = []; let inchis = false, date = false;
+  const conexiune = (gresita) => (a, o) => {
+    assert.deepEqual(a, { hostname: "mail.exemplu.ro", port: 465 }); assert.equal(o.secureTransport, "on"); let c; const e = new TextEncoder(), pas = { EHLO: "250-mail\r\n250-AUTH LOGIN\r\n250 OK", AUTH: "334 VXNlcm5hbWU6", MAIL: "250 OK", RCPT: "250 OK", DATA: "354 da", QUIT: "221 pa" }; let n = 0;
+    return { readable: new ReadableStream({ start(x) { c = x; c.enqueue(e.encode("220 ")); c.enqueue(e.encode("mail\r\n")); } }), writable: new WritableStream({ write(b) {
+      const l = new TextDecoder().decode(b); linii.push(l); const k = l.slice(0, 4); if (date) { date = false; c.enqueue(e.encode("250 primit\r\n")); } else if (pas[k]) { if (k === "DATA") date = true; c.enqueue(e.encode(pas[k] + "\r\n")); } else c.enqueue(e.encode(++n === 1 ? "334 UGFzc3dvcmQ6\r\n" : gresita ? "535 nu\r\n" : "235 ok\r\n"));
+    } }), close: async () => { inchis = true; } };
+  };
+  Object.assign(env, { SMTP_SERVER: "mail.exemplu.ro", SMTP_CONT: "noreply@exemplu.ro", SMTP_PAROLA: "parolă!", EMAIL_CONTACT: "contact@exemplu.ro", CONEXIUNE: conexiune(false) });
+  try {
+    assert.equal((await cere("POST", "/cod", { corp: { email: "smtp@exemplu.ro" } })).cod, 200); assert.ok(inchis); const b = (x) => Buffer.from(x.trim(), "base64").toString();
+    assert.deepEqual([b(linii[2]), b(linii[3]), linii[4], linii[5]], ["noreply@exemplu.ro", "parolă!", "MAIL FROM:<noreply@exemplu.ro>\r\n", "RCPT TO:<smtp@exemplu.ro>\r\n"]);
+    const m = linii[7]; assert.ok(m.endsWith("\r\n.\r\n") && m.split("\r\n").every((x) => x.length <= 200)); assert.match(m, /^From: =\?UTF-8\?B\?.+\?= <noreply@exemplu\.ro>\r\nTo: <smtp@exemplu\.ro>\r\nReply-To: <contact@exemplu\.ro>/);
+    const subiect = [.../^Subject: ([\s\S]*?)\r\nDate/m.exec(m)[1].matchAll(/=\?UTF-8\?B\?(.+?)\?=/g)].map((x) => b(x[1])).join(""), corp = b(/text\/plain[\s\S]*?\r\n\r\n([\s\S]*?)\r\n--/.exec(m)[1]); assert.match(subiect, /^\d{6} este codul tău ȚinCont$/); assert.ok(corp.includes(subiect.slice(0, 6)) && corp.includes("ignoră mesajul"));
+    env.CONEXIUNE = conexiune(true); assert.equal((await cere("POST", "/cod", { corp: { email: "smtp2@exemplu.ro" } })).cod, 502);
+  } finally { for (const k of ["SMTP_SERVER", "SMTP_CONT", "SMTP_PAROLA", "EMAIL_CONTACT", "CONEXIUNE"]) delete env[k]; }
 });

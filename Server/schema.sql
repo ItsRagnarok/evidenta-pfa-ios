@@ -1,6 +1,7 @@
 CREATE TABLE IF NOT EXISTS conturi (
   id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, creat INTEGER NOT NULL, proba_pana INTEGER NOT NULL,
-  client_stripe TEXT, abonament TEXT, stare TEXT, platit_pana INTEGER NOT NULL DEFAULT 0, se_opreste INTEGER NOT NULL DEFAULT 0, google TEXT
+  client_stripe TEXT, abonament TEXT, stare TEXT, platit_pana INTEGER NOT NULL DEFAULT 0, se_opreste INTEGER NOT NULL DEFAULT 0, google TEXT,
+  plan TEXT, taxare INTEGER NOT NULL DEFAULT 0, proba_luata INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS conturi_google ON conturi(google);
 CREATE TABLE IF NOT EXISTS coduri (email TEXT PRIMARY KEY, amprenta TEXT NOT NULL, expira INTEGER NOT NULL, incercari INTEGER NOT NULL DEFAULT 0);

@@ -69,7 +69,7 @@ private fun potriveste(el: Element, v: Nod, n: Nod) {
         when {
             b == null -> el.removeChild(copil!!)
             a == null -> el.appendChild(if (b is Nod) creeaza(b, el.namespaceURI == SVG) else document.createTextNode(b as String))
-            a is Nod && b is Nod && a.tip == b.tip && a.cheie == b.cheie -> potriveste(copil as Element, a, b)
+            a is Nod && b is Nod && a.tip == b.tip && a.cheie == b.cheie && a.strain == b.strain -> potriveste(copil as Element, a, b)
             a is String && b is String -> if (a != b) copil!!.nodeValue = b
             else -> el.replaceChild(if (b is Nod) creeaza(b, el.namespaceURI == SVG) else document.createTextNode(b as String), copil!!)
         }
