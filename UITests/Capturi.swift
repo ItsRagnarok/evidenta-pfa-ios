@@ -365,11 +365,13 @@ final class Capturi: XCTestCase {
             }
             XCTAssertTrue(raspuns.bun, "serverul de probă nu răspunde la \(cale)")
         }
+        /// De câte ori a cerut aplicația pagina de plată. Serverul știe sigur, ecranul acoperit nu.
+        func vizite() -> Int { (try? String(contentsOf: URL(string: server + "/test/vizite")!, encoding: .utf8)).flatMap { Int($0) } ?? -1 }
         func plateste(_ a: XCUIApplication, _ buton: String, refuza: Bool = false) {
-            let b = a.buttons[buton]; XCTAssertTrue(b.waitForExistence(timeout: 20)); for _ in 0..<3 where !b.isHittable { a.swipeUp() }; b.tap()
+            let b = a.buttons[buton]; XCTAssertTrue(b.waitForExistence(timeout: 20)); for _ in 0..<3 where !b.isHittable { a.swipeUp() }; let inainte = vizite(); b.tap()
             // Pagina acoperă ecranul fără să se plece din aplicație, iar după plată se închide singură.
-            for _ in 0..<30 where b.exists && b.isHittable { sleep(1) }
-            XCTAssertFalse(b.exists && b.isHittable, "pagina de plată nu s-a deschis"); sleep(4); captura("30c-plata")
+            for _ in 0..<40 where vizite() == inainte { sleep(1) }
+            XCTAssertGreaterThan(vizite(), inainte, "pagina de plată nu s-a deschis"); sleep(4); captura("30c-plata")
             XCTAssertEqual(a.state, .runningForeground); XCTAssertNotEqual(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").state, .runningForeground, "a plecat în Safari")
             cere("/test/ultim" + (refuza ? "?refuza=1" : ""))
         }

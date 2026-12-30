@@ -49,12 +49,12 @@ import ro.evidentapfa.core.*
         d.inlocuieste(n); nav.popBackStack()
     }
 
-    Ecran("Setări", { nav.inapoi() }, actiuni = { TextButton({ salveaza() }) { Text("Salvează") } }) {
+    Ecran("Setări", { nav.inapoi() }, inchide = true, actiuni = { Pastila("Salvează") { salveaza() } }) {
         d.cont.stare?.let { s -> grup("Contul tău", if (d.cont.documenteOprite) "Registrul este în cont. Documentele atașate rămân deocamdată doar pe acest telefon." else null) {
             RandText(s.email, Icons.Outlined.AccountCircle, when (d.cont.sincron) {
                 Cont.Sincron.salvat -> "Toate datele sunt salvate în cont"; Cont.Sincron.seSalveaza -> "Se salvează în cont…"; Cont.Sincron.faraInternet -> "Fără internet. Se salvează când revine."
                 Cont.Sincron.conflict -> "Alege ce variantă rămâne"; Cont.Sincron.faraAcces -> "Contul este închis până la plată"; Cont.Sincron.oprit -> "Nu s-a putut salva în cont. Apasă ca să încerci din nou."
-            }) { lucru.launch { d.cont.sincronizeaza(d) } }
+            }, neutru = true) { lucru.launch { d.cont.sincronizeaza(d) } }
             if (s.admin) RandText("Administrare", Icons.Outlined.Shield, "Conturile, abonamentele și plățile clienților", sageata = true) { nav.du("admin") }
             else RandText("Abonament", Icons.Outlined.CreditCard, when (d.cont.abonare) { StareAbonament.activ -> "Activ până pe ${ziua(s.accesPana)}"; StareAbonament.proba -> "Gratuit până ${candva(s.seTaxeaza)}"; else -> "Perioada gratuită, ${ramas(s.accesPana)}" }, sageata = true) { nav.du("abonament") }
             RandText("Ieși din cont", Icons.AutoMirrored.Outlined.Logout) { iesi = true }

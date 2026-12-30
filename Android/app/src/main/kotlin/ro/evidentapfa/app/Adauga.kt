@@ -151,7 +151,7 @@ internal class Formular {
     val dublura = f.document.isNotEmpty() && e.registru.operatiuni.any { it.id != veche?.id && it.document == f.document && it.storneaza == null && !e.registru.esteStornata(it.id) }
 
     Ecran(if (veche != null) (if (f.plata) "Modifică plata" else "Modifică încasarea") else if (f.plata) "Plată nouă" else "Încasare nouă", { if (schimbat) renunta = true else nav.inapoi() }, true,
-        { TextButton(::salveaza, enabled = f.bani > Bani.zero && f.document.isNotBlank() && f.explicatie.isNotBlank() && !f.citeste) { Text("Salvează") } }) {
+        { Pastila("Salvează", f.bani > Bani.zero && f.document.isNotBlank() && f.explicatie.isNotBlank() && !f.citeste, ::salveaza) }) {
         item { Segmente(f.plata, listOf(false to "Încasare", true to "Plată")) { f.plata = it } }
         if (f.plata) grup {
             RandText("Scanează bonul", Icons.Outlined.DocumentScanner) { scaneaza() }

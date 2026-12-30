@@ -14,6 +14,8 @@ abstract class Ecran {
     open val inapoi: String? = null
     /** Are date nesalvate, deci plecarea se confirmă. */
     open val schimbat get() = false
+    /** Se completează și se salvează: în stânga sus scrie „Renunță”, ca pe iPhone. */
+    open val cuRenunta get() = false
     open fun Fel.actiuni() {}
     abstract fun Fel.continut()
 }

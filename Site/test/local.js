@@ -9,6 +9,7 @@ const b64 = (x) => Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).to
 const bilet = async (email) => { const c = `${b64({ alg: "RS256", kid: "proba" })}.${b64({ iss: "https://accounts.google.com", aud: CLIENT, sub: "g-" + email, email, email_verified: true, exp: Date.now() / 1000 + 3000, jti: Math.random() })}`; return `${c}.${Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", chei.privateKey, Buffer.from(c))).toString("base64url")}`; };
 const inapoi = globalThis.fetch;
 export const cereri = [];
+let vizite = 0; // de câte ori s-a deschis pagina de plată
 const sesiuni = new Map(), abonamente = new Map(), facturiStripe = new Map(), acum = () => Math.floor(Date.now() / 1000);
 /** Omul a pus cardul pe pagina de probă. */
 function platit(s, refuza) {
@@ -92,7 +93,8 @@ createServer(async (q, r) => {
     else if (u.pathname === "/test/email") a = Response.json(email);
     else if (u.pathname === "/test/trec24") { await trec24(); a = new Response("ok"); }
     else if (u.pathname === "/test/fara-card") { await env.DB.prepare("UPDATE conturi SET proba_pana = ?").bind(acum() + 86400).run(); a = new Response("ok"); }
-    else if (u.pathname === "/test/stripe") { const s = u.searchParams.get("s"), y = sesiuni.get(s); a = new Response(`<!doctype html><meta charset="utf-8"><h1>Stripe de probă</h1><p id="ce">${y["line_items[0][price]"]} ${y["subscription_data[trial_period_days]"] ?? "fara"} ${y["custom_text[submit][message]"]}</p><a href="/test/card?s=${s}">Card bun</a> <a href="/test/card?refuza=1&s=${s}">Card fără bani</a> <a href="/gata?anulat=1">Înapoi</a>`, { headers: { "Content-Type": "text/html" } }); }
+    else if (u.pathname === "/test/vizite") a = new Response(String(vizite));
+    else if (u.pathname === "/test/stripe") { vizite++; const s = u.searchParams.get("s"), y = sesiuni.get(s); a = new Response(`<!doctype html><meta charset="utf-8"><h1>Stripe de probă</h1><p id="ce">${y["line_items[0][price]"]} ${y["subscription_data[trial_period_days]"] ?? "fara"} ${y["custom_text[submit][message]"]}</p><a href="/test/card?s=${s}">Card bun</a> <a href="/test/card?refuza=1&s=${s}">Card fără bani</a> <a href="/gata?anulat=1">Înapoi</a>`, { headers: { "Content-Type": "text/html" } }); }
     // Pentru testele de pe telefon, unde pagina de plată se deschide în alt program: plătește ultima cerere.
     else if (u.pathname === "/test/ultim") { const s = [...sesiuni.keys()].at(-1); platit(s, u.searchParams.has("refuza")); await env.DB.prepare("DELETE FROM limite").run(); await server.fetch(new Request(`http://x/gata?s=${s}`), env); a = new Response("ok"); }
     else if (u.pathname === "/test/card") { const s = u.searchParams.get("s"); platit(s, u.searchParams.has("refuza")); a = Response.redirect(`${u.origin}/gata?s=${s}`, 302); }

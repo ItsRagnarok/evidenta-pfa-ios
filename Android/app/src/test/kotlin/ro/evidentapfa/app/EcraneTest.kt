@@ -59,7 +59,7 @@ class EcraneTest {
     @Test fun adaugaPlata() {
         val d = porneste(); simbol("Adaugă"); apasa("Plată")
         r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("7200"); deruleaza("Categorie"); r.onNodeWithText("Categorie").performClick(); r.onNodeWithText("Echipament").performScrollTo().performClick(); exista("De la 5.000 lei se scade treptat"); deruleaza("Amortizare: 36 luni"); poza("12-plata")
-        r.onNodeWithContentDescription("Renunță").performClick(); exista("Renunți la modificări?"); apasa("Renunță la ele"); r.waitForIdle(); assertEquals(Demo.evidenta, d.evidenta)
+        apasa("Renunță"); exista("Renunți la modificări?"); apasa("Renunță la ele"); r.waitForIdle(); assertEquals(Demo.evidenta, d.evidenta)
     }
     @Test fun taxeSiDeclaratie() { porneste(); apasa("Taxe"); exista("${Demo.evidenta.taxe(2026)!!.total.text} lei"); poza("13-taxe"); deruleaza("Declarația unică"); apasa("Declarația unică"); exista("Bază CASS"); poza("14-declaratie") }
     @Test fun termeneSiGhiduri() {

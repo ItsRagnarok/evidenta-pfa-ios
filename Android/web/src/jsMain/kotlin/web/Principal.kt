@@ -98,7 +98,7 @@ private fun Fel.principal() {
         }
         e("main", if (e is AcasaEcran) "acasa" else null) {
             if (e !is AcasaEcran) e("header") {
-                e.inapoi?.let { r -> e("a", "rotund", "href" to "#/$r", "aria-label" to "Înapoi", "title" to "Înapoi") { simbol("arrow_back") } }
+                e.inapoi?.let { r -> if (e.cuRenunta) e("a", "renunta", "href" to "#/$r") { +"Renunță" } else e("a", "rotund", "href" to "#/$r", "aria-label" to "Înapoi", "title" to "Înapoi") { simbol("arrow_back") } }
                 t("h1", null, e.titlu)
                 div("actiuni") { with(e) { actiuni() } }
             }

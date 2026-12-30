@@ -233,6 +233,7 @@ class SetariEcran : Ecran() {
     private var cuiNou = x.firma?.cui.orEmpty()
     private val salariiInitial = salarii
     private val normaInitial = norma
+    override val cuRenunta get() = true
     override val schimbat get() = x != e || salarii != salariiInitial || norma != normaInitial
     override fun Fel.actiuni() { buton("Salvează", activ = schimbat, plin = true) { salveaza() } }
     private fun salveaza() = S.fa {
@@ -255,6 +256,13 @@ class SetariEcran : Ecran() {
         val s = S.cont!!
         div("coloane") {
             div {
+                grup("Contul tău") {
+                    randText(s.email, "account_circle", "Tot ce salvezi ajunge în cont")
+                    if (s.admin) randText("Administrare", "shield", "Conturile, abonamentele și plățile clienților", sageata = true) { du("admin") }
+                    else randText("Abonament", "credit_card", if (S.abonare == StareAbonament.activ) "Activ până pe ${ziua(s.accesPana)}" else if (S.abonare == StareAbonament.proba) "Gratuit până ${candva(s.seTaxeaza)}" else "Perioada gratuită, ${ramas(s.accesPana)}", sageata = true) { du("abonament") }
+                    e("a", "rand", "href" to "/descarca") { simbol("phone_android"); t("span", "text", "Descarcă pentru Android") }
+                    randText("Ieși din cont", "logout", activ = !S.lucreaza) { confirma("Ieși din cont?", "Datele rămân în contul tău și le găsești când intri din nou." + if (schimbat) " Setările nesalvate se pierd." else "", "Ieși", false) { S.fa { iesi() } } }
+                }
                 grup("Activitate", if (x.profil.regim == Regim.norma) "Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate." else null) {
                     campText("Nume", x.nume) { x = x.copy(nume = it) }
                     campText("CUI", cuiNou, "text", "inputmode" to "numeric", "maxlength" to "14") { cuiNou = it }
@@ -289,13 +297,6 @@ class SetariEcran : Ecran() {
                 }
             }
             div {
-                grup("Contul tău") {
-                    randText(s.email, "account_circle", "Tot ce salvezi ajunge în cont")
-                    if (s.admin) randText("Administrare", "shield", "Conturile, abonamentele și plățile clienților", sageata = true) { du("admin") }
-                    else randText("Abonament", "credit_card", if (S.abonare == StareAbonament.activ) "Activ până pe ${ziua(s.accesPana)}" else if (S.abonare == StareAbonament.proba) "Gratuit până ${candva(s.seTaxeaza)}" else "Perioada gratuită, ${ramas(s.accesPana)}", sageata = true) { du("abonament") }
-                    randText("Ieși din cont", "logout", activ = !S.lucreaza) { confirma("Ieși din cont?", "Datele rămân în contul tău și le găsești când intri din nou." + if (schimbat) " Setările nesalvate se pierd." else "", "Ieși", false) { S.fa { iesi() } } }
-                }
-                grup("Pe telefon", "Aceleași date, în aplicația nativă. Intri cu același cont Google.") { e("a", "rand", "href" to "/descarca") { simbol("phone_android"); t("span", "text", "Descarcă pentru Android") } }
                 if (x.profil.regim == Regim.real) grup("Pierderi din anii trecuți", "Din declarațiile unice depuse, ce nu ai folosit încă. Se scad 5 ani la rând, cel mult 70% din venitul net al anului.") {
                     for (p in x.pierderi.sortedBy { it.an }) randSuma("Pierdere din ${p.an}", p.suma.text, "Apasă ca să o ștergi", simbol = "delete") { x = x.copy(pierderi = x.pierderi - p) }
                     alegere("Anul", anPierdere, (1..5).map { an - it to "${an - it}" }) { anPierdere = it }

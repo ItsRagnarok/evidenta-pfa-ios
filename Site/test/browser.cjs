@@ -60,7 +60,7 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
   await but(p, "Salvează").first().click(); await p.getByRole("button", { name: "Vezi documentul" }).waitFor(); assert.equal((await api("GET", "/documente", tel)).documente.length, 1);
   const [fila] = await Promise.all([p.context().waitForEvent("page"), p.getByRole("button", { name: "Vezi documentul" }).click()]); await fila.waitForURL(/^blob:/).catch(() => {}); await fila.close();
   const r2 = await citit({ name: "poza.png", mimeType: "image/png", buffer: png }); assert.equal(r2[0], "1.210,00"); assert.equal(r2[1], "2026-10-12"); assert(await p.getByText(/Ai deja în registru/).isVisible());
-  await p.locator("a[aria-label='Înapoi']").click(); await but(p, "Renunță la ele").click(); await p.getByText("îți rămân după taxe").waitFor();
+  await p.locator("main header .renunta").click(); await but(p, "Renunță la ele").click(); await p.getByText("îți rămân după taxe").waitFor();
 
   // Extras bancar
   await p.goto(U + "/app/#/extras"); await p.locator("input[type=file]").first().setInputFiles({ name: "extras.csv", mimeType: "text/csv", buffer: Buffer.from("Data;Partener;Detalii;Debit;Credit\n03.12.2026;ORANGE ROMANIA;abonament;55,20;\n04.12.2026;Papetaria Mea;hartie;100,00;\n05.12.2026;Client Nou SRL;factura 9;;2.500,00\n") });

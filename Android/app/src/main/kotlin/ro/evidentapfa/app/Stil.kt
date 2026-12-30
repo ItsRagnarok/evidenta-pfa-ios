@@ -6,8 +6,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -17,8 +20,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
@@ -40,9 +46,9 @@ val Pal = Color(0xFFDFE4FF)
 val Cerneala = Color(0xFF11132B)
 
 private val luminos = lightColorScheme(primary = Cobalt, onPrimary = Color.White, primaryContainer = Pal, onPrimaryContainer = Cerneala, secondary = Cobalt, secondaryContainer = Pal, onSecondaryContainer = Cerneala, tertiary = Color(0xFF9A4A00),
-    background = Color(0xFFFBFBFF), surface = Color(0xFFFBFBFF), onSurface = Cerneala, onSurfaceVariant = Color(0xFF50536B), surfaceContainer = Color(0xFFF1F2FA), surfaceContainerLow = Color(0xFFF1F2FA), surfaceContainerHigh = Color(0xFFEAECF7), surfaceContainerHighest = Color(0xFFE4E6F2))
-private val intunecat = darkColorScheme(primary = Color(0xFFB9C3FF), onPrimary = Color(0xFF00137A), primaryContainer = Color(0xFF2B3ACB), onPrimaryContainer = Color.White, secondary = Color(0xFFB9C3FF), secondaryContainer = Color(0xFF353B63), onSecondaryContainer = Color.White, tertiary = Color(0xFFFFB787),
-    background = Color(0xFF111318), surface = Color(0xFF111318), onSurface = Color(0xFFE5E6F2), onSurfaceVariant = Color(0xFFB4B7CC), surfaceContainer = Color(0xFF1D2028), surfaceContainerLow = Color(0xFF1D2028), surfaceContainerHigh = Color(0xFF272A34), surfaceContainerHighest = Color(0xFF31343F))
+    background = Color(0xFFF2F2F7), surface = Color(0xFFF2F2F7), onSurface = Cerneala, onSurfaceVariant = Color(0xFF63636A), surfaceVariant = Color(0xFFE5E5EA), outlineVariant = Color(0xFFDCDCE1), error = Color(0xFFD70015), surfaceContainer = Color.White, surfaceContainerLow = Color.White, surfaceContainerHigh = Color(0xFFF7F7FA), surfaceContainerHighest = Color(0xFFE5E5EA))
+private val intunecat = darkColorScheme(primary = Color(0xFF99A3FF), onPrimary = Color(0xFF00137A), primaryContainer = Color(0xFF2B3ACB), onPrimaryContainer = Color.White, secondary = Color(0xFFB9C3FF), secondaryContainer = Color(0xFF353B63), onSecondaryContainer = Color.White, tertiary = Color(0xFFFFB787),
+    background = Color(0xFF1C1C1E), surface = Color(0xFF1C1C1E), onSurface = Color.White, onSurfaceVariant = Color(0xFFA5A5AD), surfaceVariant = Color(0xFF3F3F42), outlineVariant = Color(0xFF414144), error = Color(0xFFFF6961), surfaceContainer = Color(0xFF2C2C2E), surfaceContainerLow = Color(0xFF2C2C2E), surfaceContainerHigh = Color(0xFF353538), surfaceContainerHighest = Color(0xFF3F3F42))
 
 @Composable fun Tema(inchis: Boolean = isSystemInDarkTheme(), continut: @Composable () -> Unit) = MaterialTheme(if (inchis) intunecat else luminos, content = continut)
 
@@ -65,23 +71,46 @@ private val intunecat = darkColorScheme(primary = Color(0xFFB9C3FF), onPrimary =
 @Composable fun Ecran(titlu: String, inapoi: (() -> Unit)? = null, inchide: Boolean = false, actiuni: @Composable RowScope.() -> Unit = {}, locJos: Dp = 32.dp, continut: LazyListScope.() -> Unit) {
     val derulare = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(topBar = {
-        TopAppBar({ Text(titlu, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (inapoi == null) FontWeight.Bold else null) }, scrollBehavior = derulare, actions = actiuni, navigationIcon = {
-            if (inapoi != null) IconButton(inapoi) { if (inchide) Icon(Icons.Outlined.Close, "Renunță") else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Înapoi") }
-        })
+        val nume = @Composable { Text(titlu, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold, style = if (inapoi == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium) }
+        // Ca pe iPhone: titlul la mijloc, „Renunță” sau înapoi în stânga, acțiunea în dreapta.
+        if (inapoi == null) TopAppBar(nume, scrollBehavior = derulare, actions = actiuni)
+        else CenterAlignedTopAppBar(nume, scrollBehavior = derulare, actions = { actiuni(); Spacer(Modifier.width(8.dp)) }, navigationIcon = { Box(Modifier.padding(start = 12.dp)) {
+            if (inchide) Pastila("Renunță", apasa = inapoi) else FilledIconButton(inapoi, colors = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface)) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Înapoi") }
+        } })
     }) { p ->
         LazyColumn(Modifier.fillMaxSize().padding(p).consumeWindowInsets(p).imePadding(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, locJos), verticalArrangement = Arrangement.spacedBy(20.dp), content = continut)
     }
 }
 
-/** Un grup de rânduri, ca în Setările Androidului: titlu, card, explicație. */
+@Composable fun Pastila(text: String, activ: Boolean = true, apasa: () -> Unit) = Button(apasa, Modifier.heightIn(min = 44.dp), activ, RoundedCornerShape(22.dp), ButtonDefaults.buttonColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(18.dp, 0.dp)) { Text(text, fontWeight = FontWeight.SemiBold) }
+
+/** Rânduri unul sub altul, despărțite de o linie subțire, trasă din dreptul textului. */
+@Composable private fun Randuri(continut: @Composable () -> Unit) {
+    val linie = MaterialTheme.colorScheme.outlineVariant; val y = remember { mutableListOf<Int>() }   // se scrie la așezare și se citește la desenare, fără să ceară altă așezare
+    androidx.compose.ui.layout.Layout(continut, Modifier.fillMaxWidth().drawWithContent { drawContent(); for (v in y) drawLine(linie, androidx.compose.ui.geometry.Offset(18.dp.toPx(), v.toFloat()), androidx.compose.ui.geometry.Offset(size.width - 18.dp.toPx(), v.toFloat()), 1.dp.toPx()) }) { m, c ->
+        val p = m.map { it.measure(c.copy(minHeight = 0)) }; var sus = 0; y.clear()
+        for (x in p) { if (sus > 0 && x.height > 0) y += sus; sus += x.height }
+        layout(c.maxWidth, sus) { var loc = 0; for (x in p) { x.place(0, loc); loc += x.height } }
+    }
+}
+
+/** Conținutul grupurilor a fost scris pentru o coloană; aici rândurile sunt așezate de [Randuri]. */
+private object FaraColoana : ColumnScope {
+    override fun Modifier.weight(weight: Float, fill: Boolean) = this
+    override fun Modifier.align(alignment: Alignment.Horizontal) = this
+    override fun Modifier.alignBy(alignmentLine: androidx.compose.ui.layout.VerticalAlignmentLine) = this
+    override fun Modifier.alignBy(alignmentLineBlock: (androidx.compose.ui.layout.Measured) -> Int) = this
+}
+
+/** Un grup de rânduri, ca în listele de pe iPhone: titlu, card, explicație. */
 @Composable fun Grup(titlu: String? = null, subsol: String? = null, continut: (@Composable ColumnScope.() -> Unit)? = null) = Column {
-    if (titlu != null) Text(titlu, Modifier.padding(start = 16.dp, bottom = 8.dp).semantics { heading() }, MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
-    if (continut != null) Surface(Modifier.fillMaxWidth(), RoundedCornerShape(22.dp), MaterialTheme.colorScheme.surfaceContainer) { Column(Modifier.padding(vertical = 6.dp), content = continut) }
-    if (!subsol.isNullOrEmpty()) Text(subsol, Modifier.padding(16.dp, 8.dp, 16.dp, 0.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    if (titlu != null) Text(titlu, Modifier.padding(start = 18.dp, bottom = 8.dp).semantics { heading() }, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
+    if (continut != null) Surface(Modifier.fillMaxWidth(), RoundedCornerShape(24.dp), MaterialTheme.colorScheme.surfaceContainer) { Randuri { with(FaraColoana) { continut() } } }
+    if (!subsol.isNullOrEmpty()) Text(subsol, Modifier.padding(18.dp, 8.dp, 18.dp, 0.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 }
 fun LazyListScope.grup(titlu: String? = null, subsol: String? = null, continut: (@Composable ColumnScope.() -> Unit)? = null) = item { Grup(titlu, subsol, continut) }
 
-private val spatiu = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(16.dp, 8.dp)
+private val spatiu = Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(18.dp, 8.dp)
 @Composable private fun Detaliu(t: String) = Text(t, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 
 @Composable fun RandSuma(titlu: String, suma: String, detaliu: String? = null, tare: Boolean = false, simbol: ImageVector? = null, apasa: (() -> Unit)? = null) =
@@ -91,16 +120,16 @@ private val spatiu = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(16.dp
         if (simbol != null) Icon(simbol, null, Modifier.size(20.dp), MaterialTheme.colorScheme.primary)
     }
 
-@Composable fun RandText(text: String, simbol: ImageVector? = null, detaliu: String? = null, rosu: Boolean = false, activ: Boolean = true, sageata: Boolean = false, apasa: (() -> Unit)? = null) =
+@Composable fun RandText(text: String, simbol: ImageVector? = null, detaliu: String? = null, rosu: Boolean = false, activ: Boolean = true, sageata: Boolean = false, /** Se apasă, dar nu e o acțiune: rămâne în culoarea textului. */ neutru: Boolean = false, apasa: (() -> Unit)? = null) =
     Row((if (apasa != null) Modifier.clickable(activ, role = Role.Button, onClick = apasa) else Modifier).then(spatiu).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         val c = if (!activ) MaterialTheme.colorScheme.onSurface.copy(alpha = .38f) else if (rosu) MaterialTheme.colorScheme.error else null
         if (simbol != null) Icon(simbol, null, tint = c ?: MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f)) { Text(text, color = c ?: Color.Unspecified); detaliu?.let { Detaliu(it) } }
+        Column(Modifier.weight(1f)) { Text(text, color = c ?: if (apasa != null && !sageata && !neutru) MaterialTheme.colorScheme.primary else Color.Unspecified); detaliu?.let { Detaliu(it) } }
         if (sageata) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
 @Composable fun Comutator(text: String, pornit: Boolean, schimba: (Boolean) -> Unit) =
-    Row(Modifier.toggleable(pornit, role = Role.Switch, onValueChange = schimba).then(spatiu), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Text(text, Modifier.weight(1f)); Switch(pornit, null) }
+    Row(Modifier.toggleable(pornit, role = Role.Switch, onValueChange = schimba).then(spatiu), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Text(text, Modifier.weight(1f)); Switch(pornit, null, colors = SwitchDefaults.colors(Color.White, Color(0xFF34C759), Color.Transparent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0x598E8E93), uncheckedBorderColor = Color.Transparent), thumbContent = { }) }
 
 @Composable fun Pas(text: String, v: Int, interval: IntRange, pas: Int = 1, schimba: (Int) -> Unit) = Row(spatiu, verticalAlignment = Alignment.CenterVertically) {
     Text(text, Modifier.weight(1f))
@@ -108,40 +137,50 @@ private val spatiu = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(16.dp
     IconButton({ schimba((v + pas).coerceIn(interval)) }, enabled = v < interval.last) { Icon(Icons.Outlined.Add, "Mai mult") }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun <T> Alegere(titlu: String, ales: T, optiuni: List<Pair<T, String>>, schimba: (T) -> Unit) {
     var deschis by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(deschis, { deschis = it }, Modifier.padding(16.dp, 6.dp)) {
-        OutlinedTextField(optiuni.firstOrNull { it.first == ales }?.second.orEmpty(), {}, Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable), readOnly = true, singleLine = true, label = { Text(titlu) }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(deschis) })
-        ExposedDropdownMenu(deschis, { deschis = false }) { for ((v, t) in optiuni) DropdownMenuItem({ Text(t) }, { schimba(v); deschis = false }, contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding) }
+    Row(Modifier.clickable(role = Role.DropdownList) { deschis = true }.then(spatiu).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Text(titlu, Modifier.weight(1f)); Text(optiuni.firstOrNull { it.first == ales }?.second.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+        Box { Icon(Icons.Outlined.UnfoldMore, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+            DropdownMenu(deschis, { deschis = false }) { for ((v, t) in optiuni) DropdownMenuItem({ Text(t) }, { schimba(v); deschis = false }, trailingIcon = if (v == ales) ({ Icon(Icons.Outlined.Check, null) }) else null) } }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable fun <T> Segmente(ales: T, optiuni: List<Pair<T, String>>, schimba: (T) -> Unit) = SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-    optiuni.forEachIndexed { i, (v, t) -> SegmentedButton(v == ales, { schimba(v) }, SegmentedButtonDefaults.itemShape(i, optiuni.size)) { Text(t) } }
+@Composable fun <T> Segmente(ales: T, optiuni: List<Pair<T, String>>, schimba: (T) -> Unit) {
+    val inchis = MaterialTheme.colorScheme.background.luminance() < .5f
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(3.dp).selectableGroup()) {
+        for ((v, t) in optiuni) Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(21.dp)).background(if (v != ales) Color.Transparent else if (inchis) Color(0xFF6B6B70) else Color.White).selectable(v == ales, role = Role.RadioButton) { schimba(v) }.padding(8.dp), Alignment.Center) { Text(t, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium) }
+    }
 }
 
+/** Rândul unui câmp: numele în stânga, ce scrie omul în dreapta. Atingerea oriunde pe rând începe scrierea. */
+@Composable private fun Interior(titlu: String, gol: Boolean, sugestie: String, camp: @Composable () -> Unit) = Row(spatiu, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    Text(titlu, Modifier.widthIn(max = 190.dp))
+    Box(Modifier.weight(1f), Alignment.CenterEnd) { if (gol && sugestie.isNotEmpty()) Text(sugestie, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .6f)); camp() }
+}
 @Composable fun CampText(titlu: String, text: String, tastatura: KeyboardOptions = KeyboardOptions.Default, ascuns: Boolean = false, schimba: (String) -> Unit) =
-    OutlinedTextField(text, schimba, Modifier.fillMaxWidth().padding(16.dp, 6.dp), singleLine = true, label = { Text(titlu) }, keyboardOptions = tastatura,
-        visualTransformation = if (ascuns) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
+    BasicTextField(text, schimba, Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = tastatura, textStyle = MaterialTheme.typography.bodyLarge.copy(MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        visualTransformation = if (ascuns) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, decorationBox = { Interior(titlu, text.isEmpty(), "", it) })
 
 /** O sumă completată: la atingere se selectează toată, ca să scrii direct peste ea. */
 @Composable fun CampBani(titlu: String, text: String, schimba: (String) -> Unit) {
     var v by remember { mutableStateOf(TextFieldValue(text)) }
     if (v.text != text) v = TextFieldValue(text, TextRange(text.length))
     var abiaAtins by remember { mutableStateOf(false) }
-    OutlinedTextField(v, { n ->
+    val gresit = text.isNotEmpty() && Bani.citeste(text) == null
+    BasicTextField(v, { n ->
         if (abiaAtins && n.text == v.text) { abiaAtins = false; v = n.copy(selection = TextRange(0, n.text.length)) }
         else { abiaAtins = false; val t = n.text.filter { it.isDigit() || it in ",." }; v = if (t == n.text) n else v; schimba(v.text) }
-    }, Modifier.padding(16.dp, 6.dp).fillMaxWidth().onFocusChanged { if (it.isFocused) { abiaAtins = v.text.isNotEmpty(); v = v.copy(selection = TextRange(0, v.text.length)) } else abiaAtins = false },
-        singleLine = true, label = { Text(titlu) }, placeholder = { Text("0,00") }, textStyle = stilSuma(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = text.isNotEmpty() && Bani.citeste(text) == null)
+    }, Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) { abiaAtins = v.text.isNotEmpty(); v = v.copy(selection = TextRange(0, v.text.length)) } else abiaAtins = false },
+        singleLine = true, textStyle = stilSuma().copy(if (gresit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), decorationBox = { Interior(titlu, v.text.isEmpty(), "0,00", it) })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun CampData(titlu: String, z: Zi, pana: Zi? = null, schimba: (Zi) -> Unit) {
     var deschis by remember { mutableStateOf(false) }
-    RandText(titlu, Icons.Outlined.CalendarToday, z.text) { deschis = true }
+    Row(Modifier.clickable(role = Role.Button) { deschis = true }.then(spatiu).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Text(titlu, Modifier.weight(1f)); Text(z.text, Modifier.clip(RoundedCornerShape(19.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(14.dp, 8.dp))
+    }
     if (!deschis) return
     fun ms(x: Zi) = x.local.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
     val s = rememberDatePickerState(ms(z), selectableDates = object : SelectableDates {

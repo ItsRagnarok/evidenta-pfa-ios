@@ -147,6 +147,7 @@ class RegistruEcran(luna: Int?) : Ecran() {
 val ORIGINI = listOf(Origine.romania to "România", Origine.ue to "UE", Origine.afaraUE to "Afara UE")
 
 class AdaugaEcran(private val id: Int) : Ecran() {
+    override val cuRenunta get() = true
     private val veche = if (id > 0) S.evidenta?.registru?.cu(id)?.takeIf { S.evidenta!!.registru.sePoateModifica(id) } else null
     private var plata = veche?.fel?.esteIncasare == false
     private var suma = veche?.suma?.text ?: ""
