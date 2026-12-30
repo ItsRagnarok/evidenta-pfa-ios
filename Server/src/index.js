@@ -420,7 +420,7 @@ async function raspunde(cerere, env) {
   const u = new URL(cerere.url), ruta = `${cerere.method} ${u.pathname}`;
   switch (ruta) {
     // Aplicațiile arată intrarea cu email doar când emailurile chiar pleacă.
-    case "GET /": return json({ serviciu: "ȚinCont", email: sePoate(env) });
+    case "GET /": return json({ serviciu: "ȚinCont", email: sePoate(env), ...(env.GOOGLE_APLICATIE ? { googleAplicatie: env.GOOGLE_CLIENT.split(",")[0] } : {}) });
     case "GET /gata": return u.searchParams.has("anulat") ? pagina("Plata nu s-a făcut", "Nu s-a luat niciun ban. Poți încerca din nou din aplicație.") : (await dupaPlata(env, u.searchParams.get("s")), pagina("Mulțumim!", "Contul tău este gata. Întoarce-te în aplicație."));
     case "POST /cod": return trimiteCod(cerere, env);
     case "POST /intra": return intra(cerere, env);

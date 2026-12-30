@@ -124,6 +124,13 @@ async function oblio(cerere, env, u, cale, token) {
 const SEMNATURA = "C2:1C:61:D7:21:06:AD:BE:14:4C:82:4A:A8:70:CD:F1:86:2D:B0:52:D6:A6:99:76:F7:62:03:66:C6:3C:C5:AD";
 const STRICT = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const APLICATIE = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' data: https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** Google trimite aici biletul de intrare, iar pagina îl dă aplicației de iPhone care l-a cerut. Nimic nu se păstrează. */
+async function dinGoogle(cerere) {
+  let b = ""; try { b = String((await cerere.formData()).get("id_token") ?? ""); } catch {}
+  const la = `tincont://google${/^[\w-]+\.[\w-]+\.[\w-]+$/.test(b) && b.length < 5000 ? `?bilet=${b}` : ""}`;
+  return new Response(`<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${la}"><title>ȚinCont</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#2337e0;font:18px system-ui}a{padding:16px 24px;border-radius:16px;background:#fff;color:#11132b;font-weight:700;text-decoration:none}</style><a href="${la}">Înapoi în aplicație</a></html>`,
+    { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
+}
 export default {
   async fetch(cerere, env) {
     const u = new URL(cerere.url), p = u.pathname;
@@ -137,6 +144,7 @@ export default {
     // Legăturile din emailuri: Android le deschide direct în aplicație, dacă e instalată. În rest, ajung aici.
     if (p === "/deschide" || p.startsWith("/deschide/")) return Response.redirect(`${u.origin}/app/${p === "/deschide/abonament" ? "#/abonament" : ""}`, 302);
     if (p === "/.well-known/assetlinks.json") return Response.json([{ relation: ["delegate_permission/common.handle_all_urls"], target: { namespace: "android_app", package_name: "ro.evidentapfa.app", sha256_cert_fingerprints: [SEMNATURA] } }]);
+    if (p === "/google" && cerere.method === "POST") return dinGoogle(cerere);
     if (p === "/descarca") return Response.redirect(u.origin + "/TinCont.apk", 302);
     if (p === "/descarca-pc") return Response.redirect(u.origin + "/TinCont-PC.apk", 302);
     const r = await env.ASSETS.fetch(cerere), h = new Headers(r.headers);

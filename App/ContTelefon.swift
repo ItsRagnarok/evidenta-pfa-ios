@@ -1,4 +1,5 @@
 import SwiftUI
+import SafariServices
 import CryptoKit
 import Security
 import EvidentaCore
@@ -60,40 +61,63 @@ import EvidentaCore
     }
 }
 
-/// Intrarea prin pagina ȚinCont din browser, unde merge contul Google. Aplicația nu vede nici parola, nici biletul Google:
-/// primește un cod bun 5 minute, o singură dată și doar pentru secretul ținut aici.
-@MainActor enum IntrareBrowser {
-    private static let cheie = "intrare-secret"
-    static func adresa() -> URL {
-        let secret = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()
-        // Rămâne și dacă iOS închide aplicația cât ești în browser.
-        UserDefaults.standard.set(secret, forKey: cheie)
-        return URL(string: "https://tincont.electrofield.ro/app/#/telefon/\(amprenta(secret))")!
+/// Intrarea cu Google, într-o fereastră peste aplicație. Aplicația nu vede parola: primește de la Google un bilet, pe care îl verifică serverul.
+@MainActor enum IntrareGoogle {
+    static let schema = "tincont"
+    static func adresa(client: String, unic: String) -> URL {
+        var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        c.queryItems = ["client_id": client, "redirect_uri": "https://tincont.electrofield.ro/google", "response_type": "id_token", "response_mode": "form_post", "scope": "openid email", "prompt": "select_account", "nonce": unic].map { URLQueryItem(name: $0, value: $1) }
+        return c.url!
     }
-    private static func amprenta(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
-    /// Codul și secretul lui, dacă adresa vine de la pagina de intrare.
-    static func cod(din u: URL) -> (cod: String, secret: String)? {
-        guard u.scheme == "tincont", u.host() == "intra", let c = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "cod" })?.value,
-              let s = UserDefaults.standard.string(forKey: cheie) else { return nil }
-        return (c, s)
+    /// Biletul din adresa de întoarcere, doar dacă e făcut pentru cererea de acum.
+    static func bilet(din u: URL, unic: String) -> String? {
+        struct Date: Decodable { let nonce: String }
+        guard u.scheme == schema, u.host() == "google", let b = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "bilet" })?.value else { return nil }
+        let p = b.split(separator: "."); guard p.count == 3 else { return nil }
+        var t = p[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        t += String(repeating: "=", count: (4 - t.count % 4) % 4)
+        guard let d = Data(base64Encoded: t), (try? JSONDecoder().decode(Date.self, from: d))?.nonce == unic else { return nil }
+        return b
     }
-    static func terminata() { UserDefaults.standard.removeObject(forKey: cheie) }
-    #if DEBUG
-    /// În teste, serverul de probă ține locul paginii din browser.
-    static func deProba() async throws -> URL? {
-        guard let e = argument("-bilet-proba"), let s = argument("-server") else { return nil }
-        let provocare = adresa().absoluteString.split(separator: "/").last.map(String.init) ?? ""
-        func cere(_ cale: String, _ corp: [String: String], _ token: String?) async throws -> [String: Any] {
-            var r = URLRequest(url: URL(string: s + "/api" + cale)!)
-            r.httpMethod = "POST"; r.httpBody = try JSONEncoder().encode(corp)
-            if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-            return try JSONSerialization.jsonObject(with: try await URLSession.shared.data(for: r).0) as? [String: Any] ?? [:]
+}
+
+/// Pornirile din teste: „-server adresă” și „-bilet-proba email”, care ține locul ferestrei Google.
+enum Probe {
+    static func argument(_ n: String) -> String? {
+        #if DEBUG
+        let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: n).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil }
+        #else
+        return nil
+        #endif
+    }
+    static func bilet() async throws -> String? {
+        guard let e = argument("-bilet-proba"), let s = argument("-server"), let u = URL(string: "\(s)/test/bilet?email=\(e)") else { return nil }
+        return String(decoding: try await URLSession.shared.data(from: u).0, as: UTF8.self)
+    }
+}
+
+/// Paginile web se deschid într-o fereastră peste aplicație, nu în Safari.
+@MainActor enum Fereastra {
+    private static weak var pagina: SFSafariViewController?
+    static var deschisa: Bool { pagina?.presentingViewController != nil }
+    static func deschide(_ u: URL) {
+        guard ["http", "https"].contains(u.scheme?.lowercased() ?? ""), var v = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first?.rootViewController else { UIApplication.shared.open(u); return }
+        while let p = v.presentedViewController, !p.isBeingDismissed { v = p }
+        let s = SFSafariViewController(url: u); s.dismissButtonStyle = .close
+        v.present(s, animated: true); pagina = s
+    }
+    static func inchide() { if deschisa { pagina?.dismiss(animated: true) } }
+}
+extension Depozit {
+    /// Pagina de plată Stripe. Cât e deschisă, întrebăm serverul dacă plata a trecut, apoi o închidem singuri.
+    func deschidePlata(anual: Bool) async throws {
+        let u = try await cont.adresaPlata(anual: anual), inainte = cont.stare?.abonare
+        Fereastra.deschide(u)
+        Task {
+            repeat {
+                try? await Task.sleep(for: .seconds(2.5)); try? await cont.improspateaza()
+                if cont.stare?.abonare != inainte { Fereastra.inchide() }
+            } while Fereastra.deschisa
         }
-        let bilet = String(decoding: try await URLSession.shared.data(from: URL(string: "\(s)/test/bilet?email=\(e)")!).0, as: UTF8.self)
-        let token = try await cere("/google", ["bilet": bilet], nil)["token"] as? String
-        let cod = try await cere("/telefon", ["provocare": provocare], token)["cod"] as? String ?? ""
-        return URL(string: "tincont://intra?cod=\(cod)")
     }
-    static func argument(_ n: String) -> String? { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: n).flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } }
-    #endif
 }

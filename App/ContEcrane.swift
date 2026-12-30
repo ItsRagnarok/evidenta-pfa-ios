@@ -1,58 +1,103 @@
 import SwiftUI
+import AuthenticationServices
 import EvidentaCore
 
-/// Intrarea în cont, cu Google, prin pagina ȚinCont. Fără parolă, deci nimeni nu își pierde datele pentru că a uitat-o.
+/// Intrarea în cont, cu un cod primit pe email sau cu Google. Fără parolă, deci nimeni nu își pierde datele pentru că a uitat-o.
 struct Intrare: View {
     @Environment(Depozit.self) private var depozit
-    @Environment(\.openURL) private var deschide
+    @Environment(\.webAuthenticationSession) private var fereastra
     @State private var lucreaza = false
     @State private var eroare: String?
-    /// Codul de folosit după ce omul acceptă să șteargă de pe telefon datele altui cont.
-    @State private var altCont: (cod: String, secret: String)?
+    @State private var email = ""
+    @State private var cod = ""
+    @State private var trimis = false
+    @State private var google: String?
+    /// Ce facem după ce omul acceptă să șteargă de pe telefon datele altui cont.
+    @State private var altCont: (@MainActor () async throws -> Void)?
+    @FocusState private var scrie: Bool
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Image("Logo").resizable().frame(width: 84, height: 84).clipShape(.rect(cornerRadius: 19)).overlay(RoundedRectangle(cornerRadius: 19).stroke(.white.opacity(0.4))).accessibilityHidden(true)
-                Text("ȚinCont").font(.system(.largeTitle, weight: .heavy)).accessibilityAddTraits(.isHeader)
-                Text("Îți ții singur evidența, iar aplicația îți spune ce ai de făcut.").font(.title3)
-                Button { intra() } label: {
-                    Group { if lucreaza { ProgressView().tint(Color.cobalt) } else { Text("Intră în cont").font(.headline) } }.frame(maxWidth: .infinity, minHeight: 54)
-                }
-                .foregroundStyle(Color.cerneala).background(.white, in: .rect(cornerRadius: 16)).disabled(lucreaza)
-                Text("Se deschide pagina ȚinCont în browser. Intri cu Google sau cu emailul, apoi te întorci singur aici.")
-                Text("Primele 24 de ore sunt gratuite: pui cardul, dar plătești 0 lei și poți opri oricând. Folosești același cont și aceleași date pe orice telefon și în browser, la tincont.electrofield.ro.")
-                if depozit.evidenta != nil, depozit.cont.proprietar == nil { Text("Ce ai deja pe acest telefon rămâne și se salvează în contul tău.").fontWeight(.semibold) }
-                HStack(spacing: 24) { Link("Confidențialitate", destination: Adrese.confidentialitate); Link("Termeni", destination: Adrese.termeni) }.underline().frame(minHeight: 44)
+                if trimis { scrieCodul } else { alege }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(20).padding(.top, 40)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(20).padding(.top, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
         .foregroundStyle(.white).background(Color.cobalt.ignoresSafeArea())
-        .onChange(of: depozit.intoarcere, initial: true) { _, u in if let u { depozit.intoarcere = nil; fa { try await primeste(u) } } }
+        .task { google = await depozit.cont.clientGoogle() }
         .alert("Nu ai intrat în cont", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
-        .confirmationDialog("Intri cu alt cont?", isPresented: Binding(get: { altCont != nil }, set: { if !$0 { altCont = nil } }), titleVisibility: .visible, presenting: altCont) { x in
-            Button("Șterge și continuă", role: .destructive) { fa { try depozit.cont.uita(); try depozit.stergeTot(); try await gata(x) } }
-        } message: { _ in Text("Pe telefon sunt datele contului \(depozit.cont.proprietar ?? ""). Ca să nu se amestece, ele se șterg de pe acest telefon și rămân în contul lor. Ce nu apucase să se salveze în cont se pierde.") }
+        .confirmationDialog("Intri cu alt cont?", isPresented: Binding(get: { altCont != nil }, set: { if !$0 { altCont = nil } }), titleVisibility: .visible) {
+            Button("Șterge și continuă", role: .destructive) { if let f = altCont { fa { try depozit.cont.uita(); try depozit.stergeTot(); try await f() } } }
+        } message: { Text("Pe telefon sunt datele contului \(depozit.cont.proprietar ?? ""). Ca să nu se amestece, ele se șterg de pe acest telefon și rămân în contul lor. Ce nu apucase să se salveze în cont se pierde.") }
     }
+    @ViewBuilder private var alege: some View {
+        titlu("ȚinCont", "Îți ții singur evidența, iar aplicația îți spune ce ai de făcut.")
+        if let google {
+            buton("Continuă cu Google") { cuGoogle(google) }
+            Text("sau").frame(maxWidth: .infinity)
+        }
+        camp("Emailul tău", $email).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go).onSubmit { if areEmail { cuEmail() } }
+        buton("Continuă cu emailul", activ: areEmail) { cuEmail() }
+        Text("Fără parolă. Contul se face singur la prima intrare.")
+        Text("Primele 24 de ore sunt gratuite: pui cardul, dar plătești 0 lei și poți opri oricând.")
+        if depozit.evidenta != nil, depozit.cont.proprietar == nil { Text("Ce ai deja pe acest telefon rămâne și se salvează în contul tău.").fontWeight(.semibold) }
+        HStack(spacing: 24) { Link("Confidențialitate", destination: Adrese.confidentialitate); Link("Termeni", destination: Adrese.termeni) }.underline().frame(minHeight: 44)
+    }
+    @ViewBuilder private var scrieCodul: some View {
+        titlu("Scrie codul", "Ți-am trimis un email la \(email), cu un cod de 6 cifre. Este bun 10 minute.")
+        camp("Codul din email", $cod).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($scrie).onAppear { scrie = true }
+            .onChange(of: cod) { _, n in
+                let c = String(n.filter { "0"..."9" ~= $0 }.prefix(6))
+                if c != n { cod = c } else if c.count == 6 { intra() }
+            }
+        buton("Intră", activ: cod.count == 6) { intra() }
+        Text("Nu îl vezi? Caută și în Spam.")
+        HStack(spacing: 24) { Button("Trimite alt cod") { fa { try await trimite() } }; Button("Schimbă emailul") { trimis = false; cod = "" } }.underline().frame(minHeight: 44).disabled(lucreaza)
+    }
+    @ViewBuilder private func titlu(_ t: String, _ s: String) -> some View {
+        Text(t).font(.system(.largeTitle, weight: .heavy)).accessibilityAddTraits(.isHeader)
+        Text(s).font(.title3)
+    }
+    private func camp(_ t: String, _ v: Binding<String>) -> some View {
+        TextField(t, text: v, prompt: Text(t).foregroundStyle(Color.cerneala.opacity(0.6))).font(.body).foregroundStyle(Color.cerneala).tint(Color.cobalt).padding(.horizontal, 16).frame(minHeight: 54).background(.white, in: .rect(cornerRadius: 16)).environment(\.colorScheme, .light)
+    }
+    private func buton(_ t: String, activ: Bool = true, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) { Group { if lucreaza { ProgressView().tint(Color.cobalt) } else { Text(t).font(.headline) } }.frame(maxWidth: .infinity, minHeight: 54).contentShape(.rect) }
+            .foregroundStyle(Color.cerneala).background(.white.opacity(activ ? 1 : 0.45), in: .rect(cornerRadius: 16)).disabled(lucreaza || !activ)
+    }
+
+    private var areEmail: Bool { email.contains("@") && email.split(separator: "@").last?.contains(".") == true }
     private func fa(_ f: @escaping @MainActor () async throws -> Void) {
         guard !lucreaza else { return }
         lucreaza = true
         Task { defer { lucreaza = false }; do { try await f() } catch { eroare = error.mesajCont } }
     }
+    private func trimite() async throws { try await depozit.cont.trimiteCod(email); cod = ""; trimis = true }
+    private func cuEmail() { if depozit.evidenta != nil, !depozit.cont.esteAlLui(email) { altCont = { try await trimite() } } else { fa { try await trimite() } } }
     private func intra() {
-        #if DEBUG
-        if IntrareBrowser.argument("-server") != nil { fa { if let u = try await IntrareBrowser.deProba() { try await primeste(u) } }; return }
-        #endif
-        deschide(IntrareBrowser.adresa())
+        fa {
+            do { try await depozit.cont.intra(email: email, cod: cod, dispozitiv: UIDevice.current.model, areEvidenta: depozit.evidenta != nil) } catch { cod = ""; throw error }
+            await depozit.cont.sincronizeaza(depozit)
+        }
     }
-    private func primeste(_ u: URL) async throws {
-        guard let x = IntrareBrowser.cod(din: u) else { throw EroareCont("Intrarea nu a pornit din această aplicație. Apasă din nou „Intră în cont”.") }
-        if depozit.evidenta != nil, let e = Cont.email(dinCod: x.cod), !depozit.cont.esteAlLui(e) { altCont = x } else { try await gata(x) }
+    private func cuGoogle(_ client: String) {
+        fa {
+            guard let b = try await bilet(client) else { return }
+            @MainActor func gata() async throws { try await depozit.cont.intra(bilet: b, dispozitiv: UIDevice.current.model, areEvidenta: depozit.evidenta != nil); await depozit.cont.sincronizeaza(depozit) }
+            if depozit.evidenta != nil, let e = Cont.email(dinBilet: b), !depozit.cont.esteAlLui(e) { altCont = { try await gata() } } else { try await gata() }
+        }
     }
-    private func gata(_ x: (cod: String, secret: String)) async throws {
-        try await depozit.cont.intra(cod: x.cod, secret: x.secret, dispozitiv: UIDevice.current.model, areEvidenta: depozit.evidenta != nil)
-        IntrareBrowser.terminata()
-        await depozit.cont.sincronizeaza(depozit)
+    /// nil dacă omul a închis fereastra Google.
+    private func bilet(_ client: String) async throws -> String? {
+        if let b = try await Probe.bilet() { return b }
+        let unic = UUID().uuidString
+        do {
+            let u = try await fereastra.authenticate(using: IntrareGoogle.adresa(client: client, unic: unic), callbackURLScheme: IntrareGoogle.schema)
+            guard let b = IntrareGoogle.bilet(din: u, unic: unic) else { throw EroareCont("Google nu a confirmat intrarea. Încearcă din nou sau intră cu emailul.") }
+            return b
+        } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin { return nil }
     }
 }
 
@@ -159,7 +204,7 @@ struct AbonamentContView: View {
         }
         Section { Planuri(anual: $anual) }
         Section {
-            Button { fa { deschide(try await depozit.cont.adresaPlata(anual: anual)) } } label: {
+            Button { fa { try await depozit.deschidePlata(anual: anual) } } label: {
                 Group { if lucreaza { ProgressView() } else { Text("Continuă la plată").font(.headline) } }.frame(maxWidth: .infinity, minHeight: 40)
             }.buttonStyle(.borderedProminent).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).disabled(lucreaza)
         } footer: { Text("Plata se face pe pagina Stripe, în siguranță. Se reînnoiește singur și îl oprești oricând. Dacă nu continui, contul se închide la sfârșitul perioadei gratuite, iar datele rămân păstrate.") }
@@ -211,7 +256,6 @@ private struct Plata: ViewModifier {
 /// Contul nou alege abonamentul și pune cardul. Azi plătește 0 lei, iar după 24 de ore se ia suma aleasă.
 struct CardIntai: View {
     @Environment(Depozit.self) private var depozit
-    @Environment(\.openURL) private var deschide
     @State private var anual = true
     @State private var lucreaza = false
     @State private var eroare: String?
@@ -225,7 +269,7 @@ struct CardIntai: View {
                     pas(.portocaliu, Abonare.mare(candva(Int64(Date().timeIntervalSince1970) + 86_400)), "Începe abonamentul, dacă nu îl oprești până atunci", Abonare.pret(anual: anual))
                 }
                 Section {
-                    Button { fa { deschide(try await depozit.cont.adresaPlata(anual: anual)) } } label: { Group { if lucreaza { ProgressView() } else { Text("Începe cele 24 de ore gratuite").font(.headline) } }.frame(maxWidth: .infinity, minHeight: 40) }
+                    Button { fa { try await depozit.deschidePlata(anual: anual) } } label: { Group { if lucreaza { ProgressView() } else { Text("Începe cele 24 de ore gratuite").font(.headline) } }.frame(maxWidth: .infinity, minHeight: 40) }
                         .buttonStyle(.borderedProminent).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 } footer: { Text(Abonare.explicatie) }
                 Section {
@@ -249,7 +293,6 @@ struct CardIntai: View {
 /// Contul închis: datele rămân, se pot exporta, iar plata îl redeschide.
 struct ContInchis: View {
     @Environment(Depozit.self) private var depozit
-    @Environment(\.openURL) private var deschide
     @State private var lucreaza = false
     @State private var eroare: String?
     var body: some View {
@@ -279,7 +322,7 @@ struct ContInchis: View {
         }.modifier(Plata(eroare: $eroare))
     }
     private func text(_ a: Bool) -> String { "Plătește \(Abonare.pret(anual: a)) \(a ? "pe an" : "pe lună")" }
-    private func plateste(_ a: Bool) { fa { deschide(try await depozit.cont.adresaPlata(anual: a)) } }
+    private func plateste(_ a: Bool) { fa { try await depozit.deschidePlata(anual: a) } }
     private func verifica() { fa { try await depozit.cont.improspateaza(); if !depozit.cont.acces { throw EroareCont("Plata nu a ajuns încă. Încearcă peste câteva secunde.") } } }
     private func fa(_ f: @escaping @MainActor () async throws -> Void) {
         guard !lucreaza else { return }

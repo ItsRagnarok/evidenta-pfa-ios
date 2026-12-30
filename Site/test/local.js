@@ -68,7 +68,7 @@ globalThis.fetch = async (a, o) => {
   return inapoi(a, o);
 };
 const mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"] });
-const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, CARD_INTAI: "1", EMAIL_PORNIT: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
+const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, GOOGLE_APLICATIE: "1", CARD_INTAI: "1", EMAIL_PORNIT: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
 for (const s of readFileSync(new URL("../../Server/schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
 const TIP = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json" };
 const ASSETS = { fetch: async (c) => {

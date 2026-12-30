@@ -107,20 +107,35 @@ public struct EroareCont: LocalizedError, Sendable {
     // MARK: Intrarea
     public func esteAlLui(_ email: String) -> Bool { proprietar == nil || proprietar == email.trimmingCharacters(in: .whitespaces).lowercased() }
     private struct Intrare: Decodable { let token: String, cont: StareCont }
-    /// Adresa din codul primit de la pagina de intrare. Serverul verifică restul.
-    public nonisolated static func email(dinCod cod: String) -> String? {
-        struct Date: Decodable { let e: String }
-        var t = String(cod.prefix { $0 != "." }).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    /// Adresa din biletul Google. Serverul verifică biletul.
+    public nonisolated static func email(dinBilet bilet: String) -> String? {
+        struct Date: Decodable { let email: String }
+        let p = bilet.split(separator: ".", omittingEmptySubsequences: false)
+        guard p.count == 3 else { return nil }
+        var t = String(p[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         t += String(repeating: "=", count: (4 - t.count % 4) % 4)
-        return Data(base64Encoded: t).flatMap { try? JSONDecoder().decode(Date.self, from: $0).e }
+        return Data(base64Encoded: t).flatMap { try? JSONDecoder().decode(Date.self, from: $0).email }
     }
-    /// Intrarea cu codul dat de pagina din browser. Codul merge o singură dată și doar cu secretul ținut de aplicație.
-    public func intra(cod: String, secret: String, dispozitiv: String, areEvidenta: Bool) async throws {
-        guard let email = Self.email(dinCod: cod) else { throw EroareCont("Codul de intrare nu este bun. Încearcă din nou.") }
+    /// Clientul Google cu care se intră din aplicație; nil cât timp intrarea cu Google nu e pornită pe server.
+    public func clientGoogle() async -> String? {
+        struct Server: Decodable { var googleAplicatie: String? }
+        let s: Server? = try? await cere("GET", "/")
+        return s?.googleAplicatie
+    }
+    public func trimiteCod(_ email: String) async throws { let _: Gol = try await cere("POST", "/cod", ["email": email.trimmingCharacters(in: .whitespaces)]) }
+    /// Intrarea cu codul primit pe email.
+    public func intra(email: String, cod: String, dispozitiv: String, areEvidenta: Bool) async throws {
+        try await intra("/intra", email, ["email": email.trimmingCharacters(in: .whitespaces), "cod": cod, "dispozitiv": dispozitiv], areEvidenta)
+    }
+    public func intra(bilet: String, dispozitiv: String, areEvidenta: Bool) async throws {
+        guard let email = Self.email(dinBilet: bilet) else { throw EroareCont("Google nu a confirmat adresa. Încearcă din nou.") }
+        try await intra("/google", email, ["bilet": bilet, "dispozitiv": dispozitiv], areEvidenta)
+    }
+    private func intra(_ cale: String, _ email: String, _ corp: [String: String], _ areEvidenta: Bool) async throws {
         // Verificarea stă aici, nu doar în ecran: registrul altui cont nu are voie să plece în contul acesta.
         func alAltuia() -> EroareCont { EroareCont("Pe telefon sunt datele contului \(proprietar ?? "").") }
         if areEvidenta && !esteAlLui(email) { throw alAltuia() }
-        let r: Intrare = try await cere("POST", "/telefon/intra", ["cod": cod, "secret": secret, "dispozitiv": dispozitiv])
+        let r: Intrare = try await cere("POST", cale, corp)
         if areEvidenta && !esteAlLui(r.cont.email) { throw alAltuia() }
         try pastrare?.puneToken(r.token)
         token = r.token

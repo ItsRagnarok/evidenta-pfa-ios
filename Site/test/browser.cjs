@@ -114,6 +114,8 @@ const poza = (p, n) => p.screenshot({ path: `${P}/${n}.png` });
     // Aceeași intrare cu email: mesajul are doar codul, pentru că butonul ar deschide altă filă.
     const t2 = await nou(); await t2.goto(`${U}/app/#/telefon/${sha}`); await camp(t2, "Emailul tău").fill("telefon@exemplu.ro"); await but(t2, "Continuă cu emailul").click(); await t2.getByText("Scrie aici codul din el.").waitFor();
     const m = await (await fetch(U + "/test/email")).json(); assert(!m.text.includes("https://")); await camp(t2, "Codul din email").fill(m.subject.slice(0, 6)); await but(t2, "Continuă în aplicație").waitFor(); }
+  // Întoarcerea de la Google spre aplicația de iPhone
+  const g = async (t) => (await fetch(U + "/google", { method: "POST", body: new URLSearchParams({ id_token: t }) })).text(); assert((await g("a.b-_1.c")).includes('url=tincont://google?bilet=a.b-_1.c"')); assert(!(await g('a.b.c"><script>')).includes("bilet="));
   // Legăturile din emailuri, când aplicația Android nu e instalată
   for (const [de, la] of [["/deschide", "/app/"], ["/deschide/abonament", "/app/#/abonament"]]) assert((await fetch(U + de, { redirect: "manual" })).headers.get("location").endsWith(la));
   assert.equal((await (await fetch(U + "/.well-known/assetlinks.json")).json())[0].target.package_name, "ro.evidentapfa.app");

@@ -3,7 +3,7 @@ import XCTest
 
 /// Un server mic, cu regulile celui adevărat: scrie doar peste versiunea de la care a pornit telefonul.
 private actor ServerFals {
-    var conturi: [String: (revizie: Int, date: String?, documente: [Int: Data])] = [:], sesiuni: [String: String] = [:], accesPana: Int64 = 4_000_000_000, faraRetea = false
+    var conturi: [String: (revizie: Int, date: String?, documente: [Int: Data])] = [:], sesiuni: [String: String] = [:], coduri: [String: String] = [:], accesPana: Int64 = 4_000_000_000, faraRetea = false
     func pune(acces: Int64? = nil, retea: Bool? = nil) { if let acces { accesPana = acces }; if let retea { faraRetea = !retea } }
     func iesiPesteTot() { sesiuni = [:] }
     func evidenta(_ e: String) -> Evidenta? { conturi[e]?.date.flatMap { try? JSONDecoder().decode(Evidenta.self, from: Data($0.utf8)) } }
@@ -13,7 +13,10 @@ private actor ServerFals {
         func j(_ x: Any, _ cod: Int = 200) -> (Int, Data) { (cod, try! JSONSerialization.data(withJSONObject: x)) }
         let corp = b.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         func vedere(_ e: String) -> [String: Any] { ["email": e, "accesPana": accesPana, "proba": true, "abonament": false, "seOpreste": false, "revizie": conturi[e]!.revizie] }
-        if cale == "/telefon/intra" { let e = Cont.email(dinCod: corp["cod"] as! String)!, t = UUID().uuidString; sesiuni[t] = e; if conturi[e] == nil { conturi[e] = (0, nil, [:]) }; return j(["token": t, "cont": vedere(e)]) }
+        if cale == "/" { return j(["email": true, "googleAplicatie": "client"]) }
+        if cale == "/cod" { coduri[corp["email"] as! String] = "123456"; return j(["ok": true]) }
+        if cale == "/intra", coduri[corp["email"] as! String] != corp["cod"] as? String { return j(["eroare": "Codul nu este bun."], 403) }
+        if ["/intra", "/google"].contains(cale) { let e = (corp["bilet"] as? String).map { Cont.email(dinBilet: $0)! } ?? (corp["email"] as! String).lowercased(), t = UUID().uuidString; sesiuni[t] = e; if conturi[e] == nil { conturi[e] = (0, nil, [:]) }; return j(["token": t, "cont": vedere(e)]) }
         guard let e = t.flatMap({ sesiuni[$0] }) else { return j(["eroare": "Intră din nou în cont."], 401) }
         let id = Int(cale.split(separator: "/").last ?? "")
         switch (m, id == nil ? cale : "/documente/id") {
@@ -44,7 +47,7 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
     func document(_ id: Int) -> Data? { bonuri[id] }
     func documentDinCont(_ d: Data, id: Int) throws { bonuri[id] = d }
     func stergeDocumentele() throws { bonuri = [:] }
-    func intra(_ e: String) async throws { try await cont.intra(cod: Data(#"{"e":"\#(e)"}"#.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "") + ".semn", secret: "s", dispozitiv: "Test", areEvidenta: evidenta != nil); await sinc() }
+    func intra(_ e: String) async throws { try await cont.intra(bilet: "a." + Data(#"{"email":"\#(e)"}"#.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "") + ".semn", dispozitiv: "Test", areEvidenta: evidenta != nil); await sinc() }
     func sinc() async { await cont.sincronizeaza(self) }
     @discardableResult func plata(_ nume: String, bon: Data? = nil) throws -> Int {
         let id = try evidenta!.plata(data: Zi(2026, 5, 5), document: nume, explicatie: nume, suma: .lei(10), mod: .banca, categorie: .servicii)
@@ -91,6 +94,16 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
         try await a.intra("ana@x.ro"); XCTAssertEqual(a.cont.sincron, .salvat)
         try await a.cont.iesi(); XCTAssertNil(a.token); XCTAssertNil(a.proprietar); XCTAssertNil(a.meta)
         a.evidenta = nil; try await a.intra("ion@x.ro"); XCTAssertNil(a.evidenta)
+    }
+
+    func testIntrareCuEmail() async throws {
+        let a = Telefon(ServerFals()); a.evidenta = gol; let g = await a.cont.clientGoogle(); XCTAssertEqual(g, "client")
+        try await a.cont.trimiteCod(" Ana@x.ro ")
+        do { try await a.cont.intra(email: " Ana@x.ro ", cod: "000000", dispozitiv: "T", areEvidenta: true); XCTFail("cod greșit") } catch { XCTAssertEqual(error.localizedDescription, "Codul nu este bun.") }
+        XCTAssertNil(a.token); try await a.cont.intra(email: " Ana@x.ro ", cod: "123456", dispozitiv: "T", areEvidenta: true); await a.sinc()
+        XCTAssertEqual(a.proprietar, "ana@x.ro"); XCTAssertEqual(a.cont.sincron, .salvat)
+        do { try await a.cont.intra(email: "ion@x.ro", cod: "1", dispozitiv: "T", areEvidenta: true); XCTFail("alt cont peste datele altuia") } catch { XCTAssertTrue(error.localizedDescription.contains("ana@x.ro")) }
+        XCTAssertNil(Cont.email(dinBilet: "stricat")); XCTAssertNil(Cont.email(dinBilet: "a.b.c"))
     }
 
     func testPerioadaIncheiataSiCheieVeche() async throws {

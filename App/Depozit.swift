@@ -25,8 +25,6 @@ final class Depozit {
     var an: Int
     /// Document trimis din altă aplicație, care așteaptă să fie adăugat ca plată.
     var primit: Data?
-    /// Adresa cu care browserul a întors omul în aplicație, după intrarea în cont.
-    var intoarcere: URL?
     private let fisier: URL?   // nil = doar în memorie (demo și teste)
     let cont: Cont
     /// Crește la fiecare document adăugat sau șters, ca listele să se redeseneze.
@@ -42,7 +40,7 @@ final class Depozit {
         if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); return Depozit(evidenta: e, azi: Zi(2026, 12, 23), fisier: nil) }
         if a.contains("-gol") { return Depozit(evidenta: nil, azi: Zi(2026, 12, 23), fisier: nil) }
         // Contul, cu un server de probă și un dosar separat.
-        if let s = IntrareBrowser.argument("-server") {
+        if let s = Probe.argument("-server") {
             let dosar = URL.applicationSupportDirectory.appending(path: "proba")
             if a.contains("-curat") { try? FileManager.default.removeItem(at: dosar) }
             return dinDosar(dosar, ContTelefon.creeaza(server: s + "/api", dosar: dosar, seif: "cont-proba"))

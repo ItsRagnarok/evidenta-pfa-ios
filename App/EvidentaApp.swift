@@ -48,14 +48,16 @@ struct Radacina: View {
             }
         }
         .modifier(AlegeVarianta())
+        // Orice legătură web se deschide peste aplicație.
+        .environment(\.openURL, OpenURLAction { u in guard u.scheme?.hasPrefix("http") == true else { return .systemAction }; Fereastra.deschide(u); return .handled })
         // Pleacă în cont la scurt timp după ultima schimbare.
         .task(id: depozit.cont.schimbari) {
             guard depozit.cont.schimbari > 0, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
             await depozit.cont.sincronizeaza(depozit)
         }
         .onOpenURL { u in
-            // De la plată nu e nimic de făcut: starea contului se citește oricum la deschidere.
-            if u.scheme == "tincont" { if u.host() == "intra" { depozit.intoarcere = u }; return }
+            // Butonul „Înapoi în aplicație” de pe pagina de după plată.
+            if u.scheme == "tincont" { Fereastra.inchide(); Task { try? await depozit.cont.improspateaza() }; return }
             // Fișierul primit este o copie în Inbox; după citire nu mai avem nevoie de ea.
             defer { if u.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: u) } }
             do { depozit.primit = try Atasament.dinFisier(u) } catch { eroareDocument = error.localizedDescription }
