@@ -28,10 +28,12 @@ jobs:
           FIRMA="Probă. Contact: contact@exemplu.ro." VERSIUNE=1 node Site/pagini.js site
           Android/web/construieste.sh "$PWD/site"
           node Android/web/test/motor.mjs "$PWD/Android/web/build/compileSync/js/main/productionExecutable/kotlin/EvidentaPFA-web.mjs"
-      - name: Proba în browser
+      - name: Probele în browser
+        env: { ZIUA: "2026-12-30T10:00:00Z" }
         run: |
-          node Site/test/local.js site 8790 > local.log 2>&1 & sleep 6
-          NODE_PATH="$RUNNER_TEMP/b/node_modules" node Site/test/browser.cjs http://localhost:8790 poze || { cat local.log; exit 1; }
+          which pdftotext || sudo apt-get install -y -q poppler-utils; export NODE_PATH="$RUNNER_TEMP/b/node_modules"; P=8790; R=0
+          # Fiecare probă cu serverul ei, ca să nu se încurce una pe alta.
+          for t in browser facturare tel pc; do P=$((P+1)); node Site/test/local.js site $P > $t.log 2>&1 & sleep 6; node Site/test/$t.cjs http://localhost:$P poze/$t || { tail -30 $t.log; R=1; }; done; exit $R
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: poze-web, path: poze, retention-days: 7 }

@@ -148,7 +148,8 @@ fun Fel.pornire() = div("alb") {
         div("jos2") {
             if (pas > 0) e("button", "text2", "type" to "button") { +"Înapoi"; apasa { pas-- } }
             val gata = if (!pc && pas == 1) true else when (pas) { 0 -> if (deMana) nume.isNotBlank() else gasita?.potrivit ?: (cui.count { it.isDigit() } >= 2); 1 -> regim == Regim.real || (Bani.citeste(norma) ?: Bani.zero) > Bani.zero; else -> true }
-            butonMare(if (pas == 0 && !deMana) (if (gasita == null) "Caută" else if (pc) "Da, continuă" else "Da, e activitatea mea") else if (pas < 2) "Continuă" else "Începe", gata) {
+            // Pe telefon, căutarea are butonul ei lângă CUI.
+            if (pc || pas > 0 || deMana || gasita != null) butonMare(if (pas == 0 && !deMana) (if (gasita == null) "Caută" else if (pc) "Da, continuă" else "Da, e activitatea mea") else if (pas < 2) "Continuă" else "Începe", gata) {
                 if (pas == 0 && !deMana && gasita == null) cautaCui()
                 else if (pas < 2) pas++ else S.fa {
                     var e = Evidenta(nume = nume.trim(), profil = Profil(forma, regim), persoana = SituatiePersonala(pensionar = "pensionar" in altele, elev = "elev" in altele, sistemPropriuDePensii = "propriu" in altele))
