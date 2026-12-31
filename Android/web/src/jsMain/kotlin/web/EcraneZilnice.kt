@@ -73,7 +73,7 @@ class AcasaEcran : Ecran() {
         fun Fel.rand(id: String, t: String, s: String, i: String, urgent: Boolean, ruta: String = "subiect/$id") = e("a", "termen", "href" to "#/$ruta") { div("zi" + if (urgent) " aproape" else "") { simbol(i) }; div("text") { t("b", null, t); t("span", null, s) }; simbol("chevron_right", "s sters") }
         e("section") {
             t("h2", null, "De făcut")
-            S.netrimise.firstOrNull()?.let { f -> rand("efactura", if (S.netrimise.size == 1) "Trimite factura ${f.document} în e-Factura" else "Trimite ${S.netrimise.size} facturi în e-Factura", (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", "send", f.termen.numar - azi.numar <= 2, if (S.netrimise.size == 1) "factura/${f.id}" else "facturi") }
+            S.netrimise.firstOrNull()?.let { f -> rand("efactura", if (S.netrimise.size == 1) "Trimite factura ${f.document} în e-Factura" else "Trimite ${S.netrimise.size} facturi în e-Factura", (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", "send", f.termen.numar - azi.numar <= 2, if (S.netrimise.size > 1) "facturi" else if (f.id.startsWith("tc-")) "doc/${f.id.removePrefix("tc-")}" else "factura/${f.id}") }
             if (tva) rand("tva", if (brut >= Praguri.tva) "Ai trecut de plafonul de TVA" else "Te apropii de plafonul de TVA", "${brut.lei} din ${Praguri.tva.lei} lei", "speed", brut >= Praguri.tva)
             if (faraFactura > 0) rand("cheltuieli", if (faraFactura == 1) "O plată nu are factură" else "Plăți fără factură: $faraFactura", "Atașeaz-o din Registru, altfel nu e cheltuială", "note_add", false)
             if (luna != null) rand("lunar", "Închide luna ${Zi.luni[luna.second - 1]}", "După ce ai verificat-o, din Registru", "lock", false)
@@ -148,6 +148,7 @@ val ORIGINI = listOf(Origine.romania to "România", Origine.ue to "UE", Origine.
 
 class AdaugaEcran(private val id: Int) : Ecran() {
     override val cuRenunta get() = true
+    private val primita = S.dinPrimita.also { S.dinPrimita = null }
     private val veche = if (id > 0) S.evidenta?.registru?.cu(id)?.takeIf { S.evidenta!!.registru.sePoateModifica(id) } else null
     private var plata = veche?.fel?.esteIncasare == false
     private var suma = veche?.suma?.text ?: ""
@@ -175,6 +176,10 @@ class AdaugaEcran(private val id: Int) : Ecran() {
     override val titlu get() = if (veche != null) (if (plata) "Modifică plata" else "Modifică încasarea") else if (plata) "Plată nouă" else "Încasare nouă"
     override val inapoi get() = if (veche == null) "acasa" else inapoiLa
     override val schimbat get() = fisier != null || if (veche == null) suma.isNotEmpty() else bani != veche.suma || document != veche.document || explicatie != veche.explicatie || data != veche.data
+    init { primita?.let { (f, b) ->
+        plata = true; fisier = b; citit = true; document = f.numar; explicatie = f.nume; documentAuto = document; explicatieAuto = explicatie
+        if (veche == null) { if (f.moneda == "RON") { suma = Bani(f.total).text; sumaAuto = suma } else { valuta = Bani(f.total) to f.moneda; S.lucru.launch { converteste() } } }
+    } }
     private val gata get() = bani > Bani.zero && document.isNotBlank() && explicatie.isNotBlank() && !citeste
     override fun Fel.actiuni() { buton("Salvează", activ = gata, plin = true) { salveaza() } }
 
@@ -227,6 +232,7 @@ class AdaugaEcran(private val id: Int) : Ecran() {
         var bun = true
         val f = fisier
         if (plata && f != null) try { S.trimiteDocument(nou, f) } catch (e: Throwable) { if (e is Refuz && e.cod == 401) throw e; bun = false; S.eroare = "Plata a fost salvată în registru, dar documentul nu. ${e.mesaj} Îl poți atașa din nou din Registru." }
+        if (bun && plata) primita?.let { (f) -> try { Server.cere("POST", "/primite/${f.id}", corp("stare" to "folosita")) } catch (_: Refuz) { } }
         if (bun) S.spune("Salvat în cont")
         gataEcran("registru/${data.an * 12 + data.luna - 1}")
     }
@@ -248,7 +254,7 @@ class AdaugaEcran(private val id: Int) : Ecran() {
                     }
                 }
                 val dublura = document.isNotEmpty() && e.registru.operatiuni.any { it.id != veche?.id && it.document == document && it.storneaza == null && !e.registru.esteStornata(it.id) }
-                grup(subsol = listOfNotNull(curs, if (dublura) "Ai deja în registru o operațiune cu numărul $document." else null).joinToString("\n")) {
+                grup(subsol = listOfNotNull(if (primita != null && veche == null) "La Data pune ziua în care ai plătit factura." else null, curs, if (dublura) "Ai deja în registru o operațiune cu numărul $document." else null).joinToString("\n")) {
                     campBani("Suma, lei", suma) { suma = it }
                     campData("Data", data, S.azi) { data = it; if (valuta != null) S.lucru.launch { converteste() } }
                     campText("Factură sau bon, număr", document) { document = it }

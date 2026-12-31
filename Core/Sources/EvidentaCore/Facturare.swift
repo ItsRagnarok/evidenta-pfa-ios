@@ -11,9 +11,18 @@ public struct ParteFactura: Codable, Equatable, Sendable {
     /// Ce lipsește din adresă ca factura să poată merge în e-Factura; nil dacă e completă sau clientul e din afara țării.
     public var lipsaAdresei: String? {
         if tara != "RO" { return nil }
-        if adresa.gol || oras.gol || judet.gol { return "Scrie adresa clientului: strada, localitatea și județul. O cere e-Factura." }
-        return judet == "B" && !oras.contains { ("1"..."6").contains($0) } ? "Scrie sectorul clientului, la localitate. De exemplu: Sector 3." : nil
+        if adresa.gol || oras.gol || !Self.judete.contains(judet) { return "Scrie adresa clientului: strada, localitatea și județul. O cere e-Factura." }
+        return judet == "B" && !areSector ? "Scrie sectorul clientului, la localitate. De exemplu: Sector 3." : nil
     }
+    private static let judete = Set("AB AR AG BC BH BN BT BV BR B BZ CS CL CJ CT CV DB DJ GL GR GJ HR HD IL IS IF MM MH MS NT OT PH SM SJ SB SV TR TM TL VS VL VN".split(separator: " ").map(String.init))
+    /// O cifră de la 1 la 6, singură, la localitate, sau „sector N” în adresă. La fel citește și serverul.
+    private var areSector: Bool {
+        let o = Array(oras)
+        if o.indices.contains(where: { i in ("1"..."6").contains(o[i]) && !(i > 0 && o[i - 1].isNumber) && !(i + 1 < o.count && o[i + 1].isNumber) }) { return true }
+        return adresa.range(of: #"sector(ul)?\s*[1-6](\D|$)"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+    /// Un județ pe care nu îl cunoaștem se alege din nou din listă.
+    public var cuJudetBun: ParteFactura { guard tara == "RO", !Self.judete.contains(judet) else { return self }; var p = self; p.judet = ""; return p }
     public init(nume: String, cui: String = "", oras: String = "") { self.nume = nume; self.cui = cui; self.oras = oras }
     enum Chei: String, CodingKey { case denumire, nume, cui, regCom, adresa, oras, judet, tara, email, telefon, iban, banca, id, atentie }
     public init(from d: any Decoder) throws {
@@ -130,8 +139,8 @@ public struct DocumentFactura: Decodable, Equatable, Sendable, Identifiable, Has
     public var explicatieAnaf: String? {
         if anafManual == true { return (anafEroare ?? "ANAF nu ne-a spus dacă a primit-o.") + " Caut-o în SPV: dacă nu e acolo, încarcă tu fișierul de mai jos, apoi bifează." }
         switch anaf {
-        case "ok": return "ANAF a validat factura și a pus sigiliul. Clientul o vede în SPV."
-        case "nok": return "ANAF a respins-o, deci clientul nu a primit-o. \(anafEroare.map { $0 + " " } ?? "")Dacă greșeala e în factură, storneaz-o și fă alta; altfel, trimite-o din nou."
+        case "ok": return "ANAF a validat factura și a pus sigiliul. Firmele o văd în SPV; unei persoane fizice trimite-i tu PDF-ul."
+        case "nok": return "ANAF a respins-o, deci nu e în e-Factura. " + (anafEroare.map { $0 + " " } ?? "") + (tip == "storno" ? "Trimite-l din nou sau încarcă tu fișierul în SPV, apoi bifează." : "Dacă greșeala e în factură, storneaz-o și fă alta; altfel, trimite-o din nou.")
         case "detrimis": return anafEroare ?? "Pleacă singură în câteva minute."
         case "trimite", "prelucrare": return "ANAF a primit-o și o verifică. De obicei durează câteva minute."
         case "nesigur": return "ANAF nu a confirmat primirea. Verificăm singuri dacă a ajuns, ca să nu plece de două ori."

@@ -18,12 +18,19 @@ private val citire = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     /** Ce lipsește din adresă ca factura să poată merge în e-Factura; null dacă e completă sau clientul e din afara țării. */
     val lipsaAdresei get() = when {
         tara != "RO" -> null
-        adresa.isBlank() || oras.isBlank() || judet.isBlank() -> "Scrie adresa clientului: strada, localitatea și județul. O cere e-Factura."
-        judet == "B" && oras.none { it in '1'..'6' } -> "Scrie sectorul clientului, la localitate. De exemplu: Sector 3."
+        adresa.isBlank() || oras.isBlank() || judet !in JUDETE -> "Scrie adresa clientului: strada, localitatea și județul. O cere e-Factura."
+        judet == "B" && !areSector -> "Scrie sectorul clientului, la localitate. De exemplu: Sector 3."
         else -> null
     }
+    /** O cifră de la 1 la 6, singură, la localitate, sau „sector N” în adresă. La fel citește și serverul. */
+    private val areSector get() = oras.indices.any { oras[it] in '1'..'6' && oras.getOrNull(it - 1)?.isDigit() != true && oras.getOrNull(it + 1)?.isDigit() != true } || Regex("sector(ul)?\\s*[1-6](\\D|$)", RegexOption.IGNORE_CASE).containsMatchIn(adresa)
+    /** Un județ pe care nu îl cunoaștem se alege din nou din listă. */
+    fun cuJudetBun() = if (tara == "RO" && judet !in JUDETE) copy(judet = "") else this
     fun json() = Json.encodeToString(this)
-    companion object { fun dinJson(j: String) = citire.decodeFromString<ParteFactura>(j) }
+    companion object {
+        private val JUDETE = "AB AR AG BC BH BN BT BV BR B BZ CS CL CJ CT CV DB DJ GL GR GJ HR HD IL IS IF MM MH MS NT OT PH SM SJ SB SV TR TM TL VS VL VN".split(' ').toSet()
+        fun dinJson(j: String) = citire.decodeFromString<ParteFactura>(j)
+    }
 }
 @Serializable data class SerieFacturare(val serie: String, val tip: String, val urmator: Int, val cifre: Int, val implicita: Boolean = false, val inchisa: Boolean = false, val text: String = "")
 @Serializable data class NumeCheie(val cheie: String, val nume: String)
@@ -116,8 +123,8 @@ data class DocumentNou(
     val stareAnaf get() = when (anaf) { "ok" -> "Validată de ANAF"; "nok" -> "Respinsă de ANAF"; "detrimis" -> "Pleacă la ANAF"; "trimite", "prelucrare", "nesigur" -> "În lucru la ANAF"; else -> null }
     /** Ce înseamnă starea de acum și ce are omul de făcut. */
     val explicatieAnaf get() = when (anaf) {
-        "ok" -> "ANAF a validat factura și a pus sigiliul. Clientul o vede în SPV."
-        "nok" -> "ANAF a respins-o, deci clientul nu a primit-o. " + (anafEroare?.let { "$it " } ?: "") + "Dacă greșeala e în factură, storneaz-o și fă alta; altfel, trimite-o din nou."
+        "ok" -> "ANAF a validat factura și a pus sigiliul. Firmele o văd în SPV; unei persoane fizice trimite-i tu PDF-ul."
+        "nok" -> "ANAF a respins-o, deci nu e în e-Factura. " + (anafEroare?.let { "$it " } ?: "") + if (tip == "storno") "Trimite-l din nou sau încarcă tu fișierul în SPV, apoi bifează." else "Dacă greșeala e în factură, storneaz-o și fă alta; altfel, trimite-o din nou."
         "detrimis" -> anafEroare ?: "Pleacă singură în câteva minute."
         "trimite", "prelucrare", "nesigur" -> if (anafManual) (anafEroare ?: "ANAF nu ne-a spus dacă a primit-o.") + " Caut-o în SPV: dacă nu e acolo, încarcă tu fișierul de mai jos, apoi bifează."
         else if (anaf == "nesigur") "ANAF nu a confirmat primirea. Verificăm singuri dacă a ajuns, ca să nu plece de două ori."

@@ -105,7 +105,7 @@ fun Depozit.termeneViitoare(e: Evidenta) = (e.termene(azi.an - 1) + e.termene(az
         Titlu("De făcut")
         d.netrimise.firstOrNull()?.let { f ->
             rand("efactura", if (d.netrimise.size == 1) "Trimite factura ${f.document} în e-Factura" else "Trimite ${d.netrimise.size} facturi în e-Factura",
-                (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", Icons.AutoMirrored.Outlined.Send, f.termen.numar - azi.numar <= 2, if (d.netrimise.size == 1) "factura/${f.id}" else "facturi")
+                (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", Icons.AutoMirrored.Outlined.Send, f.termen.numar - azi.numar <= 2, if (d.netrimise.size > 1) "facturi" else if (f.id.startsWith("tc-")) "doc/${f.id.removePrefix("tc-")}" else "factura/${f.id}")
         }
         if (tva) rand("tva", if (brut >= Praguri.tva) "Ai trecut de plafonul de TVA" else "Te apropii de plafonul de TVA", "${brut.lei} din ${Praguri.tva.lei} lei", Icons.Outlined.Speed, brut >= Praguri.tva)
         if (faraFactura > 0) rand("cheltuieli", if (faraFactura == 1) "O plată nu are factură" else "Plăți fără factură: $faraFactura", "Atașeaz-o din Registru, altfel nu e cheltuială", Icons.AutoMirrored.Outlined.NoteAdd, false)

@@ -32,7 +32,7 @@ class FacturareEcraneTest {
     private fun astept(t: String) = r.waitUntil(15_000) { r.onAllNodes(hasText(t, substring = true)).fetchSemanticsNodes().isNotEmpty() }
     /** Derulează până la rând, chiar dacă încă nu e desenat. */
     private fun la(m: SemanticsMatcher) { r.waitForIdle(); if (r.onAllNodes(m).fetchSemanticsNodes().isEmpty()) r.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(m) else runCatching { r.onAllNodes(m).onFirst().performScrollTo() } }
-    private fun apasa(t: String) { val m = hasText(t) and hasClickAction() and isEnabled(); r.waitUntil(15_000) { runCatching { la(m) }.isSuccess }; r.onAllNodes(m).onFirst().performClick() }
+    private fun apasa(t: String) { val m = hasText(t, substring = t.any { it.isDigit() } && t.length < 8) and hasClickAction() and isEnabled(); r.waitUntil(15_000) { runCatching { la(m) }.isSuccess }; r.onAllNodes(m).onFirst().performClick() }
     /** Cât se încarcă ceva, ecranul nu se închide: se apasă până pleacă. */
     private fun inapoi(spre: String) {
         r.waitUntil(15_000) {
@@ -62,6 +62,13 @@ class FacturareEcraneTest {
         // Prea mult pentru stoc, apoi storno
         inapoi("Proforme"); astept("TC 0014"); poza("57-lista"); apasa("Factură nouă"); astept("Nume sau CUI"); apasa("EXEMPLU SRL"); apasa("Cană pictată"); scrie("Bucăți sau ore", "8"); apasa("Emite factura"); da("Emite"); astept("ai 7, vinzi 8 buc"); da("Emite oricum"); astept("Factură TC 0015"); assertEquals(Bani(36_000), d.deIncasat.single().rest)
         apasa("Stornează factura"); da("Stornează"); astept("Storno TC 0016"); astept("-360,00 lei"); r.waitUntil(15_000) { d.deIncasat.isEmpty() }; assertEquals(7_000L, ProdusFacturare.lista(runBlocking { c.api("GET", "/facturare/produse") }).single().cantitate)
+        // Facturile de la furnizori, după ce contul e legat la ANAF din browser: una la plata din registru, alta ca plată nouă
+        runBlocking { val stare = org.json.JSONObject(c.api("POST", "/spv/leaga")).getString("adresa").substringAfter("state="); c.api("POST", "/spv/gata", org.json.JSONObject(mapOf("cod" to "x", "stare" to stare)).toString()) }
+        val plata = d.evidenta!!.plata(Zi.azi(), "Extras 7", "HARTIE EXACT", Bani(121_000), Mod.banca, Categorie.altele, 100, false, Origine.romania, 36); r.runOnUiThread { d.modifica { plata.first } }
+        inapoi("Proforme"); r.onNodeWithContentDescription("Actualizează").performClick(); r.waitUntil(15_000) { d.facturare?.anaf?.legat == true }; apasa("Primite"); apasa("Caută acum la ANAF"); astept("Curent Nord SA"); poza("60-primite")
+        apasa("HX 4471"); astept("Ai plătit-o deja?"); poza("61-primita"); apasa("HARTIE EXACT"); astept("Modifică plata"); r.onNode(hasSetTextAction() and hasText("HX 4471")).assertExists(); apasa("Salvează"); r.waitUntil(15_000) { d.evidenta!!.registru.cu(plata.second)!!.document == "HX 4471" }; assertEquals("Hârtie Exact SRL", d.evidenta!!.registru.cu(plata.second)!!.explicatie)
+        inapoi("Proforme"); apasa("CN 88"); apasa("Trece la cheltuieli"); astept("Plată nouă"); r.onNode(hasSetTextAction() and hasText("184,37")).assertExists(); poza("62-cheltuiala"); apasa("Salvează"); r.waitUntil(15_000) { d.evidenta!!.registru.operatiuni.any { it.document == "CN 88" && it.suma == Bani(18_437) } }
+        r.waitUntil(15_000) { shadowOf(android.os.Looper.getMainLooper()).idle(); runBlocking { FacturaPrimita.lista(c.api("GET", "/primite")).facturi.count { it.stare == "folosita" } == 2 } }
         // Extrasul bancar își găsește factura făcută aici, iar plata se trece pe ea.
         runBlocking { c.api("POST", "/facturi", DocumentNou("factura", ParteFactura(nume = "Atelier Brad SRL", adresa = "Str. 1", oras = "Oradea", judet = "BH"), listOf(LinieFactura("Lucrare", "buc", 1000, 25_000)), Zi.azi(), Zi.azi(), "TC", cheie = "din-test-1").json()); d.reiaProprii() }
         val p = ReguliExtras.propuneri(ExtrasBancar.citeste("Data;Partener;Detalii;Debit;Credit;Referinta\n${Zi.azi().text2};ATELIER BRAD SRL;TC 0017;;250,00;R1\n"), d.evidenta!!, d.deIncasat).single(); assertEquals("TC 0017", p.factura?.document)

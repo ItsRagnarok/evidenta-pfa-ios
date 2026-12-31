@@ -29,8 +29,11 @@ CREATE TABLE IF NOT EXISTS fise (id TEXT PRIMARY KEY, cont TEXT NOT NULL REFEREN
 CREATE TABLE IF NOT EXISTS miscari (id TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, produs TEXT NOT NULL, zi TEXT NOT NULL, cant INTEGER NOT NULL, factura TEXT, la INTEGER NOT NULL, date BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS miscari_produs ON miscari(cont, produs, zi);
 -- Legătura cu ANAF a fiecărui cont: cheile de acces, criptate. anaf_stari ține legările pornite și neterminate, 30 de minute.
-CREATE TABLE IF NOT EXISTS anaf (cont TEXT PRIMARY KEY REFERENCES conturi(id) ON DELETE CASCADE, date BLOB NOT NULL, expira INTEGER NOT NULL, pana INTEGER NOT NULL, stare TEXT NOT NULL, lacat INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS anaf (cont TEXT PRIMARY KEY REFERENCES conturi(id) ON DELETE CASCADE, date BLOB NOT NULL, expira INTEGER NOT NULL, pana INTEGER NOT NULL, stare TEXT NOT NULL, lacat INTEGER NOT NULL DEFAULT 0, primite_la INTEGER NOT NULL DEFAULT 0, primite_pana INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS anaf_stari (amprenta TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, expira INTEGER NOT NULL);
 -- Arhiva primită de la ANAF: factura și sigiliul ei. ANAF o ține doar 60 de zile.
 CREATE TABLE IF NOT EXISTS sigilii (factura TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, date BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS facturi_anaf ON facturi(anaf) WHERE anaf IS NOT NULL;
+-- Facturile primite de la furnizori, 12 luni. id e numărul mesajului de la ANAF; arhiva stă în bucati, cu același id.
+CREATE TABLE IF NOT EXISTS primite (cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, id INTEGER NOT NULL, emisa TEXT NOT NULL, creat INTEGER NOT NULL, stare TEXT NOT NULL, incercari INTEGER NOT NULL DEFAULT 0, date BLOB NOT NULL, PRIMARY KEY (cont, id));
+CREATE INDEX IF NOT EXISTS primite_creat ON primite(creat);

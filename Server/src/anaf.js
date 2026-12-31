@@ -62,9 +62,10 @@ export function anaf(env, id, k) {
     // Semnătura trebuie să aibă drept în SPV pe firma de pe facturi.
     let l; try { const x = await cere(r.j.access_token, `/prod/FCTEL/rest/listaMesajeFactura?zile=1&cif=${cui}`); if (x.status === 403 || x.status === 401) l = "drept"; else l = String(JSON.parse(await x.text()).eroare ?? ""); } catch { l = ""; }
     if (/drept/i.test(l)) nu(`Semnătura aceasta nu are drept în SPV pentru CUI ${cui}. Înregistreaz-o întâi la ANAF pentru activitatea ta, apoi leagă din nou.`, 409);
-    await sql("INSERT INTO anaf (cont, date, expira, pana, stare, lacat) VALUES (?1, ?2, ?3, ?4, 'bun', 0) ON CONFLICT (cont) DO UPDATE SET date = ?2, expira = ?3, pana = ?4, stare = 'bun', lacat = 0", id, await pune({ acces: r.j.access_token, reinnoire: r.j.refresh_token, cui }), expira(r.j), acum() + 365 * ZI).run();
+    await sql("INSERT INTO anaf (cont, date, expira, pana, stare, lacat) VALUES (?1, ?2, ?3, ?4, 'bun', 0) ON CONFLICT (cont) DO UPDATE SET date = ?2, expira = ?3, pana = ?4, stare = 'bun', lacat = 0, primite_la = 0, primite_pana = 0", id, await pune({ acces: r.j.access_token, reinnoire: r.j.refresh_token, cui }), expira(r.j), acum() + 365 * ZI).run();
   }
-  async function dezleaga() { await env.DB.batch([sql("DELETE FROM anaf WHERE cont = ?", id), sql("DELETE FROM anaf_stari WHERE cont = ?", id), sql("UPDATE facturi SET anaf = NULL WHERE cont = ? AND anaf = 'detrimis'", id)]); }
+  /** Facturile care așteptau rămân așteptând: pleacă după ce leagă din nou. */
+  async function dezleaga() { await env.DB.batch([sql("DELETE FROM anaf WHERE cont = ?", id), sql("DELETE FROM anaf_stari WHERE cont = ?", id)]); }
   const vedere = async (admin) => { const r = await rand(); return { cui: r ? (await scoate(r.date)).cui : null, disponibil: disponibil(env, admin), legat: r?.stare === "bun", expirat: r?.stare === "expirat", pana: r?.pana ?? null }; };
 
   /**
@@ -97,6 +98,8 @@ export function anaf(env, id, k) {
   }
   const cu = (x) => (s) => ({ ...s, anaf: { ...s.anaf, ...x } });
   const LIBER = ["", "detrimis", "nok"];
+  /** ANAF a respins-o. Dacă omul a stornat-o deja, nici storno-ul ei nu mai are ce căuta acolo. */
+  async function respinge(fid, din, f) { if (!await muta(fid, din, "nok", f)) return; const s = (await doc(fid)).s.stornata; if (s) await muta(s, LIBER, null, (y) => ({ ...y, faraAnaf: true, anaf: undefined }), (y) => !y.spv?.la); }
   /** om: a apăsat el butonul, deci află pe loc de ce nu se poate. Altfel motivul rămâne scris pe factură. */
   async function trimite(fid, om = false) {
     let x = await doc(fid); if (!laAnaf(x.r, x.d, x.s)) nu("Documentul acesta nu merge în e-Factura.", 409); if (x.s.spv?.la || !LIBER.includes(x.r.anaf ?? "")) return;
@@ -110,15 +113,15 @@ export function anaf(env, id, k) {
     }
     const l = lipsaXml(x.d); if (l) return opreste(l); const a = await acces(); if (a.cui !== x.d.furnizor.cui) return opreste("Factura are alt CUI decât cel legat la ANAF. Leagă din nou ANAF, din Setările facturilor, sau încarc-o tu.");
     // O factură care a mai plecat o dată fără răspuns se caută încă o dată, chiar înainte să plece din nou.
-    if (x.s.anaf?.cautaIntai) { const g = await gaseste(fid, x, a); if (typeof g === "object") return gasita(fid, g); if (g !== "lipsa") { if (om) nu("Verificăm întâi dacă nu a ajuns deja la ANAF. Mai încearcă peste câteva minute.", 409); return; } }
+    if (x.s.anaf?.cautaIntai) { const g = await gaseste(fid, x, a); if (typeof g === "object") return gasita(fid, g); if (g !== "lipsa") { await muta(fid, LIBER, "nesigur", cu({ cautata: acum(), curate: undefined, cautaIntai: undefined, eroare: "" })); if (om) nu("ANAF nu ne arată acum facturile trimise. Verificăm singuri dacă a ajuns deja, ca să nu plece de două ori.", 409); return; } }
     const xml = xmlFactura(x.d); let v; try { v = JSON.parse(await (await fetch(PUBLIC, { method: "POST", headers: { "Content-Type": "text/plain" }, body: xml, signal: AbortSignal.timeout(15_000) })).text()); } catch {}
-    if (v?.stare === "nok") { await muta(fid, LIBER, "nok", cu({ la: acum(), prima: undefined, cautaIntai: undefined, eroare: (v.Messages ?? []).map((m) => /textEroare=([^;]*)/.exec(m.message)?.[1] ?? m.message).join(" ").replace(/\s+/g, " ").slice(0, 600) })); return; }
+    if (v?.stare === "nok") { await respinge(fid, LIBER, cu({ la: acum(), prima: undefined, cautaIntai: undefined, eroare: (v.Messages ?? []).map((m) => /textEroare=([^;]*)/.exec(m.message)?.[1] ?? m.message).join(" ").replace(/\s+/g, " ").slice(0, 600) })); return; }
     // De aici încolo factura e „pe drum”: nimeni altcineva nu o mai poate trimite.
     if (!await muta(fid, LIBER, "trimite", (s) => ({ ...s, anaf: { la: acum(), prima: s.anaf?.prima ?? acum(), n: 0, incercari: om ? 1 : (s.anaf?.incercari ?? 0) + 1 } }), (s) => !s.spv?.la)) return;
     let r, t; try { r = await cere(a.acces, `/prod/FCTEL/rest/${b2c(x.d) ? "uploadb2c" : "upload"}?standard=UBL&cif=${a.cui}`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: xml }); t = await r.text(); } catch (e) { console.error("anaf trimitere", e?.name); await muta(fid, ["trimite"], "nesigur", cu({})); return; }
     const index = atribut(t, "index_incarcare"), executie = atribut(t, "ExecutionStatus");
     if (r.status === 200 && executie === "0" && /^\d{1,20}$/.test(index ?? "")) { await muta(fid, ["trimite"], "prelucrare", cu({ index, eroare: "" })); return; }
-    if (r.status === 200 && executie === "1") { await muta(fid, ["trimite"], "nok", cu({ prima: undefined, eroare: erori(t) || "ANAF nu a primit factura." })); return; }
+    if (r.status === 200 && executie === "1") { await respinge(fid, ["trimite"], cu({ prima: undefined, eroare: erori(t) || "ANAF nu a primit factura." })); return; }
     if ([400, 401, 403, 404, 413, 429].includes(r.status)) {
       console.error("anaf refuz", r.status); const plin = r.status === 429, drept = r.status === 401 || r.status === 403;
       // După cinci refuzuri la rând nu mai insistăm singuri; omul vede de ce și hotărăște.
@@ -129,7 +132,7 @@ export function anaf(env, id, k) {
     // Un răspuns de neînțeles nu spune dacă factura a ajuns.
     console.error("anaf răspuns neclar", r.status); await muta(fid, ["trimite"], "nesigur", cu({}));
   }
-  const arhiva = async (a, did) => { const r = await cere(a.acces, `/prod/FCTEL/rest/descarcare?id=${did}`), b = new Uint8Array(await r.arrayBuffer()); if (r.status !== 200 || b[0] !== 0x50 || b[1] !== 0x4b || b.length > 8_000_000) throw new Error("fără arhivă"); return b; };
+  const arhiva = async (a, did) => { const r = await cere(a.acces, `/prod/FCTEL/rest/descarcare?id=${did}`), b = new Uint8Array(await r.arrayBuffer()); if (r.status !== 200 || b[0] !== 0x50 || b[1] !== 0x4b || b.length > 8_000_000) throw Object.assign(new Error("fără arhivă"), { definitiv: b.length > 8_000_000 || r.status === 200 && b.length < 5000 && /nu mai (poate|e)|60 de zile/i.test(new TextDecoder().decode(b)) }); return b; };
   const pastreaza = async (fid, b) => b.length < 1_500_000 && sql("INSERT INTO sigilii (factura, cont, date) VALUES (?, ?, ?) ON CONFLICT (factura) DO UPDATE SET date = excluded.date", fid, id, await cripteaza(env, id, b)).run();
   /** Ce s-a întâmplat cu o factură trimisă. ANAF permite 100 de întrebări pe zi pentru fiecare, deci rărim. */
   async function verifica(fid) {
@@ -138,26 +141,26 @@ export function anaf(env, id, k) {
     const a = await acces(); if (a.cui !== x.d.furnizor.cui) return; await muta(fid, ["prelucrare"], "prelucrare", (y) => cu({ verificata: t, n: (y.anaf?.n ?? 0) + 1 })(y));
     const r = await cere(a.acces, `/prod/FCTEL/rest/stareMesaj?id_incarcare=${s.index}`), c = await r.text(), stare = (atribut(c, "stare") ?? "").toLowerCase(), did = atribut(c, "id_descarcare"); if (r.status !== 200) return;
     if (stare === "ok") { if (!/^\d{1,20}$/.test(did ?? "")) return; await muta(fid, ["prelucrare"], "ok", (y) => ({ ...cu({ descarcare: did, eroare: "" })(y), spv: { la: t } })); try { await pastreaza(fid, await arhiva(a, did)); } catch (e) { console.error("sigiliu", e?.name); } }
-    else if (stare === "nok" || stare.startsWith("xml cu erori")) { let e = ""; if (/^\d{1,20}$/.test(did ?? "")) try { e = erori(Object.values(await dezarhiveaza(await arhiva(a, did))).join("\n")); } catch {} await muta(fid, ["prelucrare"], "nok", cu({ prima: undefined, eroare: e || erori(c) || "ANAF a respins factura, fără să spună de ce." })); }
+    else if (stare === "nok" || stare.startsWith("xml cu erori")) { let e = ""; if (/^\d{1,20}$/.test(did ?? "")) try { e = erori(Object.values(await dezarhiveaza(await arhiva(a, did))).join("\n")); } catch {} await respinge(fid, ["prelucrare"], cu({ prima: undefined, eroare: e || erori(c) || "ANAF a respins factura, fără să spună de ce." })); }
   }
   /** Factura din arhivă e chiar a noastră? Se uită doar la antetul ei: un storno pomenește și el numărul și data facturii stornate. */
   const eAceeasi = (c, d) => { const h = c.replace(/<(\w+:)?BillingReference>[\s\S]*?<\/(\w+:)?BillingReference>/g, ""), v = (n) => simplu((new RegExp(`<(?:\\w+:)?${n}(?:\\s[^>]*)?>\\s*([^<]*?)\\s*<`).exec(h) ?? [])[1] ?? ""); return v("ID") === `${d.serie} ${d.numar}` && v("IssueDate") === d.emisa && Number(v("PayableAmount")) === d.total / 100 && h.includes(`>${d.furnizor.cui}<`); };
   /** Caută factura printre mesajele de la ANAF. „lipsa” doar dacă le-am citit pe toate; dacă ceva nu s-a putut citi, „neclar”. */
   async function gaseste(fid, x, a) {
-    const s = x.s.anaf ?? {}, t = acum(), prima = s.prima ?? s.la ?? t, vazute = new Set(s.vazute ?? []), esec = { ...s.esec }; if (prima < t - 59 * ZI) return "neclar"; let neclar = false, necitite = !!s.necitite, luate = 0, gasit = null, pagini = 1;
+    const s = x.s.anaf ?? {}, t = acum(), prima = s.prima ?? s.la ?? t, vazute = new Set(s.vazute ?? []), esec = { ...s.esec }; if (prima < t - 59 * ZI) return "neclar"; let neclar = false, luate = 0, gasit = null, pagini = 1;
     try {
       for (let p = 1; p <= pagini && !gasit && luate < 10; p++) {
         if (p > 5) { neclar = true; break; }
-        const r = await cere(a.acces, `/prod/FCTEL/rest/listaMesajePaginatieFactura?startTime=${(prima - 300) * 1000}&endTime=${(t - 90) * 1000}&cif=${a.cui}&pagina=${p}&filtru=T`), j = r.status === 200 ? JSON.parse(await r.text()) : null; if (!j || j.eroare && !/nu exista mesaje/i.test(j.eroare)) return "neclar"; pagini = Number(j.numar_total_pagini) || 1;
-        for (const m of j.mesaje ?? []) {
-          const i = String(m.id); if (!/^\d{1,20}$/.test(i) || vazute.has(i)) continue; if (luate >= 10) { neclar = true; break; } luate++;
-          try { const b = await arhiva(a, i), e = await dezarhiveaza(b); vazute.add(i); if (Object.entries(e).some(([n, c]) => !/^semnatura/i.test(n) && eAceeasi(c, x.d))) { gasit = { id: i, index: String(m.id_solicitare ?? ""), b }; break; } }
-          // Un mesaj care nu se deschide nu ține pe loc căutarea, dar nici nu ne lasă să spunem că factura lipsește.
-          catch { neclar = true; esec[i] = (esec[i] ?? 0) + 1; if (esec[i] >= 3) { vazute.add(i); necitite = true; delete esec[i]; } }
+        const j = await mesaje(a, prima - 300, t - 90, "T", p); if (!j) return "neclar"; pagini = j.pagini;
+        for (const m of j.lista) {
+          const i = String(m.id); if (!/^\d{1,20}$/.test(i) || vazute.has(i)) continue; const e0 = esec[i]; if (e0 && (e0.n >= 99 || e0.n >= 3 && t - e0.la < 6 * 3600)) { neclar = true; continue; } if (luate >= 10) { neclar = true; break; } luate++;
+          try { const b = await arhiva(a, i), e = await dezarhiveaza(b); vazute.add(i); delete esec[i]; if (Object.entries(e).some(([n, c]) => !/^semnatura/i.test(n) && eAceeasi(c, x.d))) { gasit = { id: i, index: String(m.id_solicitare ?? ""), b }; break; } }
+          // Un mesaj care nu se deschide nu ține pe loc căutarea, dar nici nu ne lasă să spunem că factura lipsește. Se reia mai rar.
+          catch (er) { neclar = true; esec[i] = { n: er?.definitiv ? 99 : (e0?.n ?? 0) + 1, la: t }; }
         }
       }
     } catch { neclar = true; }
-    if (gasit) return gasit; await muta(fid, [x.r.anaf ?? ""], x.r.anaf, cu({ vazute: [...vazute].slice(-400), esec, necitite: necitite || undefined })); return neclar || necitite ? "neclar" : "lipsa";
+    if (gasit) return gasit; await muta(fid, [x.r.anaf ?? ""], x.r.anaf, cu({ vazute: [...vazute].slice(-400), esec })); return neclar ? "neclar" : "lipsa";
   }
   async function gasita(fid, g) { await muta(fid, ["nesigur", "detrimis", "nok", ""], "ok", (y) => ({ ...cu({ index: g.index, descarcare: g.id, eroare: "", vazute: undefined, esec: undefined, cautaIntai: undefined })(y), spv: { la: acum() } })); await pastreaza(fid, g.b); }
   /** Nu știm dacă factura a ajuns. O căutăm o zi întreagă; abia dacă sigur nu e acolo pleacă din nou. */
@@ -171,6 +174,8 @@ export function anaf(env, id, k) {
     const r = await sql("SELECT date FROM sigilii WHERE factura = ? AND cont = ?", fid, id).first(); if (r) return decripteaza(env, id, r.date);
     const x = await doc(fid), did = x.s.anaf?.descarcare; if (x.r.anaf !== "ok" || !did) return null; await inainte?.(); const a = await acces(); if (a.cui !== x.d.furnizor.cui) return null; const b = await arhiva(a, did); await pastreaza(fid, b); return b;
   }
+  /** Mesajele dintr-un interval, câte o pagină; null dacă ANAF nu răspunde. filtru: T trimise, P primite. */
+  async function mesaje(a, de, pana, filtru, pagina) { const r = await cere(a.acces, `/prod/FCTEL/rest/listaMesajePaginatieFactura?startTime=${de * 1000}&endTime=${pana * 1000}&cif=${a.cui}&pagina=${pagina}&filtru=${filtru}`); let j; try { j = r.status === 200 ? JSON.parse(await r.text()) : null; } catch {} return !j || j.eroare && !/nu exista mesaje/i.test(j.eroare) ? null : { lista: j.mesaje ?? [], pagini: Number(j.numar_total_pagini) || 1 }; }
   /** O factură de probă pe serverul de test al ANAF. Nu ajunge la nimeni și nu are valoare. */
   async function proba(emitent) {
     const a = await acces(), azi = new Date().toISOString().slice(0, 10), linie = { nume: "Factura de proba", um: "buc", cant: 1000, pret: 100, valoare: 100 }, x = xmlFactura({ tip: "factura", serie: "PROBA", numar: String(acum()), emisa: azi, scadenta: azi, moneda: "RON", furnizor: emitent, client: { ...emitent, nume: emitent.denumire }, linii: [linie], total: 100, temei: "Neplătitor de TVA, scutit conform art. 310 din Codul fiscal." });
@@ -178,7 +183,7 @@ export function anaf(env, id, k) {
     for (let n = 0; n < 8; n++) { await new Promise((g) => setTimeout(g, k.pauza ?? 2500)); const y = await (await cere(a.acces, `/test/FCTEL/rest/stareMesaj?id_incarcare=${encodeURIComponent(i)}`)).text(), s = atribut(y, "stare"); if (s === "ok") return "ANAF a primit și a validat factura de probă. Legătura merge."; if (s === "nok") { let e = ""; try { const z = await cere(a.acces, `/test/FCTEL/rest/descarcare?id=${atribut(y, "id_descarcare")}`); e = erori(Object.values(await dezarhiveaza(new Uint8Array(await z.arrayBuffer()))).join("\n")); } catch {} return `ANAF a primit factura de probă, dar a respins-o. ${e}`.trim(); } }
     return `ANAF a primit factura de probă (index ${i}), dar încă o prelucrează. Legătura merge.`;
   }
-  return { leaga, gata, dezleaga, vedere, acces, trimite, verifica, proba, sigiliu };
+  return { leaga, gata, dezleaga, vedere, acces, trimite, verifica, proba, sigiliu, mesaje, arhiva };
 }
 
 /**
@@ -189,11 +194,12 @@ export async function anafDes(env, k) {
   if (!env.ANAF_CLIENT || !env.ANAF_SECRET) return; const t = k.acum(), admin = (env.ADMIN ?? "-").trim().toLowerCase(), doar = env.ANAF_PORNIT ? null : admin;
   // Cine nu mai are abonament de o lună nu mai ține la noi o cheie proaspătă; se prelungește singură dacă revine.
   for (const r of (await env.DB.prepare("SELECT a.cont FROM anaf a JOIN conturi c ON c.id = a.cont WHERE a.stare = 'bun' AND a.expira < ?1 AND a.lacat < ?2 AND (?3 IS NULL OR c.email = ?3) AND (c.email = ?4 OR MAX(c.platit_pana, c.proba_pana) > ?5) ORDER BY a.lacat, a.expira LIMIT 2").bind(t + PRELUNGIRE, t, doar, admin, t - 30 * ZI).all()).results) try { await anaf(env, r.cont, k).acces(); } catch (e) { console.error("anaf prelungire", e?.cod ?? e?.name); }
-  const l = (await env.DB.prepare("WITH q AS (SELECT f.id, f.cont, f.anaf, f.serie, f.numar, c.email, ROW_NUMBER() OVER (PARTITION BY f.cont ORDER BY RANDOM()) AS n FROM facturi f JOIN anaf a ON a.cont = f.cont AND a.stare = 'bun' JOIN conturi c ON c.id = f.cont WHERE f.anaf IN ('detrimis', 'trimite', 'prelucrare', 'nesigur') AND (?1 IS NULL OR c.email = ?1)) SELECT * FROM q WHERE n <= 2 ORDER BY anaf = 'nesigur' AND ABS(RANDOM() % 4) > 0, RANDOM() LIMIT 3").bind(doar).all()).results;
+  const l = (await env.DB.prepare("WITH q AS (SELECT f.id, f.cont, f.anaf, f.serie, f.numar, c.email, ROW_NUMBER() OVER (PARTITION BY f.cont ORDER BY RANDOM()) AS n FROM facturi f JOIN anaf a ON a.cont = f.cont AND a.stare = 'bun' JOIN conturi c ON c.id = f.cont WHERE f.anaf IN ('detrimis', 'trimite', 'prelucrare', 'nesigur') AND (?1 IS NULL OR c.email = ?1)) SELECT * FROM q WHERE n <= 2 ORDER BY anaf = 'nesigur' AND ABS(RANDOM() % 4) > 0, RANDOM() LIMIT 3").bind(doar).all()).results; // Întoarce câte a avut de lucru: când nu e nimic, tura rămâne pentru facturile primite.
   for (const f of l) try {
     const a = anaf(env, f.cont, k); if (f.anaf === "detrimis") await a.trimite(f.id); else await a.verifica(f.id);
-    const n = await env.DB.prepare("SELECT anaf FROM facturi WHERE id = ?").bind(f.id).first(); if (n?.anaf === "nok") await k.anunta(env, f.email, `anaf:${f.id}`, EMAILURI.respinsa(`${f.serie} ${f.numar}`));
+    const n = await env.DB.prepare("SELECT anaf, rev FROM facturi WHERE id = ?").bind(f.id).first(); if (n?.anaf === "nok") await k.anunta(env, f.email, `anaf:${f.id}:${n.rev}`, EMAILURI.respinsa(`${f.serie} ${f.numar}`));
   } catch (e) { console.error("anaf din timp", e?.cod ?? e?.name); }
+  return l.length;
 }
 /** Din oră în oră: un sigiliu care nu s-a putut lua când a venit răspunsul. ANAF îl ține 60 de zile. */
 export async function anafSigilii(env, k) {

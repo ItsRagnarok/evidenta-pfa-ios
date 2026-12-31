@@ -16,6 +16,7 @@
 - `Android/core`, `Android/app`: motorul Kotlin și aplicația Android.
 - `Server/`: conturi, sincronizare, abonament și facturare (Cloudflare Worker, D1). Teste: `npm test` în `Server`.
 - Facturarea stă pe server, o singură dată: `facturare.js` (serii, emitere, stoc), `modele.js` și `pdf.js` (PDF-ul), `efactura.js` (XML pentru ANAF). Un document emis nu se mai schimbă. După orice schimbare a XML-ului se verifică din nou cu validatorul public ANAF.
+- `primite.js`: facturile de la furnizori, aduse din e-Factura și ținute 12 luni. O factură primită devine cheltuială doar când omul spune că a plătit-o.
 - `anaf.js`: legarea cu e-Factura și drumul fiecărei facturi (coloana `anaf`: detrimis, trimite, prelucrare, nesigur, ok, nok). O factură nu pleacă de două ori; un răspuns pierdut se caută la ANAF, nu se retrimite. Cât variabila `ANAF_PORNIT` lipsește, legătura o vede doar administratorul. Când se deschide tuturor, se scoate din `Site/pagini.js` propoziția „o deschidem treptat”. Nu scriem nicăieri că suntem aprobați de ANAF și nu folosim siglele lor.
 - Numele vechi, „Evidența PFA”, a rămas în locurile tehnice care nu se pot schimba fără pierderi: repo, bundle id-ul de iPhone, baza și serverul `evidenta-pfa`.
 - Cheia de semnare Android și cheia de criptare a datelor nu stau în repo. Fără prima nu se mai pot face actualizări; fără a doua datele clienților nu se mai pot citi.

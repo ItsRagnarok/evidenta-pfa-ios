@@ -2,7 +2,8 @@
 // Fiecare cerere vede doar datele contului din token. Evidența stă criptată în bază, cu o cheie diferită pentru fiecare cont.
 
 import { administrare, fotografiaZilei } from "./admin.js";
-import { anafDes, anafSigilii } from "./anaf.js";
+import { anaf, anafDes, anafSigilii } from "./anaf.js";
+import { primiteDes, primiteVechi } from "./primite.js";
 import { facturare, TABELE } from "./facturare.js";
 import { cautaFirma } from "./firma.js";
 import { EMAILURI, PRETURI, sePoate, trimite } from "./emailuri.js";
@@ -464,7 +465,7 @@ async function raspunde(cerere, env) {
     case "DELETE /cont": return stergeCont(env, c);
   }
   if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, vedere, stripe, actualizeazaAbonament, stergeCont, anunta, tineIncasarea, corp, acum, Eroare }));
-  if (/^\/(facturare|facturi|spv)(\/|$)/.test(u.pathname)) return facturare(cerere, env, u, c, { esteAdmin, Eroare, corp, octeti, acum, sha, hmac, cripteaza, decripteaza, limiteaza, areAcces, json });
+  if (/^\/(facturare|facturi|primite|spv)(\/|$)/.test(u.pathname)) return facturare(cerere, env, u, c, { depozit, esteAdmin, Eroare, corp, octeti, acum, sha, hmac, cripteaza, decripteaza, limiteaza, areAcces, json });
   const d = /^\/documente\/([1-9]\d{0,8})$/.exec(u.pathname);
   if (d) return documente(cerere, env, c, Number(d[1]));
   throw new Eroare(404, "Adresa nu există.");
@@ -480,11 +481,12 @@ export default {
   },
   /** Din cinci în cinci minute: facturile spre ANAF. Din oră în oră: amintirile de plată, codurile și limitele expirate, sesiunile nefolosite de 180 de zile. */
   async scheduled(cand, env) {
-    const k = { Eroare, acum, sha, cripteaza, decripteaza, anunta }; if (cand?.cron === "*/5 * * * *") return anafDes(env, k);
+    const k = { Eroare, acum, sha, cripteaza, decripteaza, anunta, depozit }; if (cand?.cron === "*/5 * * * *") { const n = await anafDes(env, k); if (!n) await primiteDes(env, k, (id) => anaf(env, id, k)); return; }
     const t = acum();
     await env.DB.batch([env.DB.prepare("DELETE FROM coduri WHERE expira < ?").bind(t), env.DB.prepare("DELETE FROM limite WHERE pana < ?").bind(t), env.DB.prepare("DELETE FROM sesiuni WHERE folosita < ?").bind(t - 180 * ZI)]);
     await fotografiaZilei(env, { acum, stareCont });
     await amintiri(env);
+    try { await primiteVechi(env, k); } catch (e) { console.error("primite", e?.name); }
     try { await anafSigilii(env, k); } catch (e) { console.error("anaf", e?.name); }
   },
 };

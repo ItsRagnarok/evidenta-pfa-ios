@@ -4,12 +4,13 @@ import { codJudet, clientDin, cuiValid, intreabaAnaf, JUDETE } from "./firma.js"
 import { lipsaXml, sector, xmlFactura } from "./efactura.js";
 import { CULORI, MODELE, pdfFactura, suma, data as zi2, TITLURI } from "./modele.js";
 import { anaf, disponibil, IN_DRUM, laAnaf, manual, mergeLaAnaf } from "./anaf.js";
+import { pdfPrimita, primite } from "./primite.js";
 import { marimeJpeg } from "./pdf.js";
 import { sePoate, trimite } from "./emailuri.js";
 
 const TEMEI = "Neplătitor de TVA, scutit conform art. 310 din Codul fiscal.";
 const TIPURI = ["factura", "proforma", "chitanta"], MONEDE = ["RON", "EUR", "USD"], ZI = 86400;
-export const TABELE = ["sigilii", "anaf_stari", "anaf", "miscari", "facturi", "fise", "serii", "sigle", "facturare"];
+export const TABELE = ["primite", "sigilii", "anaf_stari", "anaf", "miscari", "facturi", "fise", "serii", "sigle", "facturare"];
 const azi = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Bucharest" }).format(new Date());
 const plus = (z, n) => new Date(Date.parse(`${z}T12:00:00Z`) + n * ZI * 1000).toISOString().slice(0, 10);
 const eZi = (z) => typeof z === "string" && /^20\d\d-\d\d-\d\d$/.test(z) && !isNaN(Date.parse(`${z}T12:00:00Z`)) && plus(z, 0) === z;
@@ -69,6 +70,11 @@ export async function facturare(cerere, env, u, c, k) {
   const produs = (x) => { const r = { nume: rand(x.nume, 200), um: rand(x.um, 10) || "buc", pret: x.pret ?? 0, cod: rand(x.cod, 40), stoc: x.stoc === true }; if (!r.nume) nu("Scrie numele produsului."); if (!intreg(r.pret, 0, 1e11)) nu("Prețul nu este corect."); return r; };
   const client = (x) => { const r = parte(x); if (!r.nume) nu("Scrie numele clientului."); if (r.cui && r.tara === "RO" && !/^\d{13}$/.test(r.cui) && !cuiValid(r.cui.replace(/^RO/, ""))) nu("CUI-ul clientului nu este corect. Verifică cifrele."); return r; };
   const punFisa = async (fel, x, fid) => { const a = await amprenta(cheieFisa(fel, x)), d = await pune(x), n = crypto.randomUUID(); return fid ? sql("UPDATE fise SET amprenta = ?, date = ?, stearsa = 0 WHERE cont = ? AND id = ? AND fel = ? RETURNING id", a, d, id, fid, fel) : sql("INSERT INTO fise (id, cont, fel, amprenta, date) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (cont, fel, amprenta) DO UPDATE SET date = ?5, stearsa = 0 RETURNING id", n, id, fel, a, d); };
+  /** Datele corectate pe factură se scriu peste clientul ales, nu ca un client nou cu același nume. */
+  const corecteaza = async (fid, dinProforma, c) => {
+    const r = fid ? await sql("SELECT id, date FROM fise WHERE cont = ? AND id = ? AND fel = 'client' AND stearsa = 0", id, String(fid)).first() : dinProforma ? await sql("SELECT id, date FROM fise WHERE cont = ? AND amprenta = ? AND fel = 'client' AND stearsa = 0", id, await amprenta(cheieFisa("client", dinProforma))).first() : null;
+    if (!r || (await scoate(r.date)).nume !== c.nume) return false; try { return !!await (await punFisa("client", c, r.id)).first(); } catch (e) { if (/UNIQUE/.test(e?.message)) return false; throw e; }
+  };
   const stocuri = async () => Object.fromEntries((await sql("SELECT produs, SUM(cant) AS n FROM miscari WHERE cont = ? GROUP BY produs", id).all()).results.map((r) => [r.produs, r.n]));
   const fise = async (fel) => { const l = (await sql("SELECT id, date FROM fise WHERE cont = ? AND fel = ? AND stearsa = 0 LIMIT 3000", id, fel).all()).results, s = fel === "produs" ? await stocuri() : null; return (await Promise.all(l.map(async (r) => ({ id: r.id, ...await scoate(r.date), ...(s ? { cantitate: s[r.id] ?? 0 } : {}) })))).sort((a, b) => a.nume.localeCompare(b.nume, "ro")); };
   if (ruta === "GET /facturare/clienti") return json({ clienti: await fise("client") });
@@ -102,6 +108,18 @@ export async function facturare(cerere, env, u, c, k) {
     nu("Adresa nu există.", 404);
   }
 
+  // ---- facturile primite de la furnizori
+  if (p[0] === "primite") {
+    const pr = primite(env, id, k, spv); if (ruta === "GET /primite") return json(await pr.lista(u.searchParams.get("dupa")));
+    if (ruta === "POST /primite") { if (!disponibil(env, admin)) nu("Legătura cu ANAF nu este pornită încă.", 503); await limiteaza(env, `primite:${id}`, 12, 3600); const r = await pr.adu(); return json({ ...r, ...await pr.lista() }); }
+    if (m === "GET" && p[1] && !p[2]) { const x = await pr.una(p[1]); return json({ ...pr.vedere(x), linii: x.d.linii }); }
+    if (m === "POST" && p[1] && !p[2]) { const x = await pr.marcheaza(p[1], (await corp(cerere)).stare); return json({ ...pr.vedere(x), linii: x.d.linii }); }
+    const fisier = (b, tip, nume) => new Response(b, { headers: { "Content-Type": tip, "Cache-Control": "no-store", "Content-Disposition": `attachment; filename="${nume.normalize("NFD").replace(/[^\w.-]+/g, "-")}"` } });
+    if (m === "GET" && p[2] === "pdf") { const x = await pr.una(p[1]); return fisier(pdfPrimita(x.d), "application/pdf", `Primita-${x.d.numar}.pdf`); }
+    if (m === "GET" && p[2] === "arhiva") { const { x, b } = await pr.arhiva(p[1]); return fisier(b, "application/zip", `Primita-${x.d.numar}-ANAF.zip`); }
+    nu("Adresa nu există.", 404);
+  }
+
   // ---- documente
   let L = null; const legatura = async () => (L = await spv.vedere(admin)); if (p[0] === "facturi") await legatura();
   const incasat = (s) => s.incasari.reduce((t, i) => t + i.suma, 0);
@@ -111,14 +129,14 @@ export async function facturare(cerere, env, u, c, k) {
   /** Unde e factura pe drumul spre e-Factura. anafManual: omul poate bifa singur, fiindcă noi nu mai avem de unde afla. */
   const pentruAnaf = (r, d, s) => {
     if (!laAnaf(r, d, s)) return { spv: null, anaf: null, anafEroare: null, anafManual: false }; const drum = IN_DRUM.includes(r.anaf), rupt = (drum || r.anaf === "detrimis") && !L.legat;
-    return { spv: !!s.spv, anaf: r.anaf ?? null, anafEroare: s.spv ? null : rupt ? (L.expirat ? "Legătura cu ANAF a expirat. Leag-o din nou, din Setările facturilor." : "ANAF nu mai e legat. Leagă-l din nou, din Setările facturilor.") : !drum && s.anaf?.eroare || null, anafManual: manual(r, s, L.legat, acum()) };
+    return { spv: !!s.spv, anaf: rupt && !drum ? null : r.anaf ?? null, anafEroare: s.spv ? null : rupt ? (L.expirat ? "Legătura cu ANAF a expirat. Leag-o din nou, din Setările facturilor." : "ANAF nu mai e legat. Leagă-l din nou, din Setările facturilor.") : !drum && s.anaf?.eroare || null, anafManual: manual(r, s, L.legat, acum()) };
   };
   /** Pleacă singură la ANAF? Semnul se scrie odată cu factura, deci nu se pierde dacă se întrerupe ceva imediat după emitere. */
   const singura = (tip, d, set) => mergeLaAnaf(tip, d) && set.trimiteSPV && disponibil(env, admin) && L.legat;
   /** Încearcă pe loc. Dacă nu merge acum, o ia trimiterea din cinci în cinci minute. */
   const pleaca = async (x) => { if (x.r.anaf !== "detrimis") return x; try { await spv.trimite(x.r.id); } catch (e) { console.error("anaf la emitere", e?.cod ?? e?.name); } return doc(x.r.id); };
   const intreg2 = (x) => ({ ...rezumat(x), continut: x.d, incasari: x.s.incasari, stornata: x.s.stornata ?? null, facturata: x.s.facturata ?? null, lipsaXml: ["factura", "storno"].includes(x.r.tip) ? lipsaXml(x.d) : null });
-  const scrieStare = async (x, s, inainte = [], bifata = false) => { const r = await DB.batch([...inainte, sql(`UPDATE facturi SET stare = ?, rev = rev + 1, deschisa = ?${bifata ? ", anaf = NULL" : ""} WHERE cont = ? AND id = ? AND rev = ?`, await pune(s), x.r.tip === "factura" && !s.stornata && incasat(s) < x.d.total ? 1 : 0, id, x.r.id, x.r.rev)]); if (!r.at(-1).meta.changes) nu("Documentul s-a schimbat pe alt telefon. Încearcă din nou.", 409); };
+  const scrieStare = async (x, s, inainte = [], faza) => { const r = await DB.batch([...inainte, sql(`UPDATE facturi SET stare = ?, rev = rev + 1, deschisa = ?${faza === undefined ? "" : faza ? `, anaf = '${faza}'` : ", anaf = NULL"} WHERE cont = ? AND id = ? AND rev = ?`, await pune(s), x.r.tip === "factura" && !s.stornata && incasat(s) < x.d.total ? 1 : 0, id, x.r.id, x.r.rev)]); if (!r.at(-1).meta.changes) nu("Documentul s-a schimbat pe alt telefon. Încearcă din nou.", 409); };
   const stil = async (d) => ({ model: d.stil?.model, culoare: d.stil?.culoare, logo: await sigla(d.stil?.sigla) });
   const pdf = async (d) => new Response(pdfFactura({ ...d, client: { ...d.client, judet: JUDETE[d.client.judet] ?? d.client.judet, tara: d.client.tara === "RO" ? "" : d.client.tara }, furnizor: { ...d.furnizor, judet: JUDETE[d.furnizor.judet] ?? d.furnizor.judet, tara: "" } }, await stil(d)), { headers: { "Content-Type": "application/pdf", "Cache-Control": "no-store", "Content-Disposition": `inline; filename="${TITLURI[d.tip].normalize("NFD").replace(/[^\x20-\x7e]/g, "").replace(/ /g, "-")}-${d.serie}-${d.numar}.pdf"` } });
 
@@ -174,7 +192,7 @@ export async function facturare(cerere, env, u, c, k) {
     let legat; if (x.dinProforma) { const pr = await doc(x.dinProforma); if (pr.r.tip !== "proforma" || g.tip !== "factura") nu("Cerere greșită."); if (pr.s.facturata) nu("Proforma aceasta are deja factură.", 409); legat = { x: pr, stare: (n) => ({ ...pr.s, facturata: n }) }; g.d.dinProforma = `${pr.r.serie} ${pr.d.numar}`; }
     const serie = await serieBuna(g.tip, x.serie), miscari = set.stoc && g.tip === "factura" ? await iesiri(g.d.linii, -1, x.pesteStoc === true) : [];
     // Produsele noi se țin minte, ca data viitoare să fie doar alese.
-    const r = await emite({ ...g, serie, cheie: x.cheie, legat, miscari, spreAnaf: singura(g.tip, g.d, set) }); const f = []; if (x.tineMinte !== false) { f.push(await punFisa("client", g.d.client)); for (const l of new Map(g.d.linii.filter((y) => !y.produs && y.pret > 0 && y.cant > 0).map((y) => [y.nume.toLowerCase(), y])).values()) f.push(sql("INSERT INTO fise (id, cont, fel, amprenta, date) VALUES (?, ?, 'produs', ?, ?) ON CONFLICT DO NOTHING", crypto.randomUUID(), id, await amprenta(cheieFisa("produs", l)), await pune(produs({ nume: l.nume, um: l.um, pret: l.pret })))); await DB.batch(f); }
+    const r = await emite({ ...g, serie, cheie: x.cheie, legat, miscari, spreAnaf: singura(g.tip, g.d, set) }); const f = []; if (x.tineMinte !== false) { if (!await corecteaza(x.client?.id, legat?.x.d.client, g.d.client)) f.push(await punFisa("client", g.d.client)); for (const l of new Map(g.d.linii.filter((y) => !y.produs && y.pret > 0 && y.cant > 0).map((y) => [y.nume.toLowerCase(), y])).values()) f.push(sql("INSERT INTO fise (id, cont, fel, amprenta, date) VALUES (?, ?, 'produs', ?, ?) ON CONFLICT DO NOTHING", crypto.randomUUID(), id, await amprenta(cheieFisa("produs", l)), await pune(produs({ nume: l.nume, um: l.um, pret: l.pret })))); if (f.length) await DB.batch(f); }
     return json(intreg2(await pleaca(r)));
   }
   /** Trece o plată pe factură. Aceeași plată trimisă de două ori rămâne una. */
@@ -192,8 +210,8 @@ export async function facturare(cerere, env, u, c, k) {
       case "POST incasare": { const x = await corp(cerere); return json(intreg2(await incaseaza(f, x))); }
       case "DELETE incasare": { const i = Number(u.searchParams.get("i")), y = f.s.incasari[i]; if (!y) nu("Plata nu mai există.", 404); if (y.chitanta) nu("Plata are chitanță. Chitanța nu se poate șterge.", 409); await scrieStare(f, { ...f.s, incasari: f.s.incasari.filter((_, j) => j !== i) }); return json(intreg2(await doc(f.r.id))); }
       case "POST spv": { const x = await corp(cerere); if (!laAnaf(f.r, f.d, f.s)) nu("Documentul acesta nu merge în e-Factura.", 409); const pierduta = manual(f.r, f.s, L.legat, acum()); if (f.r.anaf === "ok" || IN_DRUM.includes(f.r.anaf) && !pierduta) nu("Factura a plecat deja la ANAF din aplicație.", 409);
-        // Dacă schimbă bifa înapoi, factura care a plecat fără răspuns se caută întâi la ANAF.
-        const da = x.da !== false; await scrieStare(f, { ...f.s, spv: da ? { la: acum() } : null, ...(pierduta && da ? { anaf: { ...f.s.anaf, cautaIntai: true } } : {}) }, [], da); return json(intreg2(await doc(f.r.id))); }
+        // Dacă scoate bifa, factura care plecase își reia drumul: întâi aflăm ce s-a întâmplat cu ea.
+        const da = x.da !== false; await scrieStare(f, { ...f.s, spv: da ? { la: acum() } : null, ...(pierduta && da ? { anaf: { ...f.s.anaf, plecase: f.r.anaf === "prelucrare" ? "prelucrare" : "nesigur" } } : {}), ...(!da && f.s.anaf?.plecase ? { anaf: { ...f.s.anaf, plecase: undefined } } : {}) }, [], da ? null : f.s.anaf?.plecase); return json(intreg2(await doc(f.r.id))); }
       case "POST storno": {
         const x = await corp(cerere); if (f.r.tip !== "factura") nu("Doar o factură se poate storna.", 409); if (f.s.stornata) return json(intreg2(await doc(f.s.stornata))); const serie = await serieBuna("factura", x.serie), z = azi();
         const linii = f.d.linii.map((l) => ({ ...l, cant: -l.cant, valoare: l.valoare ? -l.valoare : 0 })), { dinProforma, scadenta, livrare, ...rest } = f.d;

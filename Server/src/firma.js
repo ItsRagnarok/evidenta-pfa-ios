@@ -28,12 +28,12 @@ export function numeFrumos(denumire) {
 }
 export const JUDETE = { AB: "Alba", AR: "Arad", AG: "Argeș", BC: "Bacău", BH: "Bihor", BN: "Bistrița-Năsăud", BT: "Botoșani", BV: "Brașov", BR: "Brăila", B: "București", BZ: "Buzău", CS: "Caraș-Severin", CL: "Călărași", CJ: "Cluj", CT: "Constanța", CV: "Covasna", DB: "Dâmbovița", DJ: "Dolj", GL: "Galați", GR: "Giurgiu", GJ: "Gorj", HR: "Harghita", HD: "Hunedoara", IL: "Ialomița", IS: "Iași", IF: "Ilfov", MM: "Maramureș", MH: "Mehedinți", MS: "Mureș", NT: "Neamț", OT: "Olt", PH: "Prahova", SM: "Satu Mare", SJ: "Sălaj", SB: "Sibiu", SV: "Suceava", TR: "Teleorman", TM: "Timiș", TL: "Tulcea", VS: "Vaslui", VL: "Vâlcea", VN: "Vrancea" };
 /** Codul județului dintr-un nume scris oricum; "" dacă nu se recunoaște. */
-export function codJudet(j) { const n = fara(j).replace(/^(JUDETUL|JUD\.?|MUNICIPIUL|MUN\.?)\s+/, "").trim(); return JUDETE[n] ? n : Object.keys(JUDETE).find((k) => fara(JUDETE[k]) === n) ?? (/BUCURESTI|SECTOR/.test(n) ? "B" : ""); }
+export function codJudet(j) { const n = fara(j).replace(/^(JUDETUL|JUDET|JUD\.?|MUNICIPIUL|MUN\.?)\s+/, "").trim(), s = (y) => fara(y).replace(/[^A-Z]/g, "").replace("DIMBOVITA", "DAMBOVITA").replace("VILCEA", "VALCEA"); return JUDETE[n] ? n : Object.keys(JUDETE).find((k) => s(JUDETE[k]) === s(n)) ?? (/BUCURESTI|SECTOR/.test(n) ? "B" : ""); }
 const titlu = (s) => curat(s).toLowerCase().replace(/(^|[-\s."„(])(\p{L})/gu, (_, a, b) => a + b.toUpperCase());
 /** Adresa pe bucăți, cum o cere e-Factura. La București localitatea e sectorul. */
 export function adresaDin(x) {
   const a = x.adresa_domiciliu_fiscal ?? {}, s = x.adresa_sediu_social ?? {}, ia = (k) => curat(a[`d${k}`]) || curat(s[`s${k}`]), judet = codJudet(ia("cod_JudetAuto")) || codJudet(ia("denumire_Judet")), loc = ia("denumire_Localitate"), nr = ia("numar_Strada"), det = ia("detalii_Adresa");
-  const oras = judet === "B" ? `Sector ${/sector\w*\s*(\d)/i.exec(loc)?.[1] ?? "1"}` : titlu(loc.replace(/\s*(Mun\.|Orş\.|Oraş|Oraș|Com\.|Sat)\s*/g, " ").trim());
+  const oras = judet === "B" ? (/sector\w*\s*(\d)/i.exec(`${loc} ${det}`) ?? [])[1]?.replace(/^/, "Sector ") ?? "București" : titlu(loc.replace(/\s*(Mun\.|Orş\.|Oraş|Oraș|Com\.|Sat)\s*/g, " ").trim());
   return { judet, oras, adresa: [ia("denumire_Strada") && titlu(ia("denumire_Strada")), nr && `nr. ${nr}`, det].filter(Boolean).join(", ") || curat(x.date_generale.adresa) };
 }
 /** Orice firmă sau persoană cu CUI, ca să fie client pe factură. */

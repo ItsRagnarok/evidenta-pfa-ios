@@ -357,7 +357,7 @@ final class Capturi: XCTestCase {
             return try JSONSerialization.jsonObject(with: await URLSession.shared.data(for: r).0) as? [String: Any] ?? [:]
         }
         func bilet(_ e: String) async throws -> String { String(decoding: try await URLSession.shared.data(from: URL(string: "\(server)/test/bilet?email=\(e)")!).0, as: UTF8.self) }
-        _ = try await cere("POST", "/api/google", ["bilet": bilet(client)])
+        let alLui = try XCTUnwrap(try await cere("POST", "/api/google", ["bilet": bilet(client)])["token"] as? String)
         let intrat = try await cere("POST", "/api/google", ["bilet": bilet("sef@gmail.com")]), sef = try XCTUnwrap(intrat["token"] as? String)
         let gasiti = try await cere("GET", "/api/admin?cauta=\(client)", nil, sef)["conturi"] as? [[String: Any]], id = try XCTUnwrap(gasiti?.first?["id"] as? String)
         _ = try await cere("POST", "/api/admin/actiune", ["id": id, "cheie": "gratuit-7"], sef)
@@ -388,9 +388,15 @@ final class Capturi: XCTestCase {
         // Numerar, cu chitanță; apoi în registru
         let numerar = a.buttons["Numerar"].firstMatch; try cer(numerar.waitForExistence(timeout: 10) || text("A fost plătită").exists); la(numerar); numerar.tap(); try apasa("Trece încasarea"); try astept("Încasată"); la(text("Chitanța TCC 0001")); try cer(text("Chitanța TCC 0001").exists); captura("56-incasata"); a.navigationBars.buttons["Gata"].tap()
         try cer(a.buttons["doc-TC 0014"].firstMatch.waitForExistence(timeout: 20) || text("TC 0014").exists); captura("57-lista")
+        // Contul se leagă la ANAF-ul de probă, cum ar face omul din browser. De aici, facturile pleacă singure și vin cele de la furnizori.
+        let adresa = try XCTUnwrap(try await cere("POST", "/api/spv/leaga", nil, alLui)["adresa"] as? String), stare = URLComponents(string: adresa)?.queryItems?.first { $0.name == "state" }?.value ?? ""
+        _ = try await cere("POST", "/api/spv/gata", ["cod": "x", "stare": stare], alLui)
         // Încă una, stornată
         try apasa("Factură nouă"); try cer(a.buttons["client-EXEMPLU SRL"].waitForExistence(timeout: 20)); a.buttons["client-EXEMPLU SRL"].tap(); let p = a.buttons["produs-Creare site"]; la(p); p.tap(); try apasa("Emite factura"); try da("Emite"); try cer(a.navigationBars["Factură TC 0015"].waitForExistence(timeout: 20)); try apasa("Stornează factura"); try da("Stornează"); try cer(a.navigationBars["Storno TC 0016"].waitForExistence(timeout: 20)); captura("58-storno"); a.navigationBars.buttons["Gata"].tap()
-        a.navigationBars.buttons["Închide"].firstMatch.tap(); a.tabBars.buttons["Registru"].tap(); try astept("TC 0014"); try cer(!text("TC 0015").exists, "factura stornată e în registru")
+        // Una de la furnizor, trecută la cheltuieli cu datele și PDF-ul ei
+        try apasa("Primite"); try apasa("Caută acum la ANAF"); try astept("Curent Nord SA"); captura("59-primite"); let pr = a.buttons["primita-CN 88"].firstMatch; try cer(pr.waitForExistence(timeout: 20)); la(pr); pr.tap(); try astept("184,37 lei"); captura("60-primita"); try apasa("Trece la cheltuieli")
+        let nr = a.textFields["document"]; try cer(nr.waitForExistence(timeout: 20)); try cer(nr.value as? String == "CN 88", "numărul facturii"); try astept("Document atașat"); captura("61-cheltuiala"); a.navigationBars.buttons["Salvează"].tap(); try astept("La cheltuieli"); a.navigationBars.buttons["Facturi"].firstMatch.tap()
+        a.navigationBars.buttons["Închide"].firstMatch.tap(); a.tabBars.buttons["Registru"].tap(); try astept("CN 88"); try astept("TC 0014"); try cer(!text("TC 0015").exists, "factura stornată e în registru")
     }
 
     /// Contul, cu serverul adevărat pornit lângă simulator: intrare, salvare, telefon golit, datele revin, ștergerea contului.

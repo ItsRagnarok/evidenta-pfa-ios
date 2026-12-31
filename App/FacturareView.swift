@@ -83,6 +83,8 @@ struct ToateFacturile: View {
     @State private var tip = "factura"
     @State private var documente: [DocumentFactura]?
     @State private var dupa: String?
+    @State private var primite: [FacturaPrimita]?
+    @State private var ascunse = false
     @State private var oblio = false
     @State private var leaga = false
     @State private var noua: Noua?
@@ -120,6 +122,7 @@ struct ToateFacturile: View {
     private func documentele(maiMult: Bool = false) async throws {
         guard depozit.facturare?.gata == true else { return }
         let d = maiMult ? "&dupa=" + (dupa?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") : ""
+        if tip == "primite" { let r: FacturaPrimita.Lista = try await depozit.cont.api("GET", "/primite" + (maiMult ? "?" + d.dropFirst() : "")); primite = maiMult ? (primite ?? []) + r.primite : r.primite; dupa = r.dupa; return }
         let r: DocumentFactura.Lista = try await depozit.cont.api("GET", "/facturi?tip=\(tip)\(d)")
         documente = maiMult ? (documente ?? []) + r.facturi : r.facturi; dupa = r.dupa
     }
@@ -130,14 +133,28 @@ struct ToateFacturile: View {
     @ViewBuilder private var proprii: some View {
         Section { ButonLucru("Factură nouă", false) { noua = Noua() } }
         Section {
-            Picker("Ce documente", selection: $tip) { Text("Facturi").tag("factura"); Text("Proforme").tag("proforma"); Text("Chitanțe").tag("chitanta") }.pickerStyle(.segmented)
-                .onChange(of: tip) { documente = nil; l.fa { try await documentele() } }
-            if let d = documente {
+            Picker("Ce documente", selection: $tip) { Text("Facturi").tag("factura"); Text("Proforme").tag("proforma"); Text("Chitanțe").tag("chitanta"); if depozit.facturare?.anaf?.disponibil == true { Text("Primite").tag("primite") } }.pickerStyle(.segmented)
+                .onChange(of: tip) { documente = nil; primite = nil; l.fa { try await documentele() } }
+            if tip == "primite" { primitele }
+            else if let d = documente {
                 if d.isEmpty { Text(tip == "chitanta" ? "Nicio chitanță încă. Se face din factura plătită în numerar." : tip == "proforma" ? "Nicio proformă încă" : "Nicio factură încă").foregroundStyle(.secondary) }
                 ForEach(d) { x in NavigationLink { DocumentView(id: x.id) } label: { RandDocument(x: x, azi: depozit.azi) }.accessibilityIdentifier("doc-\(x.document)") }
                 if dupa != nil { Button("Arată mai multe", systemImage: "plus") { l.fa { try await documentele(maiMult: true) } }.disabled(l.merge) }
             } else { HStack { Spacer(); ProgressView(); Spacer() } }
-        }
+        } footer: { if tip == "primite" { Text("Le păstrăm 12 luni. Cele trecute la cheltuieli rămân în registru și după aceea.") } }
+    }
+    /// Facturile de la furnizori, venite din e-Factura.
+    @ViewBuilder private var primitele: some View {
+        let legat = depozit.facturare?.anaf?.legat == true
+        if let t = primite {
+            let v = ascunse ? t : t.filter { $0.stare != "ascunsa" }
+            if v.isEmpty { Text(legat ? "Nicio factură primită încă. Le căutăm singuri de câteva ori pe zi." : "Facturile de la furnizori vin singure aici după ce legi ANAF.").foregroundStyle(.secondary) }
+            ForEach(v) { x in NavigationLink { PrimitaView(id: x.id) } label: { RandPrimita(x: x, azi: depozit.azi) }.accessibilityIdentifier("primita-\(x.numar)") }
+            if dupa != nil { Button("Arată mai multe", systemImage: "plus") { l.fa { try await documentele(maiMult: true) } }.disabled(l.merge) }
+            if legat { Button("Caută acum la ANAF", systemImage: "arrow.clockwise") { l.fa { let r: FacturaPrimita.Lista = try await depozit.cont.api("POST", "/primite"); primite = r.primite; dupa = r.dupa; let n = r.noi ?? 0; l.mesaj = n == 0 ? "Nimic nou" : n == 1 ? "A venit o factură" : "Au venit \(n) facturi" } }.disabled(l.merge) }
+            else { NavigationLink { FacturareSetari() } label: { Label("Leagă ANAF", systemImage: "checkmark.seal") } }
+            if t.contains(where: { $0.stare == "ascunsa" }) { Toggle("Arată și cele ascunse", isOn: $ascunse) }
+        } else { HStack { Spacer(); ProgressView(); Spacer() } }
     }
     @ViewBuilder private func dinOblio(_ gata: Bool) -> some View {
         let o = depozit.deIncasat.filter { !$0.id.hasPrefix("tc-") }
@@ -163,6 +180,93 @@ private struct RandDocument: View {
             Spacer(minLength: 8)
             Text(Bani(x.total).text + (x.moneda == "RON" ? "" : " \(x.moneda)")).fontWeight(.semibold).monospacedDigit()
         }.accessibilityElement(children: .combine)
+    }
+}
+
+private struct RandPrimita: View {
+    let x: FacturaPrimita, azi: Zi
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(x.nume)
+                Text(x.numar + ", " + ziuaDin(x.emisa)).font(.footnote).foregroundStyle(.secondary)
+                if let e = x.eticheta(azi) { Chip(e, x.stare == "noua" && !x.eStorno ? .portocaliu : .pal) }
+            }
+            Spacer(minLength: 8)
+            Text(Bani(x.total).text + (x.moneda == "RON" ? "" : " \(x.moneda)")).fontWeight(.semibold).monospacedDigit()
+        }.accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: O factură primită
+
+/// O factură de la un furnizor: se vede și se trece la cheltuieli, la plata ei sau ca plată nouă.
+struct PrimitaView: View {
+    let id: String
+    @Environment(Depozit.self) private var depozit
+    @Environment(Abonament.self) private var abonament
+    @State private var l = Lucru()
+    @State private var f: FacturaPrimita?
+    @State private var plata: Trecere?
+    @State private var oferta = false
+    @State private var pdf: URL?
+    @State private var original: URL?
+    private struct Trecere: Identifiable { let id = UUID(), factura: FacturaPrimita, pdf: Data, veche: Operatiune? }
+    private struct Stare: Encodable { let stare: String }
+
+    var body: some View {
+        List {
+            if let x = f {
+                CardTotal(titlu: x.suma, detaliu: [x.nume, x.eticheta(depozit.azi) ?? ""].filter { !$0.isEmpty }.joined(separator: ". "))
+                Section {
+                    LabeledContent("Număr", value: x.numar); LabeledContent("Emisă", value: ziuaDin(x.emisa))
+                    if let s = x.scadenta { LabeledContent("De plătit până la", value: ziuaDin(s)) }
+                    if let c = x.furnizor.cui, !c.isEmpty { LabeledContent("CUI", value: c) }
+                    if let a = x.furnizor.adresa, !a.isEmpty { LabeledContent("Adresa", value: a) }
+                }
+                if x.stare == "noua", !x.eStorno { cheltuiala(x) }
+                if x.eStorno { Section { EmptyView() } footer: { Text("Furnizorul a anulat o factură sau îți dă bani înapoi. Dacă factura ei e deja la cheltuieli, micșorează plata din Registru.") } }
+                if let n = x.linii, !n.isEmpty {
+                    Section { ForEach(Array(n.enumerated()), id: \.offset) { _, y in RandSuma(titlu: y.nume.isEmpty ? "Fără denumire" : y.nume, suma: Bani(y.valoare).text, detaliu: "\(Cantitate.text(y.cant)) \(y.um) × \(Bani(y.pret).text)".replacingOccurrences(of: "  ", with: " ")) } } header: { Text("Ce ai cumpărat") } footer: { if let t = x.tva, t != 0 { Text("Din total, TVA \(Bani(t).text). Nu îl deduci, deci intră tot la cheltuieli.") } }
+                }
+                Section {
+                    Button("Vezi sau trimite PDF-ul", systemImage: "doc.richtext") { l.fa { pdf = try fisier("Primita-\(id).pdf", try await depozit.cont.fisier("GET", "/primite/\(id)/pdf")) } }.disabled(l.merge)
+                    if let u = original { ShareLink(item: u) { Label("Salvează sau trimite originalul", systemImage: "square.and.arrow.up") } }
+                    else { Button("Originalul cu sigiliul ANAF", systemImage: "checkmark.seal") { l.fa { original = try fisier("Primita-\(id)-ANAF.zip", try await depozit.cont.fisier("GET", "/primite/\(id)/arhiva")) } }.disabled(l.merge) }
+                } header: { Text("Documentul") } footer: { if let p = x.pana { Text("Se păstrează până pe \(ziuaDin(p)).") } }
+                Section {
+                    if x.stare == "folosita" { Button("Nu e la cheltuieli, pune-o la noi", systemImage: "arrow.uturn.backward") { pune("noua") }.disabled(l.merge) }
+                    else if x.stare == "ascunsa" { Button("Arată din nou în listă", systemImage: "eye") { pune("noua") }.disabled(l.merge) }
+                    else { Button("Ascunde din listă", systemImage: "eye.slash") { pune("ascunsa") }.disabled(l.merge) }
+                } footer: { if x.stare == "noua" { Text("Ascunde-o dacă nu e pentru activitatea ta.") } }
+            } else if l.merge { HStack { Spacer(); ProgressView(); Spacer() } }
+        }
+        .navigationTitle("Factură primită").navigationBarTitleDisplayMode(.inline)
+        .modifier(Mesaje(l: l))
+        .quickLookPreview($pdf)
+        .task { l.fa { try await ia() } }
+        .sheet(item: $plata, onDismiss: { l.fa { try await ia() } }) { t in AdaugaView(factura: t.factura, pdf: t.pdf, modifica: t.veche) }
+        .sheet(isPresented: $oferta) { OfertaView() }
+    }
+    @ViewBuilder private func cheltuiala(_ x: FacturaPrimita) -> some View {
+        let p = depozit.evidenta.map { e in x.platiPotrivite(e.registru) { depozit.pozaBon($0) != nil } } ?? []
+        if !p.isEmpty {
+            Section {
+                ForEach(p) { o in Button { trece(x, o) } label: { VStack(alignment: .leading, spacing: 2) { Text(o.explicatie); Text("\(o.data.text), \(o.suma.text) lei").font(.footnote).foregroundStyle(.secondary) } }.accessibilityIdentifier("plata-\(o.explicatie)") }.disabled(l.merge)
+            } header: { Text("Ai plătit-o deja?") } footer: { Text("Au aceeași sumă și nu au factură. Alege plata și factura se atașează la ea.") }
+        }
+        Section { ButonLucru(p.isEmpty ? "Trece la cheltuieli" : "Trece ca plată nouă", l.merge) { trece(x, nil) } } footer: { Text("Devine cheltuială în ziua în care o plătești, nu când o primești.") }
+    }
+    private func ia() async throws { f = try await depozit.cont.api("GET", "/primite/\(id)") }
+    private func pune(_ s: String) { l.fa { f = try await depozit.cont.api("POST", "/primite/\(id)", corp: Stare(stare: s)) } }
+    private func trece(_ x: FacturaPrimita, _ o: Operatiune?) {
+        guard abonament.acces else { oferta = true; return }
+        l.fa {
+            let b = try await depozit.cont.fisier("GET", "/primite/\(id)/pdf")
+            // Într-o lună închisă registrul nu se mai schimbă; factura se poate atașa oricum.
+            if let o, depozit.evidenta?.registru.sePoateModifica(o.id) != true { try depozit.salveazaPoza(b, id: o.id); f = try await depozit.cont.api("POST", "/primite/\(id)", corp: Stare(stare: "folosita")); l.mesaj = "Factura e atașată plății" }
+            else { plata = Trecere(factura: x, pdf: b, veche: o) }
+        }
     }
 }
 
@@ -217,6 +321,13 @@ struct DocumentView: View {
         guard let a = try? JSONDecoder().decode(DocumentFactura.self, from: d), let b = try? JSONDecoder().decode(DetaliiFactura.self, from: d) else { l.eroare = "Serverul a trimis un răspuns neașteptat. Încearcă mai târziu."; return }
         f = a; x = b; catre = a.trimisa?.catre ?? b.continut.client.email; suma = Bani(a.rest).text; lei = ""; cheie = UUID().uuidString; data = (depozit.facturare?.ziua(depozit.azi) ?? depozit.azi).date
         xml = nil; sigiliu = nil
+    }
+    /// Împrospătează documentul fără să atingă ce a scris omul.
+    private func arata(_ d: Data) { if let a = try? JSONDecoder().decode(DocumentFactura.self, from: d), let b = try? JSONDecoder().decode(DetaliiFactura.self, from: d) { f = a; x = b } }
+    /// Dacă serverul refuză, starea s-a putut schimba, deci se ia din nou înainte să apară motivul.
+    private func trimiteAnaf() async throws {
+        do { arata(try await depozit.cont.fisier("POST", "/facturi/\(id)/anaf")) }
+        catch let e { try? await depozit.iaFacturare(); if let d = try? await depozit.cont.fisier("GET", "/facturi/\(id)") { arata(d) }; throw e }
     }
     private var inLucru: Bool { f?.anaf == "trimite" || f?.anaf == "prelucrare" }
     /// Cât ANAF verifică factura, ecranul se împrospătează singur, de câteva ori. Ce a scris omul rămâne.
@@ -293,8 +404,8 @@ struct DocumentView: View {
     private func eFactura(_ f: DocumentFactura, _ x: DetaliiFactura) -> some View {
         Section {
             if let s = f.stareAnaf { LabeledContent("Stare", value: s) }
-            if f.sePoateTrimite, depozit.facturare?.anaf?.legat == true, x.lipsaXml == nil { Button(f.anaf == nil ? "Trimite la ANAF" : "Trimite din nou la ANAF", systemImage: "paperplane") { l.fa { pune(try await depozit.cont.fisier("POST", "/facturi/\(id)/anaf")); try await depozit.reiaProprii() } }.disabled(l.merge) }
-            if inLucru { Button("Verifică acum", systemImage: "arrow.clockwise") { l.fa { try await ia(); try await depozit.reiaProprii() } }.disabled(l.merge) }
+            if f.sePoateTrimite, depozit.facturare?.anaf?.legat == true, x.lipsaXml == nil { Button(f.anaf == nil ? "Trimite la ANAF" : "Trimite din nou la ANAF", systemImage: "paperplane") { l.fa { try await trimiteAnaf(); try await depozit.reiaProprii() } }.disabled(l.merge) }
+            if inLucru { Button("Verifică acum", systemImage: "arrow.clockwise") { l.fa { arata(try await depozit.cont.fisier("GET", "/facturi/\(id)")); try await depozit.reiaProprii() } }.disabled(l.merge) }
             if f.anaf == "ok" {
                 if let u = sigiliu { ShareLink(item: u) { Label("Salvează sau trimite sigiliul", systemImage: "square.and.arrow.up") } }
                 else { Button("Factura cu sigiliul ANAF", systemImage: "checkmark.seal") { l.fa { sigiliu = try fisier("\(f.serie)-\(f.numar)-ANAF.zip", try await depozit.cont.fisier("GET", "/facturi/\(id)/sigiliu")) } }.disabled(l.merge) }
@@ -385,7 +496,7 @@ struct DocumentNouView: View {
         }
         gata = true
     }
-    private func alege(_ x: ParteFactura) { client = x; ales = true; completeaza = x.lipsaAdresei != nil }
+    private func alege(_ y: ParteFactura) { let x = y.cuJudetBun; client = x; ales = true; completeaza = x.lipsaAdresei != nil }
     private func alegeClient(_ f: Facturare) -> some View {
         Section {
             if ales {

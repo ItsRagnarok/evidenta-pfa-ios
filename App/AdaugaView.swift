@@ -33,10 +33,13 @@ struct AdaugaView: View {
     @State private var explicatieAuto = ""
     @State private var confirmaStergere = false
     private let primit: Data?
+    /// Factura din SPV din care se face plata; `primit` e PDF-ul ei.
+    private let factura: FacturaPrimita?
     /// Operațiunea modificată; `nil` când se adaugă una nouă.
     private let veche: Operatiune?
 
-    init(primit: Data? = nil, modifica veche: Operatiune? = nil) { self.primit = primit; self.veche = veche }
+    init(primit: Data? = nil, modifica veche: Operatiune? = nil) { self.primit = primit; self.veche = veche; factura = nil }
+    init(factura: FacturaPrimita, pdf: Data, modifica veche: Operatiune?) { self.factura = factura; primit = pdf; self.veche = veche }
     @State private var aleasa: PhotosPickerItem?
     @State private var camera = false
     @State private var citeste = false
@@ -68,6 +71,7 @@ struct AdaugaView: View {
                     Picker("Plătit prin", selection: $mod) { Text("Bancă").tag(Mod.banca); Text("Numerar").tag(Mod.numerar) }
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
+                        if factura != nil, veche == nil { Text("La Data pune ziua în care ai plătit factura.") }
                         if let cursInfo { Text(cursInfo).accessibilityIdentifier("curs") }
                         if dublura { Text("Ai deja în registru o operațiune cu numărul \(document).").foregroundStyle(.orange) }
                     }
@@ -106,7 +110,9 @@ struct AdaugaView: View {
         .onAppear {
             guard !pornit else { return }
             pornit = true; data = depozit.azi.date
-            if let veche { incarca(veche); return }
+            if let veche { incarca(veche) }
+            if let factura { dinFactura(factura); return }
+            if veche != nil { return }
             var d = primit
             #if DEBUG
             d = d ?? FacturaDemo.ceruta
@@ -140,6 +146,12 @@ struct AdaugaView: View {
         }
     }
 
+    /// Datele vin exact din e-Factura, deci documentul nu se mai citește.
+    private func dinFactura(_ f: FacturaPrimita) {
+        plata = true; poza = primit; citit = true; document = f.numar; documentAuto = f.numar; explicatie = f.nume; explicatieAuto = f.nume
+        guard veche == nil else { return }
+        if f.moneda == "RON" { suma = Bani(f.total).text; sumaAuto = suma } else { valuta = ValutaCitita(suma: Bani(f.total), moneda: f.moneda); Task { await converteste() } }
+    }
     private func proceseaza(_ d: Data) {
         poza = d
         // Fără abonament documentul se atașează, dar datele le scrie utilizatorul.
@@ -215,6 +227,10 @@ struct AdaugaView: View {
             if plata, let poza {
                 do { try depozit.salveazaPoza(poza, id: id) }
                 catch { self.poza = nil; suma = ""; eroare = "Plata a fost salvată în registru, dar documentul nu. Păstrează originalul."; return }
+            }
+            if plata, let factura {
+                struct Stare: Encodable { let stare = "folosita" }
+                let c = depozit.cont; Task { let _: FacturaPrimita? = try? await c.api("POST", "/primite/\(factura.id)", corp: Stare()) }
             }
             inchide()
         } catch { eroare = error.localizedDescription }

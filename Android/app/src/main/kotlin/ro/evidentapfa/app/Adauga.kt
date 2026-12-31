@@ -48,6 +48,8 @@ internal class Formular {
     /** Ce a completat aplicația singură, ca un document nou să nu șteargă ce ai scris tu. */
     var sumaAuto = ""; var documentAuto = ""; var explicatieAuto = ""
     var pornit = false
+    /** Factura din SPV din care se face plata. */
+    var primita by mutableStateOf<FacturaPrimita?>(null)
     val bani get() = Bani.citeste(suma) ?: Bani.zero
 }
 
@@ -105,7 +107,11 @@ internal class Formular {
                 f.autoExclusiv = f.categorie == Categorie.auto && x == Deducere.Integral
                 f.luni = e.mijloaceFixe.firstOrNull { it.operatiune == veche.id }?.luni ?: 36
             }
-        } else d.primit?.let { d.primit = null; f.plata = true; proceseaza(it) }
+        } else if (d.dinPrimita == null) d.primit?.let { d.primit = null; f.plata = true; proceseaza(it) }
+        d.dinPrimita?.let { (x, b) ->
+            d.dinPrimita = null; f.primita = x; f.plata = true; f.poza = b; f.citit = true; f.document = x.numar; f.documentAuto = x.numar; f.explicatie = x.nume; f.explicatieAuto = x.nume
+            if (veche == null) { if (x.moneda == "RON") { f.suma = Bani(x.total).text; f.sumaAuto = f.suma } else { f.valuta = Bani(x.total) to x.moneda; converteste() } }
+        }
     }
 
     val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), ::dinUri)
@@ -146,6 +152,9 @@ internal class Formular {
         }) return
         val x = f.poza
         if (f.plata && x != null) try { d.salveazaDocument(x, nou) } catch (_: Exception) { f.poza = null; f.suma = ""; erori.text = "Plata a fost salvată în registru, dar documentul nu. Păstrează originalul."; return }
+        val pr = f.primita
+        // Plata e salvată pe telefon; semnul „la cheltuieli” se pune pe server, fără să țină ecranul pe loc.
+        if (pr != null && f.plata) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { try { d.cont.api("POST", "/primite/${pr.id}", corp("stare" to "folosita")) } catch (_: java.io.IOException) { } }
         nav.popBackStack()
     }
     val dublura = f.document.isNotEmpty() && e.registru.operatiuni.any { it.id != veche?.id && it.document == f.document && it.storneaza == null && !e.registru.esteStornata(it.id) }
@@ -161,7 +170,7 @@ internal class Formular {
             else if (f.poza != null) RandText(if (f.citit) "Document atașat. Verifică datele de mai jos." else "Document atașat. Nu am putut citi suma, scrie-o tu.", Icons.Outlined.AttachFile)
             else if (veche != null && d.document(veche.id) != null) RandText("Are document atașat. Dacă alegi altul, îl înlocuiește.", Icons.Outlined.AttachFile)
         }
-        grup(subsol = listOfNotNull(f.curs, if (dublura) "Ai deja în registru o operațiune cu numărul ${f.document}." else null).joinToString("\n\n")) {
+        grup(subsol = listOfNotNull(if (f.primita != null && veche == null) "La Data pune ziua în care ai plătit factura." else null, f.curs, if (dublura) "Ai deja în registru o operațiune cu numărul ${f.document}." else null).joinToString("\n\n")) {
             CampBani("Suma, lei", f.suma) { f.suma = it }
             CampData("Data", f.data, d.azi) { f.data = it; if (f.valuta != null) lucru.launch { converteste() } }
             CampText("Factură sau bon, număr", f.document) { f.document = it }

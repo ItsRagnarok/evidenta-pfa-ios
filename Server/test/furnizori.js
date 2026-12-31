@@ -1,0 +1,20 @@
+// ANAF e-Factura de probă, pentru testele de pe telefoane și din browser: legarea, încărcarea, răspunsul și facturile de la furnizori.
+export const deLaFurnizori = [["3000000001", "HX 4471", "Hârtie Exact SRL", "1210.00", "210.00", 6, "Invoice"], ["3000000002", "CN 88", "Curent Nord SA", "184.37", "32.00", 4, "Invoice"], ["3000000003", "ST 5", "Hârtie Exact SRL", "50.00", "8.68", 2, "CreditNote"]];
+export function zipPrimita([id, nr, nume, total, tva, zile, fel]) {
+  const z = new Date(Date.now() - zile * 864e5).toISOString().slice(0, 10), net = (Number(total) - Number(tva)).toFixed(2), l = fel === "Invoice" ? "Invoice" : "CreditNote", q = fel === "Invoice" ? "InvoicedQuantity" : "CreditedQuantity";
+  const xml = Buffer.from(`<?xml version="1.0"?><${l} xmlns="u" xmlns:cac="a" xmlns:cbc="b"><cbc:ID>${nr}</cbc:ID><cbc:IssueDate>${z}</cbc:IssueDate><cbc:DocumentCurrencyCode>RON</cbc:DocumentCurrencyCode><cac:AccountingSupplierParty><cac:Party><cac:PostalAddress><cbc:StreetName>Str. Lungă 1</cbc:StreetName><cbc:CityName>Oradea</cbc:CityName><cbc:CountrySubentity>RO-BH</cbc:CountrySubentity><cac:Country><cbc:IdentificationCode>RO</cbc:IdentificationCode></cac:Country></cac:PostalAddress><cac:PartyTaxScheme><cbc:CompanyID>RO10000008</cbc:CompanyID></cac:PartyTaxScheme><cac:PartyLegalEntity><cbc:RegistrationName>${nume}</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingSupplierParty><cac:TaxTotal><cbc:TaxAmount currencyID="RON">${tva}</cbc:TaxAmount></cac:TaxTotal><cac:LegalMonetaryTotal><cbc:TaxInclusiveAmount currencyID="RON">${total}</cbc:TaxInclusiveAmount></cac:LegalMonetaryTotal><cac:${l}Line><cbc:${q} unitCode="H87">2</cbc:${q}><cbc:LineExtensionAmount currencyID="RON">${net}</cbc:LineExtensionAmount><cac:Item><cbc:Name>Produse de la ${nume}</cbc:Name></cac:Item><cac:Price><cbc:PriceAmount currencyID="RON">${(Number(net) / 2).toFixed(2)}</cbc:PriceAmount></cac:Price></cac:${l}Line></${l}>`), n = Buffer.from(`${id}.xml`), h = Buffer.alloc(30), k = Buffer.alloc(46), e = Buffer.alloc(22);
+  h.writeUInt32LE(0x04034b50, 0); h.writeUInt32LE(xml.length, 18); h.writeUInt32LE(xml.length, 22); h.writeUInt16LE(n.length, 26); k.writeUInt32LE(0x02014b50, 0); k.writeUInt32LE(xml.length, 20); k.writeUInt32LE(xml.length, 24); k.writeUInt16LE(n.length, 28); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(1, 10); e.writeUInt32LE(30 + n.length + xml.length, 16); return Buffer.concat([h, n, xml, k, n, e]);
+}
+/** Răspunsul ANAF la o adresă, sau null dacă nu e de la e-Factura. Prima întrebare despre o factură primește „în prelucrare”. */
+export function anafDeProba() {
+  const incarcate = [], intrebate = new Set();
+  return { incarcate, raspunde(u, o) {
+    if (u.includes("/validare/")) return Response.json({ stare: "ok" });
+    if (u.startsWith("https://logincert.anaf.ro/")) return Response.json({ access_token: `h.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 90 * 86400 })).toString("base64url")}.s`, refresh_token: "r" });
+    if (!u.startsWith("https://api.anaf.ro/")) return null; const q = new URL(u); if (q.pathname.endsWith("/listaMesajeFactura")) return Response.json({ eroare: "Nu exista mesaje in ultimele 1 zile" });
+    if (/\/upload(b2c)?$/.test(q.pathname)) { incarcate.push(String(o.body)); return new Response(`<header ExecutionStatus="0" index_incarcare="${incarcate.length}"/>`); }
+    if (q.pathname.endsWith("/stareMesaj")) { const i = q.searchParams.get("id_incarcare"); if (!intrebate.has(i)) { intrebate.add(i); return new Response('<header stare="in prelucrare"/>'); } return new Response(`<header stare="ok" id_descarcare="${i}"/>`); }
+    if (q.pathname.endsWith("/listaMesajePaginatieFactura")) return Response.json(q.searchParams.get("filtru") === "P" && q.searchParams.get("cif") === "12345674" ? { mesaje: deLaFurnizori.map(([id]) => ({ id })), numar_total_pagini: 1 } : { eroare: "Nu exista mesaje in intervalul selectat" });
+    const pr = deLaFurnizori.find(([id]) => id === q.searchParams.get("id")); return pr ? new Response(zipPrimita(pr)) : new Response("PK", { status: 404 });
+  } };
+}

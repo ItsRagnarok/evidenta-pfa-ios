@@ -50,6 +50,9 @@ object S {
     var revizie = 0
     /** Operațiunile care au document în cont. */
     var documente = emptySet<Int>()
+    /** Factura primită pe care omul o trece la cheltuieli, cu PDF-ul ei. O ia ecranul de adăugare, o singură dată. */
+    var laPrimite = false
+    var dinPrimita: Pair<FacturaPrimita, Blob>? = null
     var azi = Zi.azi()
     var an = azi.an
     var lucreaza = false
@@ -85,7 +88,9 @@ object S {
     /** Lucrează doar o încărcare, nu ceva cerut de om: ce apasă el între timp așteaptă, nu se pierde. */
     private var incarca = false
     fun incearca(f: () -> Unit) { try { f() } catch (e: Throwable) { eroare = e.mesaj }; deseneaza() }
-    fun spune(t: String) { mesaj = t; deseneaza(); lucru.launch { delay(3_500); if (mesaj == t) { mesaj = null; deseneaza() } } }
+    /** Același mesaj spus de două ori la rând stă de fiecare dată cât trebuie. */
+    private var alCatelea = 0
+    fun spune(t: String) { mesaj = t; val n = ++alCatelea; deseneaza(); lucru.launch { delay(3_500); if (n == alCatelea) { mesaj = null; deseneaza() } } }
 
     fun iesit() { cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
