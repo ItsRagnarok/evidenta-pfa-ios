@@ -1,0 +1,79 @@
+package ro.evidentapfa.app
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.runBlocking
+import org.junit.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import ro.evidentapfa.core.*
+import java.io.File
+
+/** Fiecare ecran din macheta aprobată, cu datele ei, pe luminos, pe întunecat și cu litere mărite: capturi de pus lângă desen. */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w390dp-h844dp-xhdpi")
+class MachetaTest {
+    @get:Rule val r = createAndroidComposeRule<ComponentActivity>()
+    private val s = Macheta.server(); @After fun opreste() = s.opreste(); @Before fun desen() = Macheta.desenPDF()
+    private var inchis by mutableStateOf(false); private var litera by mutableFloatStateOf(1f)
+    private fun poza(nume: String, mare: Boolean = true) { for ((x, i, l) in listOf(Triple("", false, 1f), Triple("-intunecat", true, 1f)) + if (mare) listOf(Triple("-mare", false, 1.3f)) else emptyList()) { inchis = i; litera = l; r.waitForIdle()
+        val f = File(System.getProperty("capturi")!!, "macheta/$nume$x.png"); f.parentFile!!.mkdirs(); f.outputStream().use { totul(r).compress(Bitmap.CompressFormat.PNG, 100, it) } }; inchis = false; litera = 1f; r.waitForIdle() }
+    private fun arata(h: Int = 844, d: Depozit = depozit(), continut: @Composable () -> Unit = { Radacina() }): Depozit { if (h != 844) { RuntimeEnvironment.setQualifiers("w390dp-h${h}dp-xhdpi"); r.activityRule.scenario.recreate() }
+        r.setContent { val x = LocalDensity.current; CompositionLocalProvider(LocalDensity provides Density(x.density, litera)) { Tema(inchis) { CompositionLocalProvider(LocalDepozit provides d) { continut() } } } }; r.waitForIdle(); return d }
+    private fun depozit(e: Evidenta? = Macheta.evidenta) = Depozit(e, Macheta.azi, null, null, Macheta.cont(s)).also { runBlocking { it.iaFacturare(); it.reiaProprii(); it.iaEmise("factura"); it.iaPrimite() } }
+    private fun astept(t: String) = r.waitUntil("nu apare: $t", 15_000) { r.onAllNodes(hasText(t, substring = true) or hasContentDescription(t, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    private fun apasa(t: String) { r.waitUntil("nu se poate apăsa: $t", 15_000) { r.onAllNodes((hasText(t) or hasContentDescription(t)) and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }; r.onAllNodes((hasText(t) or hasContentDescription(t)) and hasClickAction() and isEnabled()).onFirst().performClick(); r.waitForIdle() }
+    private fun du(t: String) { r.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(t)); apasa(t) }
+
+    @Test fun acasa() { arata(1919); astept("Cine îți e dator"); poza("Main"); apasa("Adaugă"); astept("Ce adaugi?"); poza("Plus") }
+    @Test fun acasaGoala() { s.da("GET /facturi/lista", """{"data":[],"netrimise":[]}"""); arata(847, depozit(Macheta.evidenta.copy(registru = Registru()))); astept("Bine ai venit"); poza("AcasaGoala") }
+    @Test fun registru() { arata(1160); apasa("Registru"); astept("Hârtie Exact SRL"); poza("Registru"); apasa("Hârtie Exact SRL"); astept("Lipsește factura"); poza("Operatiune") }
+    @Test fun inchideLuna() { arata(); apasa("Registru"); apasa("Luna precedentă"); apasa("Acțiuni"); apasa("Închide luna"); astept("Închizi luna noiembrie?"); poza("InchideLuna") }
+    @Test fun cautare() { arata(); apasa("Caută"); r.onNode(hasSetTextAction()).performTextInput("atelier"); astept("Factură nouă pentru"); poza("Cautare") }
+    @Test fun plata() { arata(934); apasa("Adaugă"); apasa("Plată"); r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("1.210,00"); r.onNode(hasSetTextAction() and hasText("Număr")).performTextInput("HX 4471"); r.onNode(hasSetTextAction() and hasText("Furnizor")).performTextInput("Hârtie Exact SRL"); poza("Adauga") }
+    @Test fun incasare() { arata(); apasa("Adaugă"); apasa("Încasare"); r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("4.100,00"); astept("Pare plata facturii AM 0038"); r.onNode(hasText("Pare plata facturii AM 0038")).performClick(); poza("Incasare") }
+    private val extras = "Data;Partener;Detalii;Debit;Credit;Referinta\n19.12.2026;Papetaria Mea SRL;plată POS;100,00;;R1\n18.12.2026;Client Nou Doi SRL;avans proiect;;2.600,00;R2\n23.12.2026;CASA LEMN SRL;AM 0035;;3.200,00;R3\n22.12.2026;Orange Romania;factura;55,20;;R4\n21.12.2026;OMV PETROM;card;310,00;;R5\n"
+    @Test fun extras() { arata(916) { ExtrasEcran(androidx.navigation.compose.rememberNavController(), extras) }; astept("Spune ce sunt"); poza("Extras"); apasa("Papetaria Mea SRL"); astept("Materiale și marfă"); apasa("Materiale și marfă"); poza("ExtrasAlege") }
+    @Test fun extrasGol() { arata { ExtrasEcran(androidx.navigation.compose.rememberNavController()) }; astept("Alege fișierul"); poza("ExtrasGol") }
+    @Test fun oblio() { val d = Depozit(Demo.evidenta, Demo.azi, null, null, oblio = Demo.oblio).also { it.puneContOblio(ContOblio("a", "cheie", FirmaOblio("12345674", "Ana Marin PFA"))) }; arata(844, d) { OblioEcran(androidx.navigation.compose.rememberNavController()) }; apasa("Caută încasările din 2026"); astept("De importat"); poza("OblioImport") }
+    @Test fun facturi() { arata(995); apasa("Facturi"); astept("Netrimisă în SPV"); poza("Facturi"); apasa("Primite, 2"); astept("Vin singure din SPV"); poza("Primite"); apasa("Plăți"); astept("Încasări fără factură"); poza("FacturiPlati") }
+    @Test fun primita() { arata(); apasa("Facturi"); apasa("Primite, 2"); apasa("Enel Energie"); astept("Sigiliul ANAF"); poza("Primita") }
+    @Test fun factura() { arata(956); apasa("Facturi"); r.onAllNodes(hasText("AM 0038, 30 dec") and hasClickAction()).onFirst().performClick(); astept("Unde a ajuns"); astept("Randări 3D"); poza("Factura"); apasa("Trece încasarea"); apasa("Numerar"); poza("Incaseaza") }
+    @Test fun facturaNoua() { arata(); apasa("Facturi"); apasa("Nouă"); astept("Nume sau CUI"); apasa("Atelier Brad SRL"); apasa("Ce facturezi"); apasa("Design interior"); poza("Rand"); apasa("Gata"); du("Adaugă un rând"); apasa("Randare 3D"); r.onNode(hasSetTextAction() and hasText("Cantitate")).performTextReplacement("4"); apasa("Gata"); poza("FacturaNoua")
+        du("Vezi cum o primește clientul"); astept("pagina 1"); poza("Previzualizare"); apasa("Emite"); astept("Emiți factura AM 0039?"); poza("Confirma") }
+    @Test fun setariFacturi() { arata(); apasa("Facturi"); apasa("Clienți, produse și setări"); astept("4, cu date gata puse"); poza("Facturare"); apasa("Clienți"); astept("de plată"); poza("Clienti"); apasa("Studio Nord SRL"); astept("Facturat"); poza("Client") }
+    @Test fun produse() { arata(); apasa("Facturi"); apasa("Clienți, produse și setări"); apasa("Produse și stoc"); astept("Se termină"); poza("Produse"); apasa("Cană pictată"); astept("Mișcări"); poza("Produs"); apasa("A intrat"); astept("Ce a intrat"); poza("ProdusMiscare") }
+    @Test fun dateFactura() { arata(1090); apasa("Facturi"); apasa("Clienți, produse și setări"); apasa("Datele tale și seriile"); astept("Urmează CH 0012"); poza("SetariFacturi") }
+    @Test fun modelSiSpv() { arata(); apasa("Facturi"); apasa("Clienți, produse și setări"); apasa("Cum arată factura"); astept("Culoarea roz"); astept("pagina 1"); poza("Model"); apasa("Înapoi"); apasa("SPV, e-Factura"); astept("O faci o dată"); poza("SPV") }
+    @Test fun taxe() { arata(1761); apasa("Taxe"); r.onNode(hasSetTextAction()).performTextInput("5.000,00"); poza("Taxe") }
+    @Test fun declaratie() { val d = arata(1305); r.runOnIdle { val t = d.termeneViitoare(d.evidenta!!).first { it.fel == Termen.Fel.d212 }; d.modifica { it.bifeazaPas("${t.cheie}#0", true).bifeazaPas("${t.cheie}#1", true) } }; apasa("Taxe"); du("Declarația unică"); apasa("CAS"); poza("Declaratie") }
+    @Test fun termene() { val d = arata(1059); r.runOnIdle { d.modifica { e -> e.bifeaza(d.termeneViitoare(e).first { it.fel == Termen.Fel.evidentaFiscala }, true) } }; apasa("Taxe"); apasa("Termene"); astept("Mai încolo"); poza("Termene"); apasa("D301, TVA pentru servicii externe"); r.onAllNodes(isToggleable()).onFirst().performClick(); poza("Termen") }
+    @Test fun inventar() { arata(); apasa("Taxe"); apasa("Termene"); apasa("Inventar la final de an"); du("Completează și fă PDF-ul"); val x = Macheta.evidenta.soldDinRegistru(Macheta.azi); r.onNode(hasSetTextAction() and hasText("Sold în bancă, lei")).performTextInput(x.banca.text); poza("Inventar") }
+    @Test fun cumFac() { arata(1043); apasa("Setări"); du("Cum fac?"); poza("CumFac"); apasa("Trimit în e-Factura"); poza("Subiect") }
+    @Test fun setari() { arata(1056); apasa("Setări"); poza("Setari"); apasa("Activitatea"); poza("Activitate"); apasa("Înapoi"); apasa("Situația ta și salarii"); apasa("Calculează din salariul pe lună"); r.onNode(hasSetTextAction()).performTextInput("5.283,00"); poza("Situatie") }
+    @Test fun contul() { arata(); apasa("Setări"); du("Dispozitive"); astept("Chrome pe Windows"); poza("Dispozitive"); apasa("Înapoi"); du("Abonament"); astept("Visa"); poza("Abonament"); apasa("Înapoi"); du("Șterge contul"); poza("StergeCont") }
+    private fun neintrat() = Depozit(null, Macheta.azi, null, null, Cont(null, s.adresa))
+    @Test fun intrare() { s.da("POST /cod", "{}"); arata(d = neintrat()) { Intrare(true, true) }; poza("Intrare"); r.onNode(hasSetTextAction()).performTextInput("ana@exemplu.ro"); du2("Continuă cu emailul"); astept("Verifică emailul"); r.onNode(hasSetTextAction()).performTextInput("482"); poza("Verifica") }
+    private fun du2(t: String) { r.onNode(hasText(t) and hasClickAction()).performScrollTo(); apasa(t) }
+    @Test fun altCont() { s.da("POST /cod", "{}"); s.da("POST /intra", """{"token":"t","cont":{"id":"cont-nou","email":"ana@exemplu.ro","accesPana":${Macheta.acum + 9999},"proba":true,"abonament":false,"seOpreste":false,"stare":"gratuit","revizie":0}}""")
+        val ctx = ContextFals("macheta"); File(ctx.filesDir, "proprietar").writeText("ana@exemplu.ro\ncont-vechi"); val d = Depozit(Macheta.evidenta, Macheta.azi, null, null, Cont(ctx, s.adresa, SeifFals(ctx))); arata(d = d) { Intrare(false, true) }; r.onNode(hasSetTextAction()).performTextInput("ana@exemplu.ro"); du2("Continuă cu emailul"); astept("Verifică emailul"); r.onNode(hasSetTextAction()).performTextInput("482135"); astept("Păstrezi registrul de pe telefon?"); poza("AltCont") }
+    private fun stare(x: String, pana: Long = 0) = Cont(null, s.adresa).apply { stare = StareCont("ana@exemplu.ro", pana, false, false, false, x, true, Macheta.acum + 86_000, id = "cont-a") }
+    @Test fun card() { arata(d = Depozit(null, Macheta.azi, null, null, stare("nou"))); poza("Card") }
+    @Test fun contInchis() { arata(d = Depozit(Macheta.evidenta, Macheta.azi, null, null, stare("picata"))); poza("ContInchis") }
+    @Test fun pasii() { s.da("POST /firma", """{"cui":"12345674","denumire":"ANA MARIN PFA","nume":"Ana Marin PFA","forma":"pfa","regCom":"F2024000001057","adresa":"Str. Exemplu 1, Oradea","caen":"6210","deLa":"2024-05-01","potrivit":true}""")
+        arata(d = Depozit(null, Macheta.azi, null, null, stare("activ", Macheta.acum + 9999))); r.onNode(hasSetTextAction()).performTextInput("12345674"); apasa("Caută"); astept("Găsită la ANAF"); poza("PasCUI"); du2("Da, e activitatea mea"); poza("PasForma"); du2("Continuă"); du2("Angajat"); poza("PasImpozit") }
+    @Test fun blocat() { arata { Blocat(null) { } }; poza("Blocat") }
+}
+/** Tot ecranul: aplicația și, peste ea, foile sau ferestrele deschise, cu umbra lor. */
+internal fun totul(r: androidx.compose.ui.test.junit4.ComposeTestRule): Bitmap { val a = r.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap(); val o = Bitmap.createBitmap(a.width, a.height, Bitmap.Config.ARGB_8888); val k = android.graphics.Canvas(o); k.drawBitmap(a, 0f, 0f, null)
+    for (x in org.robolectric.shadows.ShadowDialog.getShownDialogs().filter { it.isShowing }) { val v = x.window!!.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); val h = android.os.HandlerThread("copie").apply { start() }; val gata = java.util.concurrent.CountDownLatch(1)
+        android.view.PixelCopy.request(x.window!!, b, { gata.countDown() }, android.os.Handler(h.looper)); org.robolectric.Shadows.shadowOf(h.looper).idle(); gata.await(3, java.util.concurrent.TimeUnit.SECONDS); h.quit()
+        if (v.width < o.width) k.drawColor(0x80000000.toInt()); k.drawBitmap(b, (o.width - v.width) / 2f, (o.height - v.height) / 2f, null) }; return o }

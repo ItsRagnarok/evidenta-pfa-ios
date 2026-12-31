@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.util.AtomicFile
 import androidx.core.util.writeBytes
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import ro.evidentapfa.core.Evidenta
@@ -17,7 +19,7 @@ import ro.evidentapfa.core.StareAbonament
 import java.io.File
 import java.security.MessageDigest
 
-data class StareCont(val email: String, val accesPana: Long, val proba: Boolean, val abonament: Boolean, val seOpreste: Boolean, val stare: String? = null, val anual: Boolean = true, val seTaxeaza: Long = 0, val admin: Boolean = false)
+data class StareCont(val email: String, val accesPana: Long, val proba: Boolean, val abonament: Boolean, val seOpreste: Boolean, val stare: String? = null, val anual: Boolean = true, val seTaxeaza: Long = 0, val admin: Boolean = false, /** Numărul contului pe server. Un cont șters și refăcut cu același email are altul. */ val id: String? = null)
 
 /**
  * Contul utilizatorului și copia evidenței din el. Telefonul lucrează mereu pe copia lui, și fără internet;
@@ -30,6 +32,8 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     /** Al cui e registrul de pe telefon. Stă lângă registru, inclusiv în copia de siguranță, ca datele unui client să nu ajungă în contul altuia. */
     private val fisierProprietar = context?.let { AtomicFile(File(it.filesDir, "proprietar")) }
     var proprietar: String? = null; private set
+    /** Numărul contului al cui e registrul; lipsește la registrele de dinaintea lui. */
+    var idProprietar: String? = null; private set
     val pornit = server.isNotEmpty()
     var stare by mutableStateOf<StareCont?>(null); internal set
     var sincron by mutableStateOf(Sincron.seSalveaza); private set   // până la prima verificare nu spunem că totul e salvat
@@ -49,6 +53,14 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     private val documenteStiute = mutableMapOf<Int, String>()
     private var revizieConflict = 0
     private val lacat = Mutex()
+    /** Crește la fiecare intrare și ieșire. Un răspuns cerut înainte și venit după nu mai are voie să scrie nimic. */
+    var sesiune = 0; private set
+    class RaspunsTarziu : EroareCuMesaj("Ai ieșit din cont între timp.")
+    /** Cheia de pe telefon deschide alt cont decât cel pentru care s-a trimis cererea. Serverul nu a scris nimic. */
+    class AltContul : EroareCuMesaj("Telefonul a trecut între timp pe alt cont. Nu s-a scris nimic. Încearcă din nou.")
+    /** Intrarea a reușit, dar registrul de pe telefon e al altui cont. Așteaptă alegerea omului; până atunci nimic nu pleacă și nimic nu se șterge. */
+    class DeAles internal constructor(internal val token: String, val stare: StareCont, /** Contul a fost șters și făcut din nou: registrul e tot al omului, deci îl poate păstra. */ val acelasiEmail: Boolean)
+    var deAles by mutableStateOf<DeAles?>(null); private set
 
     val conectat get() = !pornit || stare != null
     val acces get() = !pornit || (stare?.accesPana ?: 0) > System.currentTimeMillis() / 1000
@@ -57,7 +69,7 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     val abonare get() = stare?.let { StareAbonament.din(it.stare, it.accesPana, it.abonament, System.currentTimeMillis() / 1000) }
 
     init {
-        proprietar = fisierProprietar?.takeIf { it.baseFile.exists() }?.readFully()?.decodeToString()
+        fisierProprietar?.takeIf { it.baseFile.exists() }?.readFully()?.decodeToString()?.lines()?.let { proprietar = it[0]; idProprietar = it.getOrNull(1)?.ifEmpty { null } }
         if (pornit && meta != null) try {
             token = seif?.citeste()
             if (meta.baseFile.exists()) JSONObject(meta.readFully().decodeToString()).let { j ->
@@ -68,19 +80,24 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
         } catch (_: Exception) { token = null; stare = null }   // se cere din nou intrarea; evidența de pe telefon rămâne
     }
     companion object { fun caClientul(j: JSONObject) = Cont(null, "previzualizare", null).also { it.previzualizare = true; it.stare = it.citesteStare(j); it.sincron = Sincron.salvat } }
-    private fun citesteStare(j: JSONObject) = StareCont(j.getString("email"), j.getLong("accesPana"), j.getBoolean("proba"), j.getBoolean("abonament"), j.getBoolean("seOpreste"), if (j.isNull("stare")) null else j.optString("stare"), j.optString("plan") != "lunar", j.optLong("seTaxeaza"), j.optBoolean("admin"))
+    private fun citesteStare(j: JSONObject) = StareCont(j.getString("email"), j.getLong("accesPana"), j.getBoolean("proba"), j.getBoolean("abonament"), j.getBoolean("seOpreste"), if (j.isNull("stare")) null else j.optString("stare"), j.optString("plan") != "lunar", j.optLong("seTaxeaza"), j.optBoolean("admin"), if (j.isNull("id")) null else j.optString("id"))
     private fun tineMinte() {
         val s = stare ?: return
         meta?.writeBytes(JSONObject().put("baza", baza).put("murdar", murdar).put("deTrimis", JSONArray(documenteDeTrimis)).put("stiute", JSONObject(documenteStiute.mapKeys { "${it.key}" }))
-            .put("stare", JSONObject().put("email", s.email).put("accesPana", s.accesPana).put("proba", s.proba).put("abonament", s.abonament).put("seOpreste", s.seOpreste).put("stare", s.stare ?: JSONObject.NULL).put("plan", if (s.anual) "anual" else "lunar").put("admin", s.admin).put("seTaxeaza", s.seTaxeaza)).toString().encodeToByteArray())
+            .put("stare", JSONObject().put("email", s.email).put("accesPana", s.accesPana).put("proba", s.proba).put("abonament", s.abonament).put("seOpreste", s.seOpreste).put("stare", s.stare ?: JSONObject.NULL).put("plan", if (s.anual) "anual" else "lunar").put("admin", s.admin).put("seTaxeaza", s.seTaxeaza).put("id", s.id ?: JSONObject.NULL)).toString().encodeToByteArray())
     }
 
     class Refuz(val cod: Int, m: String, val date: JSONObject) : EroareCuMesaj(m)
-    private suspend fun brut(metoda: String, cale: String, corp: ByteArray?, tip: String = "application/json"): ByteArray {
+    private fun scrieProprietar(email: String, id: String?) { if (email == proprietar && id == idProprietar) return; proprietar = email; idProprietar = id; fisierProprietar?.writeBytes("$email\n${id.orEmpty()}".encodeToByteArray()) }
+    /** Fiecare cerere spune pentru ce cont e; dacă cheia e a altuia, serverul o refuză fără să scrie. */
+    private suspend fun brut(metoda: String, cale: String, corp: ByteArray?, tip: String = "application/json", cheie: String? = token, pentru: String? = stare?.id): ByteArray {
         if (previzualizare) throw EroareCuMesaj("Asta e doar o previzualizare, cu date de exemplu. Aici nu se plătește și nu se trimite nimic.")
-        val r = Retea.octeti("$server$cale", metoda, corp, tip, token?.let { "Bearer $it" })
+        val s = sesiune
+        val r = try { Retea.octeti("$server$cale", metoda, corp, tip, cheie?.let { "Bearer $it" }, pentru.takeIf { cheie != null }) } catch (e: java.io.IOException) { if (s != sesiune) throw RaspunsTarziu(); throw e }
+        if (s != sesiune) throw RaspunsTarziu()
         if (r.first == 200) return r.second
         val j = try { JSONObject(r.second.decodeToString()) } catch (_: Exception) { JSONObject() }
+        if (r.first == 412 && j.optBoolean("altCont")) { schimbari++; throw AltContul() }   // sincronizarea reia datele contului
         throw Refuz(r.first, j.optString("eroare").ifEmpty { "Serverul nu a putut răspunde acum. Încearcă mai târziu." }, j)
     }
     /** Facturarea vorbește direct în JSON-ul motorului comun. */
@@ -90,6 +107,7 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     suspend fun trimiteSigla(b: ByteArray) { brut("PUT", "/facturare/sigla", b, "application/octet-stream") }
     private suspend fun cere(metoda: String, cale: String, corp: JSONObject? = null) = JSONObject(brut(metoda, cale, corp?.toString()?.encodeToByteArray()).decodeToString())
 
+    /** Înainte de intrare știm doar adresa. După ea hotărăște numărul contului. */
     fun esteAlLui(email: String) = proprietar == null || proprietar == email.trim().lowercase()
     /** Serverul poate trimite emailuri, deci se poate intra și fără Google. */
     suspend fun areEmail() = try { cere("GET", "/").optBoolean("email") } catch (_: java.io.IOException) { false }
@@ -107,18 +125,32 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     suspend fun intraGoogle(email: String, bilet: String, areEvidenta: Boolean) = intra("/google", email, areEvidenta, JSONObject().put("bilet", bilet))
     private suspend fun intra(cale: String, email: String, areEvidenta: Boolean, corp: JSONObject) {
         // Verificarea stă aici, nu doar în ecran: registrul altui cont nu are voie să plece în contul acesta.
-        fun alAltuia(): Nothing = throw EroareCuMesaj("Pe telefon sunt datele contului $proprietar.")
-        if (areEvidenta && !esteAlLui(email)) alAltuia()
-        val r = cere("POST", cale, corp.put("dispozitiv", dispozitiv))
-        val s = citesteStare(r.getJSONObject("cont"))
-        // La Google, adresa contului poate fi alta decât cea de acum a omului; contează cea spusă de server.
-        if (areEvidenta && !esteAlLui(s.email)) alAltuia()
-        token = r.getString("token").also { seif?.salveaza(it) }
-        // La reintrarea în același cont continuăm de unde am rămas. Un registru fără proprietar, făcut înainte de conturi, devine al acestui cont.
-        if (proprietar != s.email || !areEvidenta) { baza = 0; murdar = areEvidenta; documenteDeTrimis.clear(); documenteStiute.clear() }
-        proprietar = s.email; fisierProprietar?.writeBytes(s.email.encodeToByteArray())
-        stare = s; tineMinte(); schimbari++
+        if (areEvidenta && !esteAlLui(email)) throw EroareCuMesaj("Pe telefon sunt datele contului $proprietar.")
+        deAles = null
+        val r = cere("POST", cale, corp.put("dispozitiv", dispozitiv)); val c = r.getJSONObject("cont"); val s = citesteStare(c); val t = r.getString("token")
+        // La Google, adresa contului poate fi alta decât cea de acum a omului; contează contul spus de server.
+        val acelasiEmail = proprietar == s.email
+        val alLui = when {
+            !areEvidenta || proprietar == null -> true   // un registru fără proprietar, făcut înainte de conturi, devine al acestui cont
+            idProprietar != null && s.id != null -> idProprietar == s.id
+            // Registru dinaintea numerelor de cont: dacă serverul nu mai are nimic din ce a avut, contul a fost făcut din nou.
+            else -> acelasiEmail && !(baza > 0 && c.optInt("revizie") == 0)
+        }
+        if (alLui) intrat(t, s, areEvidenta, deLaCapat = !areEvidenta || (if (idProprietar != null && s.id != null) idProprietar != s.id else !acelasiEmail)) else deAles = DeAles(t, s, acelasiEmail)
     }
+    /** La reintrarea în același cont continuăm de unde am rămas. */
+    private fun intrat(t: String, s: StareCont, areEvidenta: Boolean, deLaCapat: Boolean) {
+        sesiune++; token = t.also { seif?.salveaza(it) }; inCont0 = null; conflict = null
+        if (deLaCapat) { baza = 0; murdar = areEvidenta; documenteDeTrimis.clear(); documenteStiute.clear() }
+        scrieProprietar(s.email, s.id); stare = s; deAles = null; tineMinte(); schimbari++
+    }
+    /** Omul a ales: registrul de pe telefon merge în contul nou sau se șterge de aici. [goleste] rulează înainte de orice altceva. */
+    fun alegeRegistrul(pastreaza: Boolean, goleste: () -> Unit) {
+        val a = deAles ?: return
+        if (pastreaza) check(a.acelasiEmail) { "Registrul e al altui cont." } else goleste()
+        intrat(a.token, a.stare, areEvidenta = pastreaza, deLaCapat = true)
+    }
+    suspend fun renuntaLaIntrare() { val a = deAles ?: return; deAles = null; withContext(NonCancellable) { try { brut("POST", "/iesire", null, cheie = a.token, pentru = null) } catch (_: java.io.IOException) { } } }
 
     fun schimbat() { if (pornit && token != null) { murdar = true; tineMinte(); schimbari++ } }
     fun documentSchimbat(id: Int) { if (pornit && token != null) { documenteDeTrimis += id; tineMinte(); schimbari++ } }
@@ -129,17 +161,25 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
             sincron = Sincron.seSalveaza
             sincron = try {
                 val c = cere("GET", "/cont")
-                stare = citesteStare(c); tineMinte()
+                stare = citesteStare(c).also { if (it.id != null) scrieProprietar(it.email, it.id) }; tineMinte()
                 if (!evidenta(d, c.getInt("revizie"))) Sincron.conflict
                 else { documente(d); if (murdar || documenteDeTrimis.isNotEmpty() && !documenteOprite) if (acces) Sincron.oprit else Sincron.faraAcces else Sincron.salvat }
-            } catch (e: kotlinx.coroutines.CancellationException) { sincron = Sincron.oprit; throw e } catch (e: Refuz) {
+            } catch (e: kotlinx.coroutines.CancellationException) { sincron = Sincron.oprit; throw e } catch (_: RaspunsTarziu) { Sincron.seSalveaza } catch (_: AltContul) { try { reiaContul(d) } catch (_: java.io.IOException) { }; Sincron.oprit } catch (e: Refuz) {
                 when (e.cod) {
-                    401 -> { token = null; stare = null; seif?.sterge(); Sincron.oprit }
+                    401 -> { sesiune++; token = null; stare = null; seif?.sterge(); Sincron.oprit }
                     402 -> Sincron.faraAcces
                     else -> Sincron.oprit
                 }
             } catch (_: java.io.IOException) { Sincron.faraInternet }
         }
+    }
+
+    /** Cheia de pe telefon e a altui cont decât registrul. Nu se scrie nicăieri nimic: se află al cui e contul și alege omul. */
+    private suspend fun reiaContul(d: Depozit) {
+        val t = token ?: return; val s = citesteStare(JSONObject(brut("GET", "/cont", null, pentru = null).decodeToString()))
+        if (s.id == idProprietar) { stare = s; tineMinte(); return }
+        sesiune++; token = null; stare = null; seif?.sterge()
+        if (d.evidenta == null) intrat(t, s, false, true) else deAles = DeAles(t, s, s.email == proprietar)
     }
 
     private suspend fun evidenta(d: Depozit, revizie: Int): Boolean {
@@ -169,6 +209,8 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     private var inCont0: Set<Int>? = null
     /** Plata are document în cont, chiar dacă încă nu a coborât pe telefon? Până nu știm, zicem că da, ca să nu îl înlocuim. */
     fun areDocument(id: Int) = inCont0?.let { id in it } ?: true
+    /** Documentul e în cont, chiar dacă nu a coborât încă pe telefon. Cât nu știm, nu. */
+    fun documentInCont(id: Int) = inCont0?.contains(id) == true
     private suspend fun documente(d: Depozit) {
         val ids = d.evidenta?.registru?.operatiuni?.map { it.id }?.toSet() ?: return
         val l = cere("GET", "/documente").getJSONArray("documente")
@@ -179,11 +221,11 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
             for (id in documenteDeTrimis.toList()) {
                 val f = d.document(id)
                 if (f != null && id in ids) { if (!acces) continue; val b = f.readBytes(); brut("PUT", "/documente/$id", b, "application/octet-stream"); documenteStiute[id] = sha(b) }
-                else { if (id in inCont) brut("DELETE", "/documente/$id", null); documenteStiute -= id }
+                else { if (id in inCont && !stergeDocument(id)) continue; documenteStiute -= id }
                 documenteDeTrimis -= id; tineMinte()
             }
             for ((id, amprenta) in inCont) {
-                if (id !in ids) { if (!murdar) brut("DELETE", "/documente/$id", null); continue }
+                if (id !in ids) { if (!murdar) stergeDocument(id); continue }
                 val local = d.document(id)
                 if (id in documenteDeTrimis || (local != null && documenteStiute[id] == amprenta)) continue
                 if (local == null || sha(local.readBytes()) != amprenta) { val b = brut("GET", "/documente/$id", null); if (sha(b) != amprenta) continue; d.documentDinCont(b, id) }
@@ -191,6 +233,9 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
             }
         } catch (e: Refuz) { if (e.cod == 503) documenteOprite = true else throw e }
     }
+
+    /** Documentul fără operațiune se șterge doar dacă evidența din cont e chiar cea știută aici; altfel poate fi al unei operațiuni noi, de pe alt telefon. */
+    private suspend fun stergeDocument(id: Int) = try { brut("DELETE", "/documente/$id?baza=$baza", null); true } catch (e: Refuz) { if (e.cod != 409) throw e; false }
 
     /** Rezolvă conflictul: rămâne evidența de pe telefon sau cea din cont. Serverul ține oricum copii zilnice, 60 de zile. */
     suspend fun alege(d: Depozit, depeTelefon: Boolean) {
@@ -208,7 +253,15 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     suspend fun opreste(da: Boolean) { stare = citesteStare(cere("POST", if (da) "/opreste" else "/reia", JSONObject())); tineMinte() }
     suspend fun retrage() { cere("POST", "/retragere", JSONObject()); improspateaza() }
     suspend fun improspateaza() { stare = citesteStare(cere("GET", "/cont")); tineMinte() }
-    suspend fun iesi() { try { cere("POST", "/iesire") } catch (_: java.io.IOException) { } ; uita() }
-    suspend fun stergeCont() { if (pornit && token != null) { cere("DELETE", "/cont"); uita() } }
-    fun uita() { inCont0 = null; token = null; stare = null; baza = 0; murdar = false; documenteDeTrimis.clear(); documenteStiute.clear(); conflict = null; seif?.sterge(); meta?.delete(); fisierProprietar?.delete(); proprietar = null; sincron = Sincron.seSalveaza }
+    /** Dispozitivele conectate la cont și plățile lui, așa cum le știe serverul. */
+    suspend fun dispozitive() = cere("GET", "/dispozitive").getJSONArray("dispozitive").let { a -> List(a.length()) { a.getJSONObject(it) } }
+    suspend fun iesirePesteTot() = cere("POST", "/iesire-peste-tot").getInt("iesite")
+    suspend fun plati() = cere("GET", "/plati")
+    /**
+     * Întâi se golește telefonul, abia apoi se uită al cui era registrul: dacă ceva nu se poate șterge, datele rămân ale contului lor.
+     * Serverul află la urmă, iar un răspuns întârziat nu mai are unde să scrie.
+     */
+    suspend fun iesi(goleste: () -> Unit) { val t = token; val id = stare?.id; goleste(); uita(); if (pornit && t != null) withContext(NonCancellable) { try { brut("POST", "/iesire", null, cheie = t, pentru = id) } catch (_: java.io.IOException) { } } }
+    suspend fun stergeCont(goleste: () -> Unit) { if (pornit && token != null) cere("DELETE", "/cont"); goleste(); uita() }
+    fun uita() { sesiune++; inCont0 = null; token = null; stare = null; deAles = null; baza = 0; murdar = false; documenteDeTrimis.clear(); documenteStiute.clear(); conflict = null; seif?.sterge(); meta?.delete(); fisierProprietar?.delete(); proprietar = null; idProprietar = null; sincron = Sincron.seSalveaza }
 }

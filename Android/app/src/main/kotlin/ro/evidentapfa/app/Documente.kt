@@ -43,6 +43,10 @@ object Atasament {
         val k = 3_000f / maxOf(info.size.width, info.size.height)
         if (k < 1) x.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1))
     }
+    /** Paginile unui PDF, desenate pentru ecran. */
+    suspend fun pagini(c: Context, d: ByteArray, latime: Int = 1_100): List<Bitmap> = withContext(Dispatchers.Default) { deseneaza(c, d, latime) }
+    /** Se schimbă doar în teste, unde nu există desenatorul de PDF al telefonului. */
+    internal var deseneaza: (Context, ByteArray, Int) -> List<Bitmap> = { c, d, latime -> cuPDF(c, d) { r -> (0 until minOf(r.pageCount, 6)).map { i -> r.openPage(i).use { p -> Bitmap.createBitmap(latime, (latime.toFloat() * p.height / p.width).toInt(), Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.WHITE); p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) } } } } }
     fun <T> cuPDF(c: Context, d: ByteArray, f: (PdfRenderer) -> T): T {
         val t = File.createTempFile("citit", ".pdf", c.cacheDir)
         try { t.writeBytes(d); return ParcelFileDescriptor.open(t, ParcelFileDescriptor.MODE_READ_ONLY).use { p -> PdfRenderer(p).use(f) } } finally { t.delete() }
@@ -71,11 +75,13 @@ object CititorBon {
 /** Fișierele pe care utilizatorul le trimite, salvează sau printează. */
 object Export {
     private fun fisier(c: Context, nume: String) = File(File(c.cacheDir, "exporturi").apply { mkdirs() }, nume)
+    /** PDF-urile, exporturile și pozele făcute pe drum. Se șterg la fiecare pornire și la ieșirea din cont. */
+    fun curata(c: Context) { for (d in listOf("exporturi", "camera")) File(c.cacheDir, d).deleteRecursively(); c.cacheDir.listFiles { f -> f.name.startsWith("citit") && f.extension == "pdf" }?.forEach { it.delete() } }
     fun csv(c: Context, e: Evidenta, an: Int, luna: Int) = fisier(c, "registru-%d-%02d.csv".format(an, luna)).apply { writeText("\uFEFF" + e.registru.csv(an, luna)) }
     fun copie(c: Context, e: Evidenta, azi: Zi) = fisier(c, "evidenta-${azi.iso}.json").apply { writeText(e.json()) }
 
     private fun uri(c: Context, f: File): Uri = FileProvider.getUriForFile(c, "${c.packageName}.fisiere", f)
-    private fun tip(f: File) = when (f.extension) { "pdf" -> "application/pdf"; "csv" -> "text/csv"; "json" -> "application/json"; "xml" -> "application/xml"; else -> "image/jpeg" }
+    private fun tip(f: File) = when (f.extension) { "pdf" -> "application/pdf"; "csv" -> "text/csv"; "json" -> "application/json"; "xml" -> "application/xml"; "zip" -> "application/zip"; "ics" -> "text/calendar"; else -> "image/jpeg" }
     fun trimite(c: Context, f: File) {
         val i = Intent(Intent.ACTION_SEND).setType(tip(f)).putExtra(Intent.EXTRA_STREAM, uri(c, f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         i.clipData = ClipData.newRawUri(f.name, uri(c, f))
@@ -84,6 +90,15 @@ object Export {
     fun deschide(c: Context, f: File) = try {
         c.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(c, f), tip(f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     } catch (_: ActivityNotFoundException) { trimite(c, f) }
+    /** Termenele, ca fișier pentru orice calendar, cu amintire cu 7 zile și cu o zi înainte. */
+    fun calendar(c: Context, l: List<Termen>, azi: Zi): File {
+        fun x(z: Zi) = z.iso.replace("-", "")
+        fun t(s: String) = s.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;")
+        fun alarma(cand: String, s: String) = listOf("BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:${t(s)}", "TRIGGER:-$cand", "END:VALARM")
+        return fisier(c, "termene-tincont.ics").apply { writeText((listOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TinCont//RO") + l.flatMap { y ->
+            listOf("BEGIN:VEVENT", "UID:${y.cheie}@tincont", "DTSTAMP:${x(azi)}T000000Z", "DTSTART;VALUE=DATE:${x(y.data)}", "DTEND;VALUE=DATE:${x(y.data.plus(1))}", "SUMMARY:${t("ȚinCont: ${y.fel.titlu}")}", "DESCRIPTION:${t(y.fel.detaliu)}") + alarma("P6DT15H", y.fel.titlu) + alarma("PT15H", y.fel.titlu) + "END:VEVENT"
+        } + "END:VCALENDAR").joinToString("\r\n") + "\r\n") }
+    }
     fun trimiteText(c: Context, text: String) = c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
     private val BROWSERE = listOf("com.android.chrome", "com.sec.android.app.sbrowser", "org.mozilla.firefox", "com.microsoft.emmx", "com.brave.browser")
     /** Pagina se deschide peste aplicație, în browserul ales de om. Dacă nu a ales unul, telefonul nu mai întreabă cu care. */

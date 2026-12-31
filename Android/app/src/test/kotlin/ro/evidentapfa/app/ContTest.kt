@@ -27,18 +27,15 @@ class ContTest {
     }
     /** Un telefon: dosarul și memoria lui, separate de ale celorlalte. */
     private inner class Telefon {
-        val dosar = File(ApplicationProvider.getApplicationContext<Context>().cacheDir, "telefon${n++}").apply { mkdirs() }
-        val ctx = object : android.content.ContextWrapper(ApplicationProvider.getApplicationContext()) { override fun getFilesDir() = File(dosar, "f").apply { mkdirs() }; override fun getNoBackupFilesDir() = File(dosar, "n").apply { mkdirs() }; override fun getCacheDir() = File(dosar, "c").apply { mkdirs() } }
+        val ctx = ContextFals("telefon${n++}")
         var d = deschide(); private set
-        fun deschide(s: String = server): Depozit { val c = Cont(ctx, s, SeifTest(ctx)); val x = Depozit(null, Demo.azi, ctx.filesDir, null, c); File(ctx.filesDir, "evidenta.json").takeIf { it.exists() }?.let { x.dinCont(Evidenta.dinJson(it.readText())) }; return x }
+        fun deschide(s: String = server): Depozit { val c = Cont(ctx, s, SeifFals(ctx)); val x = Depozit(null, Demo.azi, ctx.filesDir, null, c); File(ctx.filesDir, "evidenta.json").takeIf { it.exists() }?.let { x.dinCont(Evidenta.dinJson(it.readText())) }; return x }
         fun reporneste(s: String = server) { d = deschide(s) }
         fun intra(email: String) = runBlocking { d.cont.trimiteCod(email); d.cont.intra(email, org.json.JSONObject(URL("$server/test/email").readText()).getString("subject").take(6), d.evidenta != null); d.cont.sincronizeaza(d) }
         fun sincron() = runBlocking { d.cont.sincronizeaza(d); d.cont.sincron }
         fun venit(doc: String, s: Long = 100) { d.modifica { it.incasare(Demo.azi, doc, "Client", Bani.lei(s), Mod.banca).first } }
         val documente get() = d.evidenta?.registru?.operatiuni?.map { it.document }
     }
-    /** Android Keystore nu există pe calculator; restul stocării e cea reală. */
-    private class SeifTest(c: Context) : Seif(c, "test") { private val f = File(c.noBackupFilesDir, "token"); override fun salveaza(text: String) = f.writeText(text); override fun citeste() = f.takeIf { it.exists() }?.readText(); override fun sterge() { f.delete() } }
     private val gol get() = Evidenta(nume = "Test", profil = Profil(Forma.pfa, Regim.real))
 
     @Test fun telefonNouGasesteTotInCont() {
@@ -56,7 +53,7 @@ class ContTest {
         // Sesiunea lui A expiră și B încearcă să intre pe telefonul lui A: datele lui A nu ajung în contul lui B.
         URL("$server/test/iesiri").readText(); a.sincron(); assertFalse(a.d.cont.conectat); a.reporneste()
         assertFalse(a.d.cont.esteAlLui("client.b@exemplu.ro")); assertThrows(EroareCuMesaj::class.java) { a.intra("client.b@exemplu.ro") }
-        a.d.cont.uita(); a.d.golesteTelefonul(null); a.intra("client.b@exemplu.ro"); assertEquals(listOf("B"), a.documente); assertNull(a.d.document(1))
+        a.d.golesteTelefonul(null); a.d.cont.uita(); a.intra("client.b@exemplu.ro"); assertEquals(listOf("B"), a.documente); assertNull(a.d.document(1))
         val c = Telefon(); c.intra("client.a@exemplu.ro"); assertEquals(listOf("SECRET-A"), c.documente)
     }
     @Test fun faraInternetNuSePierdeNimic() {
@@ -79,7 +76,7 @@ class ContTest {
         val b = Telefon(); b.intra("gata@exemplu.ro"); assertEquals(listOf("1"), b.documente)
     }
     @Test fun registrulDinainteaConturilorUrcaInCont() { val a = Telefon(); a.d.dinCont(Demo.evidenta); a.intra("vechi@exemplu.ro"); assertEquals(Cont.Sincron.salvat, a.d.cont.sincron); val b = Telefon(); b.intra("vechi@exemplu.ro"); assertEquals(Demo.evidenta, b.d.evidenta) }
-    @Test fun stergereaContului() { val a = Telefon(); a.intra("sterge@exemplu.ro"); a.d.inlocuieste(gol); a.sincron(); runBlocking { a.d.cont.stergeCont() }; a.d.golesteTelefonul(null); assertFalse(a.d.cont.conectat); a.reporneste(); assertNull(a.d.evidenta); val b = Telefon(); b.intra("sterge@exemplu.ro"); assertNull(b.d.evidenta) }
+    @Test fun stergereaContului() { val a = Telefon(); a.intra("sterge@exemplu.ro"); a.d.inlocuieste(gol); a.sincron(); runBlocking { a.d.stergeTot(null) }; assertFalse(a.d.cont.conectat); a.reporneste(); assertNull(a.d.evidenta); val b = Telefon(); b.intra("sterge@exemplu.ro"); assertNull(b.d.evidenta) }
     @Test fun administrarea() = runBlocking {
         val x = Telefon(); x.intra("client.adm@exemplu.ro"); assertFalse(x.d.cont.stare!!.admin); assertThrows(EroareCuMesaj::class.java) { runBlocking { x.d.cont.administrare("", "", 0) } }
         val s = Telefon(); s.intra("sef@exemplu.ro"); assertTrue(s.d.cont.stare!!.admin); assertTrue(s.d.cont.acces); s.reporneste(); assertTrue("rămâne și după repornire", s.d.cont.stare!!.admin)
@@ -89,3 +86,9 @@ class ContTest {
     }
     @Test fun codGresit() { val a = Telefon(); runBlocking { a.d.cont.trimiteCod("cod@exemplu.ro") }; assertThrows(EroareCuMesaj::class.java) { runBlocking { a.d.cont.intra("cod@exemplu.ro", "abc", false) } }; assertFalse(a.d.cont.conectat) }
 }
+
+/** Dosarul unui telefon, separat de ale celorlalte. */
+class ContextFals(nume: String) : android.content.ContextWrapper(ApplicationProvider.getApplicationContext()) { private val dosar = File(ApplicationProvider.getApplicationContext<Context>().cacheDir, nume).apply { deleteRecursively(); mkdirs() }
+    override fun getFilesDir() = File(dosar, "f").apply { mkdirs() }; override fun getNoBackupFilesDir() = File(dosar, "n").apply { mkdirs() }; override fun getCacheDir() = File(dosar, "c").apply { mkdirs() } }
+/** Android Keystore nu există pe calculator; restul stocării e cea reală. */
+class SeifFals(c: Context) : Seif(c, "test") { private val f = File(c.noBackupFilesDir, "token"); override fun salveaza(text: String) = f.writeText(text); override fun citeste() = f.takeIf { it.exists() }?.readText(); override fun sterge() { f.delete() } }

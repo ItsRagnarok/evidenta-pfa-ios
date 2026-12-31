@@ -50,11 +50,11 @@ open class Seif(c: Context, private val nume: String) {
 
 class Raspuns(val cod: Int, val text: String)
 object Retea {
-    suspend fun octeti(url: String, metoda: String, corp: ByteArray?, tip: String, autorizare: String?): Pair<Int, ByteArray> = withContext(Dispatchers.IO) {
+    suspend fun octeti(url: String, metoda: String, corp: ByteArray?, tip: String, autorizare: String?, cont: String? = null): Pair<Int, ByteArray> = withContext(Dispatchers.IO) {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.requestMethod = metoda; c.instanceFollowRedirects = false; c.connectTimeout = 15_000; c.readTimeout = 60_000; c.useCaches = false
-            autorizare?.let { c.setRequestProperty("Authorization", it) }
+            autorizare?.let { c.setRequestProperty("Authorization", it) }; cont?.let { c.setRequestProperty("X-Cont", it) }
             if (corp != null) { c.doOutput = true; c.setFixedLengthStreamingMode(corp.size); c.setRequestProperty("Content-Type", tip); c.outputStream.use { it.write(corp) } }
             val cod = c.responseCode
             cod to ((if (cod < 400) c.inputStream else c.errorStream)?.use { it.readBytes() } ?: ByteArray(0))

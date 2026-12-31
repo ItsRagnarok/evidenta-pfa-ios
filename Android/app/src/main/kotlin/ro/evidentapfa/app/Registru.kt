@@ -1,119 +1,149 @@
 package ro.evidentapfa.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import ro.evidentapfa.core.*
+
+fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 || n == 0) "$n operațiuni" else "$n de operațiuni"
 
 @Composable fun RegistruEcran(nav: NavHostController) {
     val d = LocalDepozit.current
     val e = d.evidenta ?: return
     val c = LocalContext.current
     val erori = rememberErori()
-    var index by rememberSaveable { mutableIntStateOf(d.azi.an * 12 + d.azi.luna - 1) }
+    val index = d.lunaRegistru
     val an = index / 12
     val l = index % 12 + 1
-    val ops = remember(e, index) { e.registru.cronologic(an, l).reversed() }
-    val t = remember(e, index) { e.registru.totaluri(an, l) }
-    val inchisa = e.registru.esteInchisa(an, l)
+    val r = e.registru
+    val ops = remember(e, index) { r.cronologic(an, l).reversed() }
+    val t = remember(e, index) { r.totaluri(an, l) }
+    val inchisa = r.esteInchisa(an, l)
+    var fel by rememberSaveable { mutableIntStateOf(0) }
     var meniu by remember { mutableStateOf(false) }
     var inchide by remember { mutableStateOf(false) }
     var deStornat by remember { mutableStateOf<Operatiune?>(null) }
     var deSters by remember { mutableStateOf<Operatiune?>(null) }
-    if (inchide) Confirma("Închizi luna ${Zi.luni[l - 1]}?", "Nu vei mai putea adăuga, modifica sau șterge operațiuni în ea sau în lunile dinainte. Nu se poate redeschide.", "Închide luna", false, { inchide = false }) { erori.incearca { d.modifica { it.inchideLuna(an, l) } } }
-    deStornat?.let { o -> Confirma("Stornezi operațiunea?", "${o.explicatie}, ${o.suma.text} lei. Se adaugă o înregistrare cu minus, la data de azi.", "Stornează", renunta = { deStornat = null }) { erori.incearca { d.modifica { it.storneaza(o.id, d.azi, "corecție") } } } }
-    deSters?.let { o -> Confirma("Ștergi operațiunea?", "${o.explicatie}, ${o.suma.text} lei. Se șterge și documentul atașat.", "Șterge", renunta = { deSters = null }) { erori.incearca { d.sterge(o.id) } } }
+    if (inchide) InchideLuna(e, an, l, { inchide = false }) { inchide = false; erori.incearca { d.modifica { it.inchideLuna(an, l) } } }
+    deStornat?.let { o -> Confirma("Stornezi operațiunea?", "${o.explicatie}, ${o.suma.text} lei. Se adaugă o înregistrare cu minus, la data de azi.", "Stornează", renunta = { deStornat = null }) { d.deAratat = null; erori.incearca { d.modifica { it.storneaza(o.id, d.azi, "corecție") } } } }
+    deSters?.let { o -> Confirma("Ștergi operațiunea?", "${o.explicatie}, ${o.suma.text} lei. Se șterge și documentul atașat.", "Șterge", renunta = { deSters = null }) { d.deAratat = null; erori.incearca { d.sterge(o.id) } } }
+    // Documentul ales pentru plata din fața ochilor se pune direct la ea.
+    var pentru by rememberSaveable { mutableIntStateOf(0) }
+    val culege = rememberCulege(erori) { b -> d.evidenta?.registru?.cu(pentru)?.let { d.ataseaza(c, it, b) } }
+    d.deAratat?.let { id -> val o = r.cu(id); if (o == null) SideEffect { d.deAratat = null } else Fisa(o, e, culege, { pentru = o.id }, { d.deAratat = null }, { d.deAratat = null; nav.navigate("adauga/${o.id}") }, { deStornat = o }, { deSters = o }) { f -> erori.incearca { Export.deschide(c, f) } } }
 
-    Ecran("Registru", actiuni = {
-        IconButton({ meniu = true }) { Icon(Icons.Outlined.MoreVert, "Acțiuni") }
-        DropdownMenu(meniu, { meniu = false }) {
-            @Composable fun rand(t: String, i: androidx.compose.ui.graphics.vector.ImageVector, f: () -> Unit) = DropdownMenuItem({ Text(t) }, { meniu = false; f() }, leadingIcon = { Icon(i, null) })
-            rand("Importă extrasul bancar", Icons.Outlined.AccountBalance) { nav.du(if (d.cont.acces) "extras" else "abonament") }
-            rand("Importă din Oblio", Icons.Outlined.Download) { nav.du(if (d.cont.acces) "oblio" else "abonament") }
-            rand("Facturi", Icons.Outlined.Description) { nav.du(if (d.cont.acces) "facturi" else "abonament") }
-            if (ops.isNotEmpty()) {
-                rand("Registrul lunii (PDF)", Icons.Outlined.PictureAsPdf) { erori.incearca { Export.trimite(c, Export.registru(c, e, an, l)) } }
-                rand("Exportă luna (CSV)", Icons.Outlined.TableChart) { erori.incearca { Export.trimite(c, Export.csv(c, e, an, l)) } }
-            }
-            if (!inchisa) rand("Închide luna", Icons.Outlined.Lock) { inchide = true }
-        }
-    }, locJos = 96.dp) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ index-- }) { Icon(Icons.Outlined.ChevronLeft, "Luna precedentă") }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { Text("${Zi.luni[l - 1].replaceFirstChar(Char::uppercase)} $an", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text(if (inchisa) "lună închisă" else "lună deschisă", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-                    IconButton({ index++ }) { Icon(Icons.Outlined.ChevronRight, "Luna următoare") }
+    Ecran("Registru", act = {
+        IB(Icons.Outlined.Search, "Caută") { nav.du("cautare") }
+        Box { IB(Icons.Outlined.MoreVert, "Acțiuni") { meniu = true }
+            DropdownMenu(meniu, { meniu = false }, shape = RoundedCornerShape(18.dp)) {
+                @Composable fun rand(t: String, i: ImageVector, f: () -> Unit) = DropdownMenuItem({ T(t, gros = 550) }, { meniu = false; f() }, leadingIcon = { Icon(i, null, tint = cul.prim) })
+                rand("Importă extrasul bancar", Icons.Outlined.AccountBalance) { nav.du(if (d.cont.acces) "extras" else "abonament") }
+                rand("Importă din Oblio", Icons.Outlined.Download) { nav.du(if (d.cont.acces) "oblio" else "abonament") }
+                if (ops.isNotEmpty()) {
+                    rand("Registrul lunii (PDF)", Icons.Outlined.PictureAsPdf) { erori.incearca { Export.trimite(c, Export.registru(c, e, an, l)) } }
+                    rand("Exportă luna (CSV)", Icons.Outlined.TableChart) { erori.incearca { Export.trimite(c, Export.csv(c, e, an, l)) } }
                 }
-                Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) { Totalul("Încasări", t.incasari.suma, Cobalt, Color.White, Modifier.weight(1f)); Totalul("Plăți", t.plati.suma, Pal, Cerneala, Modifier.weight(1f)) }
-            }
+                if (!inchisa) rand("Închide luna", Icons.Outlined.Lock) { inchide = true }
+            } }
+    }, sus = {
+        Row(Modifier.padding(16.dp, 0.dp, 16.dp, 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            IB(Icons.Outlined.ChevronLeft, "Luna precedentă") { d.lunaRegistru-- }
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) { T("${mareLa(Zi.luni[l - 1])} $an", marime = 18, gros = 800, rand = 1.25, aliniat = TextAlign.Center); T(if (inchisa) "lună închisă" else "lună deschisă", marime = 13.5, c = cul.stins, rand = 1.25) }
+            IB(Icons.Outlined.ChevronRight, "Luna următoare") { d.lunaRegistru++ }
         }
-        if (ops.isEmpty()) { item { Gol(Icons.Outlined.Inbox, "Nimic în această lună", "Adaugă prima încasare sau plată cu butonul de jos.") }; return@Ecran }
-        item { Text(if (inchisa) "Luna e închisă. Corectezi doar prin stornare." else "Apasă pe o operațiune ca să o modifici.", Modifier.padding(horizontal = 4.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-        item {
-            Surface(Modifier.fillMaxWidth(), RoundedCornerShape(22.dp), MaterialTheme.colorScheme.surfaceContainer) {
-                Column { ops.forEachIndexed { i, o ->
-                    if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
-                    Rand(o, e, { nav.du("adauga/${o.id}") }, { deStornat = o }, { deSters = o }) { f -> erori.incearca { Export.deschide(c, f) } }
-                } }
-            }
-        }
+    }) {
+        val inc = ops.filter { it.fel.esteIncasare }; val pl = ops.filter { !it.fel.esteIncasare }; val dedus = pl.totalDe { it.dedusDirect }
+        item { Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
+            Bloc("Încasări", t.incasari.suma, 25, operatiuni(inc.size), Cobalt, Color.White, Modifier.weight(1f).fillMaxHeight())
+            Bloc("Plăți", t.plati.suma, 25, if (e.profil.regim == Regim.norma || pl.isEmpty()) operatiuni(pl.size) else "se scad ${dedus.text}", cul.card2, cul.text, Modifier.weight(1f).fillMaxHeight())
+        } }
+        if (ops.isEmpty()) { item { Gol(Icons.Outlined.Inbox, "Nimic în această lună", "Adaugă prima încasare sau plată cu butonul de jos ori pune extrasul bancar.") }; return@Ecran }
+        item { Segmente(fel, listOf(0 to "Toate", 1 to "Încasări", 2 to "Plăți")) { fel = it } }
+        if (inchisa) item { Nota("Luna e închisă. Corectezi doar prin stornare.", Icons.Outlined.Lock) }
+        val v = if (fel == 1) inc else if (fel == 2) pl else ops
+        if (v.isEmpty()) item { Gol(Icons.Outlined.Inbox, if (fel == 1) "Nicio încasare" else "Nicio plată", "În luna asta nu e nimic aici.") }
+        for ((z, zi) in v.groupBy { it.data }) item(z.iso) { Column {
+            T((if (z == d.azi) "Azi" else ziuaSaptamanii(z)) + ", ${z.zi} ${z.numeLuna}", Modifier.padding(6.dp, 4.dp, 6.dp, 8.dp).semantics { heading() }, 14, 700, cul.stins)
+            Cart { for (o in zi) RandOperatiune(o, e, d.areDocument(o.id)) { d.deAratat = o.id } }
+        } }
     }
 }
 
-@Composable private fun Totalul(t: String, b: Bani, fond: Color, c: Color, m: Modifier) = Column(m.fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(fond).padding(14.dp).semantics(mergeDescendants = true) {}) {
-    Text(t, color = c, style = MaterialTheme.typography.bodyMedium)
-    Text(b.text, color = c, style = (if (b.text.length > 10) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge).copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold, maxLines = 1)
+/** Un rând din registru. Atingerea deschide fișa operațiunii. */
+@Composable fun RandOperatiune(o: Operatiune, e: Evidenta, areDocument: Boolean, detaliuLung: String? = null, apasa: () -> Unit) { val stornata = e.registru.esteStornata(o.id); val plus = o.fel.esteIncasare == (o.suma > Bani.zero)
+    val lipsa = o.cereFactura && !stornata && !areDocument; val extern = o.origine != Origine.romania && o.storneaza == null && !stornata
+    Rand(o.explicatie, detaliuLung ?: o.document.let { x -> val y = pescurt(o); if (y.isEmpty()) x else "$x, $y" }, (if (plus) "+" else "−") + o.suma.abs.text, ico = { Patrat(if (o.fel.esteIncasare) Icons.Outlined.Download else Icons.Outlined.Payments, if (o.fel.esteIncasare) 0 else 2, 40.dp) }, plus = plus, taiat = stornata, eticheta = "Vezi detaliile",
+        sub2 = if (lipsa || extern || stornata) ({ Etichete { if (stornata) Et("Stornată"); if (extern) Et("D301 până pe ${termenD301(o.data)}", 'a'); if (lipsa) Et("Lipsește factura", 'o') } }) else null, apasa = apasa)
 }
-
-@Composable private fun Rand(o: Operatiune, e: Evidenta, modifica: () -> Unit, storneaza: () -> Unit, sterge: () -> Unit, vezi: (java.io.File) -> Unit) {
-    val d = LocalDepozit.current
-    val r = e.registru
-    val stornata = r.esteStornata(o.id)
-    val doc = d.document(o.id)
-    val sePoate = r.sePoateModifica(o.id)
-    var meniu by remember { mutableStateOf(false) }
-    Row(Modifier.clickable(sePoate, onClickLabel = "Modifică", onClick = modifica).padding(start = 16.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(o.explicatie, textDecoration = if (stornata) TextDecoration.LineThrough else null)
-            Text(detaliu(o), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            if (o.origine != Origine.romania && o.storneaza == null) Eticheta("De declarat în D301")
-        }
-        if (doc != null) IconButton({ vezi(doc) }) { Icon(Icons.Outlined.AttachFile, "Vezi documentul") }
-        else if (o.cereFactura && !stornata) Icon(Icons.Outlined.Warning, "Lipsește factura", Modifier.padding(horizontal = 8.dp), MaterialTheme.colorScheme.tertiary)
-        val plus = o.fel.esteIncasare == (o.suma > Bani.zero)
-        Text((if (plus) "+" else "−") + o.suma.abs.text, color = if (plus) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = stilSuma())
-        Box {
-            IconButton({ meniu = true }) { Icon(Icons.Outlined.MoreVert, "Acțiuni pentru ${o.explicatie}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            DropdownMenu(meniu, { meniu = false }) {
-                if (sePoate) DropdownMenuItem({ Text("Modifică") }, { meniu = false; modifica() })
-                if (o.storneaza == null && !stornata) DropdownMenuItem({ Text("Stornează") }, { meniu = false; storneaza() })
-                if (r.sePoateSterge(o.id)) DropdownMenuItem({ Text("Șterge", color = MaterialTheme.colorScheme.error) }, { meniu = false; sterge() })
-                if (stornata) DropdownMenuItem({ Text("Este stornată") }, { meniu = false }, enabled = false)
-            }
-        }
-    }
-}
-private fun detaliu(o: Operatiune) = "${o.data.zi} ${o.data.lunaScurta}, ${o.document}" + when (val f = o.fel) {
+private fun termenD301(z: Zi) = (if (z.luna == 12) Zi(z.an + 1, 1, 25) else Zi(z.an, z.luna + 1, 25)).mutatInZiLucratoare.let { "${it.zi} ${it.lunaScurta}" }
+/** Categoria în câteva litere, cât încape pe rând. */
+private val Categorie.scurta get() = when (this) { Categorie.servicii -> "servicii"; Categorie.materiale -> "materiale"; Categorie.software -> "software"; Categorie.telefon -> "telefon"; Categorie.auto -> "combustibil"; Categorie.deplasari -> "transport"; Categorie.comisioane -> "comision"; Categorie.taxePlatite -> "taxe"; Categorie.altele -> "altele"; else -> nume.lowercase() }
+private fun pescurt(o: Operatiune) = when (val f = o.fel) {
     FelOperatiune.Venit -> ""
-    FelOperatiune.IncasareNeimpozabila -> ", nu e venit"
-    FelOperatiune.PlataNedeductibila -> if (o.categorie == Categorie.echipament) ", se amortizează" else ", nu se scade"
-    is FelOperatiune.Cheltuiala -> when (f.deducere) { Deducere.Integral -> ", se scade integral"; Deducere.ProtocolLimitat -> ", protocol"; else -> ", se scad ${o.dedusDirect.text}" }
+    FelOperatiune.IncasareNeimpozabila -> "nu e venit"
+    FelOperatiune.PlataNedeductibila -> (o.categorie?.scurta?.let { "$it, " } ?: "") + if (o.categorie == Categorie.echipament) "se amortizează" else "nu se scade"
+    is FelOperatiune.Cheltuiala -> (o.categorie?.scurta ?: "cheltuială") + when (val y = f.deducere) { Deducere.Integral -> ""; Deducere.ProtocolLimitat -> ", cu limită pe an"; Deducere.AutoMixt -> ", se scade jumătate"; is Deducere.ParteActivitate -> ", se scad ${y.procent}%" }
+}
+
+/** Fișa unei operațiuni: ce e, ce lipsește și ce se poate face cu ea. */
+@Composable private fun Fisa(o: Operatiune, e: Evidenta, culege: Culege, tineMinte: () -> Unit, inchide: () -> Unit, modifica: () -> Unit, storneaza: () -> Unit, sterge: () -> Unit, vezi: (java.io.File) -> Unit) {
+    val d = LocalDepozit.current; val r = e.registru; val stornata = r.esteStornata(o.id); val doc = d.document(o.id); val inc = o.fel.esteIncasare
+    Foaie(inchide) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            T(o.explicatie, Modifier.semantics { heading() }, 19, 700, aliniat = TextAlign.Center, taiat = stornata)
+            T("${if (inc) "Încasare" else "Plată"} ${if (o.mod == Mod.banca) "prin bancă" else "în numerar"}, ${ziLunga(o.data, d.azi)}", c = cul.stins, aliniat = TextAlign.Center)
+            SumaMare(if (inc) o.suma else -o.suma, 46, if (inc == (o.suma > Bani.zero)) cul.prim else cul.text, Modifier.padding(top = 10.dp))
+        }
+        if (doc == null && d.areDocument(o.id)) Nota("Documentul e în cont. Coboară pe telefon când ai internet.")
+        else if (doc == null && o.cereFactura && !stornata) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cul.atentF).padding(16.dp)) { T("Lipsește factura", marime = 17, gros = 700, c = cul.atent); T("Fără ea, plata nu e cheltuială.", Modifier.padding(top = 3.dp, bottom = 13.dp), 14.5, c = cul.atent)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Buton("Fotografiază", Icons.Outlined.PhotoCamera, 'o', Modifier.weight(1.3f), margini = 8.dp) { tineMinte(); culege.scaneaza() }; Buton("Fișier", Icons.Outlined.AttachFile, 'a', Modifier.weight(1f), margini = 8.dp) { tineMinte(); culege.fisier() } } }
+        }
+        Cart {
+            Pereche("Număr", o.document)
+            Pereche(if (inc) "Fel" else "Categorie", if (o.fel == FelOperatiune.Venit) "Venit din activitate" else if (inc) "Nu e venit" else o.categorie?.nume ?: "Plată")
+            if (!inc) Pereche("Se scade", if (e.profil.regim == Regim.norma) "Nu, la normă de venit" else when (val y = o.fel) { is FelOperatiune.Cheltuiala -> if (y.deducere == Deducere.ProtocolLimitat) "În limita de protocol a anului" else "${o.dedusDirect.text} lei"; else -> if (o.categorie == Categorie.echipament) "Treptat, prin amortizare" else "Nu se scade" })
+            if (o.origine != Origine.romania) Pereche("Furnizor din", ORIGINI.first { it.first == o.origine }.second)
+            if (stornata) Pereche("Stare", "Stornată") else if (r.esteInchisa(o.data.an, o.data.luna)) Pereche("Luna", "Închisă, doar se stornează")
+        }
+        if (doc != null) ButonLat("Vezi documentul", Icons.Outlined.AttachFile) { vezi(doc) }
+        val poate = r.sePoateModifica(o.id); val storn = o.storneaza == null && !stornata; val pSterge = r.sePoateSterge(o.id)
+        if (poate || storn || pSterge) Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
+            if (poate) Buton("Modifică", Icons.Outlined.Edit, 's', Modifier.weight(1f).fillMaxHeight(), margini = 8.dp, apasa = modifica)
+            if (storn) Buton("Stornează", Icons.AutoMirrored.Outlined.Undo, 's', Modifier.weight(1f).fillMaxHeight(), margini = 8.dp, apasa = storneaza)
+            if (pSterge) { if (!poate && !storn) Buton("Șterge", Icons.Outlined.Delete, 'r', Modifier.weight(1f), apasa = sterge) else Box(Modifier.width(52.dp).heightIn(min = 52.dp).fillMaxHeight().clip(RoundedCornerShape(15.dp)).background(cul.card).border(1.dp, cul.linie, RoundedCornerShape(15.dp)).clickable(role = Role.Button, onClick = sterge).semantics { contentDescription = "Șterge" }, Alignment.Center) { Icon(Icons.Outlined.Delete, null, Modifier.size(22.dp), cul.rosu) } }
+        }
+    }
+}
+
+/** Înainte de închidere se vede dacă luna e în regulă. Nimic nu oprește omul, dar știe ce lasă în urmă. */
+@Composable private fun InchideLuna(e: Evidenta, an: Int, l: Int, inchide: () -> Unit, da: () -> Unit) {
+    val d = LocalDepozit.current; val r = e.registru; val ops = r.cronologic(an, l)
+    val fara = ops.count { it.cereFactura && !r.esteStornata(it.id) && !d.areDocument(it.id) }; val net = d.netrimise.count { it.emisa.an == an && it.emisa.luna == l }; val ban = ops.any { it.sursa?.startsWith("banca:") == true }
+    Foaie(inchide) {
+        Patrat(Icons.Outlined.Lock, s = 54.dp); H2("Închizi luna ${Zi.luni[l - 1]}?", "Nu mai poți schimba nimic în ea sau în lunile dinainte, doar stornezi. Nu se redeschide.")
+        Column(verticalArrangement = Arrangement.spacedBy(13.dp)) { @Composable fun v(bun: Boolean, t: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(if (bun) Icons.Outlined.CheckCircle else Icons.Outlined.Warning, null, Modifier.size(24.dp), if (bun) cul.verde else cul.atent); T(t, Modifier.weight(1f)) }
+            v(fara == 0, if (fara == 0) "Fiecare plată are factură" else if (fara == 1) "O plată nu are factură" else "$fara plăți nu au factură"); v(net == 0, if (net == 0) "Toate facturile sunt în SPV" else if (net == 1) "O factură nu e trimisă în SPV" else "$net facturi nu sunt trimise în SPV"); v(ban, if (ban) "Extrasul bancar e adus" else "Nu ai adus extrasul bancar pe luna asta") }
+        Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(10.dp)) { Buton("Mai aștept", m = Modifier.weight(1f), apasa = inchide); Buton("Închide luna", fel = 'p', m = Modifier.weight(1f), apasa = da) }
+    }
 }

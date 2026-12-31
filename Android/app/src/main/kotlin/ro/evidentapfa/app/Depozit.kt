@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.util.AtomicFile
 import androidx.core.util.writeBytes
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import ro.evidentapfa.core.*
 import java.io.File
 
@@ -21,6 +23,15 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     var primit by mutableStateOf<ByteArray?>(null)
     /** Factura primită pe care omul o trece la cheltuieli, cu PDF-ul ei. O ia ecranul de adăugare, o singură dată. */
     var dinPrimita: Triple<FacturaPrimita, ByteArray, Int>? = null
+    /** Categoria și procentul alese pe factura primită. */ var categoriePrimita: Pair<Categorie, Int>? = null
+    /** Ce nu a mers după emiterea unei facturi. Se spune pe ecranul ei, ca omul să știe că factura există. */ var dupaEmitere by mutableStateOf<String?>(null)
+    /** Încasarea din bancă pentru care se face factura și clientul ales dinainte. Le ia ecranul facturii noi, o singură dată. */
+    var pentruIncasare: Operatiune? = null; var pentruClient: ParteFactura? = null
+    /** Fila deschisă în Facturi: emise, primite sau plati. */
+    var filaFacturi by mutableStateOf("emise")
+    /** Luna din Registru, ca an * 12 + luna - 1, și operațiunea ale cărei detalii se arată. */
+    var lunaRegistru by mutableIntStateOf(azi.an * 12 + azi.luna - 1); var deAratat by mutableStateOf<Int?>(null)
+    fun arata(o: Operatiune) { lunaRegistru = o.data.an * 12 + o.data.luna - 1; deAratat = o.id }
     /** Ecranul cerut de butonul dintr-un email. */
     var ecranCerut by mutableStateOf<String?>(null)
 
@@ -43,6 +54,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Crește la fiecare document adăugat sau șters, ca listele să se redeseneze. */
     private var versiuneDocumente by mutableIntStateOf(0)
     fun document(id: Int): File? { versiuneDocumente; return bonuri?.let { d -> listOf("jpg", "pdf").map { File(d, "$id.$it") }.firstOrNull { it.exists() } } }
+    fun areDocument(id: Int) = document(id) != null || cont.documentInCont(id)
     fun salveazaDocument(d: ByteArray, id: Int) { documentDinCont(d, id); cont.documentSchimbat(id) }
     fun documentDinCont(d: ByteArray, id: Int) {
         val dir = bonuri ?: return
@@ -78,6 +90,17 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Facturile făcute în ȚinCont, în aceeași formă ca cele din Oblio; null până la prima citire. */
     var proprii by mutableStateOf<List<FacturaOblio>?>(null); private set
     var facturare by mutableStateOf<Facturare?>(null)
+    /** Listele din Facturi, ca să nu clipească la fiecare intrare: documentele emise, pe tip, cu locul de unde continuă, și facturile primite. */
+    val emise = androidx.compose.runtime.mutableStateMapOf<String, Pair<List<DocumentFactura>, String?>>(); var primite by mutableStateOf<List<FacturaPrimita>?>(null)
+    suspend fun iaEmise(tip: String, maiMult: Boolean = false) { val v = emise[tip].takeIf { maiMult }; val (l, dupa) = DocumentFactura.lista(cont.api("GET", "/facturi?tip=$tip" + (v?.second?.let { "&dupa=${java.net.URLEncoder.encode(it, "UTF-8")}" } ?: ""))); emise[tip] = v?.first.orEmpty() + l to dupa }
+    /** Toate facturile emise, cel mult ultima mie: din ele se adună cât i s-a facturat fiecărui client. */
+    suspend fun toateEmise(): List<DocumentFactura> { val l = mutableListOf<DocumentFactura>(); var dupa: String? = null
+        if (facturare?.gata == true) do { val (x, y) = DocumentFactura.lista(cont.api("GET", "/facturi?tip=factura" + (dupa?.let { "&dupa=${java.net.URLEncoder.encode(it, "UTF-8")}" } ?: ""))); l += x; dupa = y } while (dupa != null && x.isNotEmpty() && l.size < 1_000)
+        return l }
+    suspend fun iaPrimite() { val l = mutableListOf<FacturaPrimita>(); var dupa: String? = null
+        if (facturare?.gata == true && facturare?.anaf?.disponibil == true) do { val x = FacturaPrimita.lista(cont.api("GET", "/primite" + (dupa?.let { "?dupa=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""))); l += x.facturi; dupa = x.dupa } while (dupa != null && x.facturi.isNotEmpty() && l.size < 1_000)
+        primite = l }
+    suspend fun clientii() = kotlinx.serialization.json.Json.parseToJsonElement(cont.api("GET", "/facturare/clienti")).jsonObject.getValue("clienti").jsonArray.map { ParteFactura.dinJson(it.toString()) }
     val deIncasat get() = (facturi.orEmpty() + proprii.orEmpty()).let { f -> evidenta?.let { FacturaDeIncasat.gaseste(f, it.registru) } }.orEmpty()
     suspend fun iaFacturare() { facturare = if (cont.areFacturare && !cont.previzualizare) Facturare.dinJson(cont.api("GET", "/facturare")) else Facturare() }
     suspend fun reiaProprii() { if (facturare?.gata != true) { proprii = emptyList(); netrimiseAici = emptyList(); return }; val t = cont.api("GET", "/facturi/lista"); proprii = FacturaOblio.lista(t); netrimiseAici = FacturaNetrimisa.gaseste(FacturaOblio.netrimise(t), azi) }
@@ -86,6 +109,8 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         val c = contOblio() ?: return
         primeste(facturiOblio(c, azi.an))
     }
+    /** Crește când se golește telefonul: ce a cerut înainte de la Oblio nu mai are voie să apară. */
+    private var golit = 0
     private fun primeste(f: List<FacturaOblio>) {
         facturi = f; ultimaVerificare = System.currentTimeMillis()
         netrimiseOblio = FacturaNetrimisa.gaseste(f, azi)
@@ -127,7 +152,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
             if (e is kotlinx.coroutines.CancellationException) throw e
         }
     }
-    suspend fun facturiOblio(c: ContOblio, an: Int) = oblio.facturi(oblio.autentifica(c.email, c.cheie), c.firma.cif, Zi(an - 2, 1, 1), azi)
+    suspend fun facturiOblio(c: ContOblio, an: Int): List<FacturaOblio> { val g = golit; return oblio.facturi(oblio.autentifica(c.email, c.cheie), c.firma.cif, Zi(an - 2, 1, 1), azi).also { if (g != golit) throw Cont.RaspunsTarziu() } }
 
     /** Scoate telefonul din cont, după ce tot ce e nou a ajuns acolo. */
     suspend fun iesiDinCont(c: Context) {
@@ -135,21 +160,22 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         cont.sincronizeaza(this)
         if (cont.nesalvat && !cont.documenteOprite && cont.acces) throw EroareCuMesaj("Modificările nu au ajuns în cont. Verifică internetul și încearcă din nou.")
         if (cont.documenteOprite && evidenta?.registru?.operatiuni.orEmpty().any { document(it.id) != null }) throw EroareCuMesaj("Documentele atașate sunt doar pe acest telefon, deci nu te scot din cont ca să nu le pierzi.")
-        cont.iesi(); IntrareGoogle.uita(c); golesteTelefonul(c)
+        cont.iesi { golesteTelefonul(c) }; IntrareGoogle.uita(c)
     }
+    suspend fun stergeTot(c: Context?) { cont.stergeCont { golesteTelefonul(c) }; c?.let { IntrareGoogle.uita(it) } }
 
     /** Golește telefonul. Dacă ceva nu se poate șterge, se oprește și registrul rămâne. */
     fun golesteTelefonul(context: Context?) {
         bonuri?.let { check(!it.exists() || it.deleteRecursively()) { "Documentele nu au putut fi șterse." } }
         seif?.sterge()
         fisier?.let { it.delete(); check(!it.baseFile.exists()) { "Registrul nu a putut fi șters." } }
-        context?.takeIf { !cont.previzualizare }?.let { File(it.cacheDir, "exporturi").deleteRecursively(); Amintiri.anuleaza(it) }
-        primit = null; uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; an = azi.an; versiuneDocumente++; evidenta = null
+        context?.takeIf { !cont.previzualizare }?.let { Export.curata(it); Amintiri.anuleaza(it) }
+        golit++; primit = null; dinPrimita = null; categoriePrimita = null; dupaEmitere = null; pentruIncasare = null; pentruClient = null; ecranCerut = null; deAratat = null; filaFacturi = "emise"; lunaRegistru = azi.an * 12 + azi.luna - 1; uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; emise.clear(); primite = null; an = azi.an; versiuneDocumente++; evidenta = null
     }
 
     companion object {
         /** Aplicația unui client, cu date inventate, doar în memorie. Nu atinge nimic din ce e pe telefon. */
-        fun caClientul(j: org.json.JSONObject): Depozit { val azi = Zi.azi(); return Depozit(Exemplu.evidenta(azi), azi, null, null, Cont.caClientul(j)) }
+        fun caClientul(j: org.json.JSONObject): Depozit { val azi = Zi.azi().let { if (it.zi < 12) it.plus(-it.zi) else it }   /* la început de lună exemplul ar fi gol */; return Depozit(Exemplu.evidenta(azi), azi, null, null, Cont.caClientul(j)) }
         fun dePeTelefon(c: Context): Depozit {
             val d = Depozit(null, Zi.azi(), c.filesDir, Seif(c, "oblio"), Cont(c))
             val f = AtomicFile(File(c.filesDir, "evidenta.json"))

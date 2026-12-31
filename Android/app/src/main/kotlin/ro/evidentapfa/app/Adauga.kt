@@ -6,7 +6,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -14,7 +19,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.navigation.NavHostController
@@ -22,7 +32,9 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ro.evidentapfa.core.*
 import java.io.File
 
@@ -50,20 +62,66 @@ internal class Formular {
     var pornit = false
     /** Factura din SPV din care se face plata. */
     var primita by mutableStateOf<FacturaPrimita?>(null)
+    /** Factura neplătită care pare plătită cu încasarea asta, aleasă de om. */
+    var factura by mutableStateOf<FacturaDeIncasat?>(null)
     val bani get() = Bani.citeste(suma) ?: Bani.zero
 }
 
-@Composable fun AdaugaEcran(nav: NavHostController, id: Int) {
+/** De unde vine un document: scanat, din fișiere sau din poze. Întoarcerea din ele nu cere deblocarea. */
+internal class Culege(val scaneaza: () -> Unit, val fisier: () -> Unit, val poza: () -> Unit)
+@Composable internal fun rememberCulege(erori: Erori, primeste: (ByteArray) -> Unit): Culege {
+    val c = LocalContext.current; val iesire = LocalIesire.current; val acum by rememberUpdatedState(primeste)
+    fun dinUri(u: Uri?) { if (u != null) erori.incearca { acum(Atasament.pregateste(c, c.citesteOcteti(u))) } }
+    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), ::dinUri)
+    val poza = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), ::dinUri)
+    var fisierCamera by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> fisierCamera?.let { File(it) }?.let { x -> if (ok) erori.incearca { acum(Atasament.pregateste(c, x.readBytes())) }; x.delete() } }
+    val scaner = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r -> dinUri(GmsDocumentScanningResult.fromActivityResultIntent(r.data)?.pages?.firstOrNull()?.imageUri) }
+    fun fotografiaza() {
+        val x = File(File(c.cacheDir, "camera").apply { mkdirs() }, "bon.jpg"); fisierCamera = x.path
+        erori.incearca { try { camera.launch(FileProvider.getUriForFile(c, "${c.packageName}.fisiere", x)) } catch (_: android.content.ActivityNotFoundException) { throw EroareCuMesaj("Telefonul nu are o aplicație de cameră.") } }
+    }
+    /** Scanerul Google îndreaptă bonul singur; pe telefoanele fără serviciile Google deschidem camera simplă. */
+    fun scaneaza() {
+        iesire()
+        val a = c.activitate() ?: return fotografiaza()
+        GmsDocumentScanning.getClient(GmsDocumentScannerOptions.Builder().setPageLimit(1).setGalleryImportAllowed(false).setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG).setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL).build())
+            .getStartScanIntent(a).addOnSuccessListener { scaner.launch(IntentSenderRequest.Builder(it).build()) }.addOnFailureListener { fotografiaza() }
+    }
+    return Culege(::scaneaza, { iesire(); pdf.launch(arrayOf("application/pdf", "image/*")) }, { iesire(); poza.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+}
+/** Pune un document la o operațiune care există deja. */
+internal fun Depozit.ataseaza(c: android.content.Context, o: Operatiune, b: ByteArray) { salveazaDocument(b, o.id); c.spune("Factura e atașată") }
+
+/** Taxele anului dacă s-ar mai scădea o sumă. Doar la sistem real. */
+fun taxeleCu(e: Evidenta, an: Int, inPlus: Bani): Bani? { val r = ReguliFiscale.pentru(an) ?: return null; if (e.profil.regim != Regim.real) return null
+    return CalculTaxe.sistemReal((e.situatie(an).venitNet - inPlus).procent(e.cota), r, e.pierderi, e.persoana.copy(salarii = e.salarii(an))).total }
+/** Cât se scade acum dintr-o plată; null la protocol, care se socotește pe tot anul. */
+private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoExclusiv)) { is FelOperatiune.Cheltuiala -> when (val y = x.deducere) { Deducere.Integral -> bani; Deducere.AutoMixt -> bani.procent(50); is Deducere.ParteActivitate -> bani.procent(y.procent); Deducere.ProtocolLimitat -> null }; else -> Bani.zero }
+
+/** Cât se scade și cu cât scad taxele anului, înainte de a salva. */
+@Composable private fun Efect(f: Formular, e: Evidenta, noua: Boolean) { if (f.bani <= Bani.zero) return
+    val dedus = f.dedus(); val real = e.profil.regim == Regim.real; val bun = real && dedus != Bani.zero; val c = if (bun) cul.verde else cul.stins
+    val castig = if (noua && real && dedus != null && dedus > Bani.zero) e.taxe(f.data.an)?.let { a -> taxeleCu(e, f.data.an, dedus)?.let { a.total - it } } else null
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(if (bun) cul.verdeF else cul.card2).padding(18.dp, 15.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
+        Icon(if (bun) Icons.Outlined.CheckCircle else Icons.Outlined.Info, null, Modifier.size(26.dp), c)
+        Column(Modifier.weight(1f)) { T(if (!real) "La normă, plățile nu schimbă taxele" else if (dedus == null) "Se scade în limita de protocol" else if (dedus == Bani.zero) "Nu se scade acum" else "Se scad ${dedus.text} lei", gros = 700, c = if (bun) c else cul.text, rand = 1.3); if (real) T(f.categorie.explicatie(f.bani), marime = 14, c = c, rand = 1.35) }
+        if (castig != null && castig > Bani.zero) Column(horizontalAlignment = Alignment.End) { T("taxe mai mici", marime = 13, c = c); SumaMare(castig, 21, c) }
+    } }
+
+@Composable fun AdaugaEcran(nav: NavHostController, id: Int, fel: String = "") {
     val d = LocalDepozit.current
     val e = d.evidenta ?: return
     val veche = remember(id) { if (id > 0) e.registru.cu(id) else null }
     val c = LocalContext.current
-    val iesire = LocalIesire.current
     val erori = rememberErori()
     val lucru = rememberCoroutineScope()
     val f = androidx.lifecycle.viewmodel.compose.viewModel<FormularVM>().f
     var sterge by remember { mutableStateOf(false) }
     var renunta by remember { mutableStateOf(false) }
+    var alegeDocument by remember { mutableStateOf(false) }
+    var ramas by remember { mutableStateOf<String?>(null) }
+    var trimite by remember { mutableStateOf(false) }
 
     /** Transformă suma din valută la cursul BNR din ziua plății. Nu atinge o sumă scrisă de tine. */
     suspend fun converteste() {
@@ -91,7 +149,7 @@ internal class Formular {
             if (b.moneda == "RON") { if (f.suma.isEmpty() || f.suma == f.sumaAuto) { f.suma = t.text; f.sumaAuto = t.text } } else { f.valuta = t to b.moneda; converteste() }
         }
     }
-    fun dinUri(u: Uri?) { if (u != null) erori.incearca { proceseaza(Atasament.pregateste(c, c.citesteOcteti(u))) } }
+    val culege = rememberCulege(erori, ::proceseaza)
 
     LaunchedEffect(Unit) {
         if (f.pornit) return@LaunchedEffect
@@ -109,31 +167,15 @@ internal class Formular {
             }
         } else if (d.dinPrimita?.third != id) d.primit?.let { d.primit = null; f.plata = true; proceseaza(it) }
         val dinPrimita = d.dinPrimita?.takeIf { it.third == id }; d.dinPrimita = null
+        if (veche == null && dinPrimita == null && f.poza == null) { f.plata = fel in setOf("plata", "foto"); if (fel == "foto") culege.scaneaza() }
         dinPrimita?.let { (x, b) ->
-            f.primita = x; f.plata = true; f.poza = b; f.citit = true; f.document = x.numar; f.documentAuto = x.numar; f.explicatie = x.nume; f.explicatieAuto = x.nume
+            f.primita = x; f.plata = true; if (veche == null) d.categoriePrimita?.let { (k, p) -> f.categorie = k; f.procent = p }; d.categoriePrimita = null; f.poza = b; f.citit = true; f.document = x.numar; f.documentAuto = x.numar; f.explicatie = x.nume; f.explicatieAuto = x.nume
             if (veche == null) { if (x.moneda == "RON") { f.suma = x.plata.text; f.sumaAuto = f.suma } else { f.valuta = x.plata to x.moneda; converteste() } }
         }
     }
 
-    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), ::dinUri)
-    val poza = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), ::dinUri)
-    var fisierCamera by rememberSaveable { mutableStateOf<String?>(null) }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> fisierCamera?.let { File(it) }?.let { x -> if (ok) erori.incearca { proceseaza(Atasament.pregateste(c, x.readBytes())) }; x.delete() } }
-    val scaner = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r -> dinUri(GmsDocumentScanningResult.fromActivityResultIntent(r.data)?.pages?.firstOrNull()?.imageUri) }
-    fun fotografiaza() {
-        val x = File(File(c.cacheDir, "camera").apply { mkdirs() }, "bon.jpg"); fisierCamera = x.path
-        erori.incearca { try { camera.launch(FileProvider.getUriForFile(c, "${c.packageName}.fisiere", x)) } catch (_: android.content.ActivityNotFoundException) { throw EroareCuMesaj("Telefonul nu are o aplicație de cameră.") } }
-    }
-    /** Scanerul Google îndreaptă bonul singur; pe telefoanele fără serviciile Google deschidem camera simplă. */
-    fun scaneaza() {
-        iesire()
-        val a = c.activitate() ?: return fotografiaza()
-        GmsDocumentScanning.getClient(GmsDocumentScannerOptions.Builder().setPageLimit(1).setGalleryImportAllowed(false).setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG).setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL).build())
-            .getStartScanIntent(a).addOnSuccessListener { scaner.launch(IntentSenderRequest.Builder(it).build()) }.addOnFailureListener { fotografiaza() }
-    }
-
-    val schimbat = f.poza != null || if (veche == null) f.suma.isNotEmpty() else f.bani != veche.suma || f.document != veche.document || f.explicatie != veche.explicatie || f.data != veche.data
-    BackHandler(schimbat && !renunta) { renunta = true }
+    val schimbat = f.poza != null || if (veche == null) f.suma.isNotEmpty() else f.bani != veche.suma || f.document != veche.document || f.explicatie != veche.explicatie || f.data != veche.data || f.mod != veche.mod || f.origine != veche.origine || if (f.plata) f.categorie != (veche.categorie ?: Categorie.altele) || veche.fel.esteIncasare else f.esteVenit != (veche.fel == FelOperatiune.Venit)
+    BackHandler(schimbat && !renunta || trimite) { if (!trimite) renunta = true }
     if (renunta) Confirma("Renunți la modificări?", "Ce ai completat nu se salvează.", "Renunță la ele", renunta = { renunta = false }) { nav.popBackStack() }
     if (sterge && veche != null) Confirma("Ștergi operațiunea?", "Se șterge și documentul atașat. Nu se poate recupera.", "Șterge", renunta = { sterge = false }) { if (erori.incearca { d.sterge(veche.id) }) nav.popBackStack() }
 
@@ -156,47 +198,59 @@ internal class Formular {
         val pr = f.primita
         // Plata e salvată pe telefon; semnul „la cheltuieli” se pune pe server, fără să țină ecranul pe loc.
         if (pr != null && f.plata) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { try { d.cont.api("POST", "/primite/${pr.id}", corp("stare" to "folosita")) } catch (_: java.io.IOException) { } }
-        nav.popBackStack()
+        // Încasarea e în registru; acum se trece și pe factura ei. Dacă nu merge, omul află, iar plata așteaptă pe factură.
+        val fa = f.factura
+        if (!f.plata && fa != null && f.esteVenit && f.bani <= fa.rest && f.document.trim() == fa.document) lucru.launch { trimite = true; val m = withContext(NonCancellable) { d.marcheaza(listOf(IncasareOblio(fa.serie, fa.numar, f.data, f.bani, f.mod, fa.document))) }; if (m == null) nav.popBackStack() else { f.suma = ""; f.document = ""; f.explicatie = ""; ramas = m; trimite = false } }
+        else nav.popBackStack()
     }
+    ramas?.let { m -> Mesaj(m) { ramas = null; nav.popBackStack() } }
     val dublura = f.document.isNotEmpty() && e.registru.operatiuni.any { it.id != veche?.id && it.document == f.document && it.storneaza == null && !e.registru.esteStornata(it.id) }
 
-    Ecran(if (veche != null) (if (f.plata) "Modifică plata" else "Modifică încasarea") else if (f.plata) "Plată nouă" else "Încasare nouă", { if (schimbat) renunta = true else nav.inapoi() }, true,
-        { Pastila("Salvează", f.bani > Bani.zero && f.document.isNotBlank() && f.explicatie.isNotBlank() && !f.citeste, ::salveaza) }) {
+    if (alegeDocument) Foaie({ alegeDocument = false }) { H2("Documentul plății"); Cart { @Composable fun r(t: String, s: String, i: androidx.compose.ui.graphics.vector.ImageVector, g: () -> Unit) = Rand(t, s, ico = { Patrat(i, s = 40.dp) }, sageata = true) { alegeDocument = false; g() }
+        r("Fotografiază", "Bonul se îndreaptă singur", Icons.Outlined.PhotoCamera, culege.scaneaza); r("Din fișiere", "PDF sau poză", Icons.Outlined.Folder, culege.fisier); r("Din poze", "O poză făcută deja", Icons.Outlined.Image, culege.poza) } }
+
+    val gata = f.bani > Bani.zero && f.document.isNotBlank() && f.explicatie.isNotBlank() && !f.citeste && !trimite
+    Ecran(if (veche != null) (if (f.plata) "Modifică plata" else "Modifică încasarea") else if (f.plata) "Plată nouă" else "Încasare nouă", { if (trimite) Unit else if (schimbat) renunta = true else nav.inapoi() },
+        jos = { Buton(if (veche != null) "Salvează" else if (f.plata) "Salvează plata" else "Salvează încasarea", Icons.Outlined.Check, 'p', Modifier.weight(1f), gata, trimite, apasa = ::salveaza) }) {
         item { Segmente(f.plata, listOf(false to "Încasare", true to "Plată")) { f.plata = it } }
-        if (f.plata) grup {
-            RandText("Scanează bonul", Icons.Outlined.DocumentScanner) { scaneaza() }
-            RandText("Alege un document (PDF)", Icons.Outlined.PictureAsPdf) { iesire(); pdf.launch(arrayOf("application/pdf", "image/*")) }
-            RandText("Alege o poză", Icons.Outlined.Image) { iesire(); poza.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-            if (f.citeste) Row(Modifier.padding(16.dp, 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Text("Citesc documentul…") }
-            else if (f.poza != null) RandText(if (f.citit) "Document atașat. Verifică datele de mai jos." else "Document atașat. Nu am putut citi suma, scrie-o tu.", Icons.Outlined.AttachFile)
-            else if (veche != null && d.document(veche.id) != null) RandText("Are document atașat. Dacă alegi altul, îl înlocuiește.", Icons.Outlined.AttachFile)
+        if (f.plata) item {
+            val are = f.poza != null || veche != null && d.document(veche.id) != null
+            if (f.citeste || are) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cul.pal).padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Foita(52.dp, 66.dp)
+                if (f.citeste) { T("Citesc documentul…", Modifier.weight(1f), gros = 700); CircularProgressIndicator(Modifier.padding(end = 10.dp).size(24.dp), cul.prim, 2.5.dp) }
+                else { Column(Modifier.weight(1f)) { T(if (f.poza == null) "Are document" else if (f.citit) "Bon citit" else "Document atașat", gros = 700); T(if (f.poza == null) "Dacă alegi altul, îl înlocuiește" else if (f.citit) "Verifică datele de mai jos" else "Nu am putut citi suma, scrie-o tu", marime = 14) }; Buton("Schimbă", null, 'a', inalt = 44.dp, marime = 14.5, margini = 15.dp) { alegeDocument = true } }
+            } else Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cul.pal).clickable(role = Role.Button) { alegeDocument = true }.padding(14.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(13.dp), Alignment.CenterVertically) { Patrat(Icons.Outlined.PhotoCamera, s = 46.dp, fond = cul.card, c = cul.prim); Column(Modifier.weight(1f)) { T("Pune bonul sau factura", gros = 700); T("Poză sau PDF. Se completează singur.", marime = 14) }; Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp)) }
         }
-        grup(subsol = listOfNotNull(if (f.primita != null && veche == null) "La Data pune ziua în care ai plătit factura." else null, f.curs, if (dublura) "Ai deja în registru o operațiune cu numărul ${f.document}." else null).joinToString("\n\n")) {
-            CampBani("Suma, lei", f.suma) { f.suma = it }
-            CampData("Data", f.data, d.azi) { f.data = it; if (f.valuta != null) lucru.launch { converteste() } }
-            CampText("Factură sau bon, număr", f.document) { f.document = it }
-            CampText(if (f.plata) "Furnizor" else "Client", f.explicatie) { f.explicatie = it }
-            Box(Modifier.padding(16.dp, 8.dp)) { Segmente(f.mod, listOf(Mod.banca to "Bancă", Mod.numerar to "Numerar")) { f.mod = it } }
+        item { SumaCamp("Suma, lei", f.suma, if (f.plata) cul.text else cul.prim) { f.suma = it } }
+        if (!f.plata && veche == null) { val x = f.factura?.takeIf { it.rest == f.bani } ?: d.deIncasat.filter { it.dinRegistru == null && it.inLei && it.rest == f.bani && f.bani > Bani.zero }.let { l -> l.firstOrNull { it.client.simplificat == f.explicatie.trim().simplificat } ?: l.firstOrNull() }
+            if (x != null) item { val da = f.factura?.id == x.id
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cul.pal).toggleable(da, role = Role.Checkbox) { v -> f.factura = if (v) x else null; if (v) { f.document = x.document; f.explicatie = x.client } else { f.document = ""; f.explicatie = "" } }.padding(16.dp, 14.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
+                    Patrat(Icons.Outlined.Description, s = 46.dp, fond = cul.card, c = cul.prim); Column(Modifier.weight(1f)) { T(if (da) "Plata facturii ${x.document}" else "Pare plata facturii ${x.document}", gros = 700, rand = 1.3); T(if (da) "${x.client}. Factura rămâne plătită." else "${x.client}, aceeași sumă. Apasă dacă e ea.", marime = 14) }; Icon(if (da) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, null, Modifier.size(26.dp), cul.prim) } } }
+        cart {
+            Campuri {
+                Doua({ m -> CampData("Data", f.data, d.azi, m) { f.data = it; if (f.valuta != null) lucru.launch { converteste() } } }) { m -> CampText("Număr", f.document, m = m, sugestie = "de pe document") { f.document = it } }
+                CampText(if (f.plata) "Furnizor" else "Client", f.explicatie, KeyboardOptions(KeyboardCapitalization.Words)) { f.explicatie = it }
+                if (f.plata) { Alegere("Categorie", f.categorie, Categorie.entries.map { it to it.nume }) { f.categorie = it }; Alegere("Furnizor din", f.origine, ORIGINI) { f.origine = it } }
+            }
+            if (f.plata && f.categorie.cereProcent) Pas("Pentru activitate: ${f.procent}%", f.procent, 0..100, 5) { f.procent = it }
+            if (f.plata && f.categorie == Categorie.auto) Comutator("Doar pentru activitate, cu foi de parcurs", f.autoExclusiv) { f.autoExclusiv = it }
+            if (f.plata && f.categorie == Categorie.echipament && f.bani >= Praguri.mijlocFix) Pas("Amortizare: ${f.luni} luni", f.luni, 12..240, 12) { f.luni = it }
+            if (!f.plata) Comutator("Este venit din activitate", f.esteVenit, "Oprește pentru bani puși de tine") { f.esteVenit = it }
         }
-        if (f.plata) {
-            grup(subsol = f.categorie.explicatie(f.bani)) {
-                Alegere("Categorie", f.categorie, Categorie.entries.map { it to it.nume }) { f.categorie = it }
-                if (f.categorie.cereProcent) Pas("Pentru activitate: ${f.procent}%", f.procent, 0..100, 5) { f.procent = it }
-                if (f.categorie == Categorie.auto) Comutator("Doar pentru activitate, cu foi de parcurs", f.autoExclusiv) { f.autoExclusiv = it }
-                if (f.categorie == Categorie.echipament && f.bani >= Praguri.mijlocFix) Pas("Amortizare: ${f.luni} luni", f.luni, 12..240, 12) { f.luni = it }
-                val dedus = when (val x = f.categorie.fel(f.bani, f.procent, f.autoExclusiv)) {
-                    FelOperatiune.PlataNedeductibila -> Bani.zero
-                    is FelOperatiune.Cheltuiala -> when (val y = x.deducere) { Deducere.Integral -> f.bani; Deducere.AutoMixt -> f.bani.procent(50); is Deducere.ParteActivitate -> f.bani.procent(y.procent); Deducere.ProtocolLimitat -> null }
-                    else -> null
-                }
-                if (f.bani > Bani.zero && dedus != null) RandSuma("Se scad acum", "${dedus.text} lei", tare = true)
-            }
-            grup(subsol = if (f.origine == Origine.romania) null else "Pentru servicii din străinătate depui D301${if (f.origine == Origine.ue) " și D390, iar codul special de TVA îl ceri înainte de achiziție" else ""} până pe 25 a lunii următoare.") {
-                Alegere("Furnizor din", f.origine, ORIGINI) { f.origine = it }
-            }
-        } else grup(subsol = "Oprește pentru bani puși de tine sau împrumuturi. Intră în registru, dar nu se impozitează.") { Comutator("Este venit din activitate", f.esteVenit) { f.esteVenit = it } }
-        if (veche != null) grup(subsol = "După ce închizi luna, corectezi doar prin stornare.") { RandText("Șterge operațiunea", Icons.Outlined.Delete, rosu = true) { sterge = true } }
+        item { Segmente(f.mod, listOf(Mod.banca to "Bancă", Mod.numerar to "Numerar")) { f.mod = it } }
+        for (x in listOfNotNull(if (f.primita != null && veche == null) "La Data pune ziua în care ai plătit factura." else null, f.curs)) item { Nota(x) }
+        if (dublura) item { Atentie("Ai deja în registru o operațiune cu numărul ${f.document}.") }
+        if (f.plata) { item { Efect(f, e, veche == null) }
+            if (f.origine != Origine.romania) item { Nota("Pentru servicii din străinătate depui D301${if (f.origine == Origine.ue) " și D390, iar codul special de TVA îl ceri înainte de achiziție" else ""} până pe 25 a lunii următoare.") } }
+        else if (!f.esteVenit) item { Nota("Intră în registru, dar nu se impozitează.") }
+        if (veche != null) { item { ButonLat("Șterge operațiunea", Icons.Outlined.Delete, 'r') { sterge = true } }; item { Nota("După ce închizi luna, corectezi doar prin stornare.") } }
     }
+}
+/** Un document desenat mic: bon, factură. */
+@Composable fun Foita(l: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp, cap: Boolean = false) = Column(Modifier.size(l, h).clip(RoundedCornerShape(7.dp)).background(Color.White)) {
+    @Composable fun linie(w: Float, g: Int, c: Color) = Box(Modifier.fillMaxWidth(w).height(g.dp).background(c, RoundedCornerShape(2.dp)))
+    if (cap) Box(Modifier.fillMaxWidth().height(22.dp).background(Portocaliu))
+    Column(Modifier.padding(7.dp).fillMaxSize(), Arrangement.spacedBy(4.dp)) { if (!cap) linie(.7f, 4, Cerneala); linie(1f, 3, PeCerneala); linie(1f, 3, PeCerneala); linie(.75f, 3, PeCerneala); Spacer(Modifier.weight(1f)); linie(1f, if (cap) 9 else 6, if (cap) Pal else Portocaliu) }
 }
 val ORIGINI = listOf(Origine.romania to "România", Origine.ue to "UE", Origine.afaraUE to "Afara UE")
 internal class FormularVM : androidx.lifecycle.ViewModel() { val f = Formular() }

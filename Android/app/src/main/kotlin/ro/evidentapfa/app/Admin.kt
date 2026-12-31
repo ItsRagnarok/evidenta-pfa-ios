@@ -2,32 +2,28 @@ package ro.evidentapfa.app
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -47,41 +43,34 @@ private fun JSONObject.poate(k: String) = optString(k).ifEmpty { null }
     NavHost(nav, "admin") { composable("admin") { AdminEcran(nav, incepe) }; composable("client/{id}") { ClientEcran(nav, it.arguments?.getString("id").orEmpty()) } }
 }
 
-@Composable private fun Stare(cheie: String, text: String) {
-    val (fond, scris) = when (cheie) { "activ" -> Cobalt to Color.White; "picata" -> Portocaliu to Cerneala; "proba", "gratuit" -> Color(0xFFDFE4FF) to Cerneala; else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant }
-    Text(text, Modifier.clip(RoundedCornerShape(10.dp)).background(fond).padding(10.dp, 5.dp), scris, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-}
+@Composable private fun Stare(cheie: String, text: String) = Et(text, when (cheie) { "activ" -> 'v'; "picata" -> 'o'; "proba", "gratuit" -> 'b'; else -> 'n' })
 
-/** Un grafic cu coloane. Atingerea unei coloane îi arată suma sus, în locul totalului. */
+/** Un grafic cu coloane sau bare. Atingerea unei coloane îi arată suma sus, în locul totalului. */
 @Composable private fun Grafic(g: JSONObject) {
     val p = g.lista("puncte"); val v = p.map { it.getDouble("valoare").coerceAtLeast(0.0).toFloat() }; val maxim = v.maxOrNull() ?: 0f; val gol = g.poate("gol")
     var atins by remember(g) { mutableStateOf<Int?>(null) }
-    val ales = atins?.let { p.getOrNull(it) }; val inchis = MaterialTheme.colorScheme.background.luminance() < .5f
-    val serie = if (inchis) Color(0xFF7384FF) else Cobalt; val sina = if (inchis) Color(0xFF2B3154) else Color(0xFFDFE4FF); val linie = MaterialTheme.colorScheme.outlineVariant; val sters = MaterialTheme.colorScheme.onSurfaceVariant; val fond = MaterialTheme.colorScheme.surfaceVariant
-    Grup { Column(Modifier.padding(20.dp, 14.dp)) {
-        Text(g.getString("titlu"), color = sters, style = MaterialTheme.typography.titleSmall); Text(ales?.getString("text") ?: g.getString("total"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold); Text(ales?.getString("nume") ?: g.getString("detaliu"), color = sters, style = MaterialTheme.typography.bodyMedium)
-        if (g.getString("tip") == "bare") Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(12.dp)) { for ((k, x) in p.withIndex()) Column(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(5.dp)) {
-            Row { Text(x.getString("nume"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium); Text(x.getString("text"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold) }
-            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(4.dp)).background(sina)) { if (maxim > 0 && v[k] > 0) Box(Modifier.fillMaxWidth(v[k] / maxim).fillMaxHeight().clip(RoundedCornerShape(0.dp, 4.dp, 4.dp, 0.dp)).background(serie)) }
+    val ales = atins?.let { p.getOrNull(it) }; val serie = cul.grafic; val linie = cul.linie; val fond = cul.card2
+    Cart(g.getString("titlu"), linie = false) { Column(Modifier.padding(18.dp, 0.dp, 18.dp, 16.dp)) {
+        T(ales?.getString("text") ?: g.getString("total"), marime = 27, gros = 800, strans = -.035, rand = 1.15); T(ales?.getString("nume") ?: g.getString("detaliu"), Modifier.padding(top = 4.dp), 14, c = cul.stins)
+        if (g.getString("tip") == "bare") Column(Modifier.padding(top = 16.dp), Arrangement.spacedBy(15.dp)) { for ((k, x) in p.withIndex()) Column(Modifier.semantics(mergeDescendants = true) { }, Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { T(x.getString("nume"), Modifier.weight(1f), gros = 650); T(x.getString("text"), gros = 700, cifre = true) }
+            Bara(if (maxim > 0) (v[k] / maxim).toDouble() else 0.0, x.getString("nume"))
         } } else {
-            Text(if (gol == null) p[v.indexOf(maxim)].getString("text") else "", Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 3.dp), sters, textAlign = androidx.compose.ui.text.style.TextAlign.End, style = MaterialTheme.typography.labelMedium)
             val citit = "${g.getString("titlu")}: " + p.joinToString("; ") { "${it.getString("nume")}, ${it.getString("text")}" }
-            Canvas(Modifier.fillMaxWidth().height(130.dp).semantics { contentDescription = citit }.pointerInput(g) { if (gol == null) detectTapGestures(onPress = { o -> atins = (o.x / size.width * p.size).toInt().coerceIn(0, p.size - 1) }) }) {
-                val pas = size.width / p.size; val lat = minOf(pas - 2.dp.toPx(), 24.dp.toPx()).coerceAtLeast(1f); val raza = minOf(4.dp.toPx(), lat / 2)
-                atins?.let { drawRect(fond, androidx.compose.ui.geometry.Offset(it * pas, 0f), androidx.compose.ui.geometry.Size(pas, size.height)) }
-                for (y in listOf(0f, size.height)) drawLine(linie, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx())
-                if (maxim > 0) for ((k, x) in v.withIndex()) if (x > 0) { val h = x / maxim * size.height; val st = k * pas + (pas - lat) / 2; val r = androidx.compose.ui.geometry.CornerRadius(raza)
-                    drawPath(androidx.compose.ui.graphics.Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(st, size.height - h, st + lat, size.height, topLeftCornerRadius = r, topRightCornerRadius = r)) }, serie) }
+            Canvas(Modifier.fillMaxWidth().padding(top = 14.dp).height(110.dp).semantics { contentDescription = citit }.pointerInput(g) { if (gol == null) detectTapGestures(onPress = { o -> atins = (o.x / size.width * p.size).toInt().coerceIn(0, p.size - 1) }) }) {
+                val pas = size.width / p.size; val lat = minOf(pas - 2.dp.toPx(), 24.dp.toPx()).coerceAtLeast(1f); val raza = minOf(3.dp.toPx(), lat / 2)
+                atins?.let { drawRect(fond, Offset(it * pas, 0f), Size(pas, size.height)) }
+                drawLine(linie, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+                if (maxim > 0) for ((k, x) in v.withIndex()) if (x > 0) { val h = x / maxim * size.height; val st = k * pas + (pas - lat) / 2; val r = CornerRadius(raza)
+                    drawPath(Path().apply { addRoundRect(RoundRect(st, size.height - h, st + lat, size.height, topLeftCornerRadius = r, topRightCornerRadius = r)) }, serie) }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.SpaceBetween) { for (k in listOf(0, p.size / 2, p.size - 1)) Text(p[k].getString("nume"), color = sters, style = MaterialTheme.typography.labelMedium) }
+            Row(Modifier.fillMaxWidth().padding(top = 7.dp), Arrangement.SpaceBetween) { for (k in listOf(0, p.size / 2, p.size - 1)) T(p[k].getString("nume"), marime = 13, c = cul.stins) }
         }
-        if (gol != null) Text(gol, Modifier.padding(top = 10.dp), sters, style = MaterialTheme.typography.bodyMedium)
+        if (gol != null) T(gol, Modifier.padding(top = 10.dp), 14, c = cul.stins)
     } }
 }
-@Composable private fun Cifra(c: JSONObject, tare: Boolean, m: Modifier) = Column(m.clip(RoundedCornerShape(20.dp)).background(if (tare) Cobalt else Color(0xFFDFE4FF)).padding(16.dp, 14.dp)) {
-    val scris = if (tare) Color.White else Cerneala
-    Text(c.getString("nume"), color = scris, style = MaterialTheme.typography.bodyMedium); Text(c.getString("valoare"), color = scris, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold); c.poate("detaliu")?.let { Text(it, color = scris, style = MaterialTheme.typography.bodySmall) }
-}
+@Composable private fun Cifra(c: JSONObject, tare: Boolean, m: Modifier) { val urgent = "picat" in c.getString("nume").lowercase() && c.getString("valoare") != "0"; val f = if (tare) Cobalt else if (urgent) Portocaliu else cul.pal; val t = if (tare) Color.White else if (urgent) Cerneala else cul.text
+    Column(m.clip(RoundedCornerShape(19.dp)).background(f).padding(16.dp, 14.dp).semantics(mergeDescendants = true) { }) { T(c.getString("nume"), marime = 14, gros = 650, c = t); val v = c.getString("valoare"); NumarMare(v.removeSuffix(" lei"), if (v.endsWith(" lei")) " lei" else "", 25, t, Modifier.padding(top = 6.dp, bottom = 4.dp)); c.poate("detaliu")?.let { T(it, marime = 13, c = t, rand = 1.3) } } }
 
 /** Panoul și conturile clienților. Textele, cifrele și acțiunile vin de la server; registrul clienților nu se vede aici. */
 @Composable fun AdminEcran(nav: NavHostController, incepe: (() -> Unit)? = null) {
@@ -104,9 +93,9 @@ private fun JSONObject.poate(k: String) = optString(k).ifEmpty { null }
     }
     LaunchedEffect(cauta) { if (date != null) { delay(350); ia() } }
     LaunchedEffect(stare, perioada, exemplu) { ia() }
-    Ecran("Administrare", if (incepe == null) ({ nav.inapoi() }) else null, actiuni = { IconButton({ lucru.launch { ia() } }, enabled = !lucreaza) { Icon(Icons.Outlined.Refresh, "Reîncarcă") } }) {
+    Ecran("Administrare", if (incepe == null) ({ nav.inapoi() }) else null, if (exemplu) "Datele sunt de exemplu" else null, act = { IB(Icons.Outlined.Refresh, "Reîncarcă", !lucreaza) { lucru.launch { ia() } } }) {
         val x = date
-        if (x == null) { item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { if (lucreaza) CircularProgressIndicator() } } } else {
+        if (x == null) { item { if (lucreaza) Roata() else Gol(Icons.Outlined.ErrorOutline, "Datele nu au venit", "Verifică internetul și apasă Reîncarcă.") } } else {
             val toti = x.lista("filtre").firstOrNull()?.getInt("n") ?: 0
             if (exemplu) item { Exemplu("Date de exemplu. Nu sunt clienții tăi.", "Arată datele mele") { exemplu = false } }
             else item { Segmente(laClienti, listOf(false to "Panou", true to "Clienți, $toti")) { laClienti = it } }
@@ -116,25 +105,20 @@ private fun JSONObject.poate(k: String) = optString(k).ifEmpty { null }
                 if (x.has("perioade")) item { Segmente(perioada, x.lista("perioade").map { it.getString("cheie") to it.getString("nume") }) { perioada = it } }
                 for (g in x.lista("grafice")) item(g.getString("cheie")) { Grafic(g) }
             } else {
-                item { CampText("Caută după email", cauta, KeyboardOptions(keyboardType = KeyboardType.Email)) { cauta = it } }
-                item { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { for (f in x.lista("filtre")) { val k = f.getString("cheie"); if (f.getInt("n") > 0 || k == stare || k.isEmpty()) FilterChip(k == stare, { stare = k }, { Text("${f.getString("nume")} ${f.getInt("n")}") }, Modifier.heightIn(min = 44.dp)) } } }
+                item { CampCauta("Caută după email", cauta) { cauta = it } }
+                item { Filtre(stare, x.lista("filtre").filter { it.getInt("n") > 0 || it.getString("cheie") == stare || it.getString("cheie").isEmpty() }.map { it.getString("cheie") to "${it.getString("nume")} ${it.getInt("n")}" }) { stare = it } }
                 if (conturi.isEmpty()) item { Gol(Icons.Outlined.SearchOff, "Niciun cont", if (cauta.isBlank() && stare.isEmpty()) "Aici apar clienții, pe măsură ce își fac cont." else "Schimbă căutarea sau filtrul.") }
-                else grup { for (c in conturi) Row(Modifier.fillMaxWidth().clickable { nav.du("client/${c.getString("id")}") }.padding(18.dp, 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(c.getString("email")); Text(c.getString("detaliu"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
-                    Stare(c.getString("stare"), c.getString("stareText"))
-                } }
-                if (conturi.size < x.getInt("total")) grup { RandText("Arată mai multe", Icons.Outlined.Add, "${conturi.size} din ${x.getInt("total")}", activ = !lucreaza) { lucru.launch { ia(true) } } }
+                else cart { for (c in conturi) Rand(c.getString("email"), c.getString("detaliu"), dr = { Stare(c.getString("stare"), c.getString("stareText")) }) { nav.du("client/${c.getString("id")}") } }
+                if (conturi.size < x.getInt("total")) item { ButonLat("Arată mai multe, ${conturi.size} din ${x.getInt("total")}", Icons.Outlined.Add, activ = !lucreaza) { lucru.launch { ia(true) } } }
             }
         }
-        if (incepe != null) grup("Contul tău") {
-            RandText("Fac și evidența mea", Icons.Outlined.EditNote, "Contul de administrator nu plătește", sageata = true, apasa = incepe)
-            RandText("Ieși din cont", Icons.AutoMirrored.Outlined.Logout, d.cont.stare?.email) { lucru.launch { erori.incearca { d.iesiDinCont(context) } } }
+        if (incepe != null) cart("Contul tău") {
+            Rand("Fac și evidența mea", "Contul de administrator nu plătește", ico = { Patrat(Icons.Outlined.EditNote) }, sageata = true, apasa = incepe)
+            Rand("Ieși din cont", d.cont.stare?.email, ico = { Patrat(Icons.AutoMirrored.Outlined.Logout, 2) }, sageata = true) { lucru.launch { erori.incearca { d.iesiDinCont(context) } } }
         }
     }
 }
-@Composable private fun Exemplu(text: String, buton: String, f: () -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(0xFFDFE4FF)).padding(16.dp), Arrangement.spacedBy(10.dp)) {
-    Text(text, color = Cerneala, fontWeight = FontWeight.SemiBold); Button(f, Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.buttonColors(Cobalt, Color.White), shape = RoundedCornerShape(14.dp)) { Text(buton) }
-}
+@Composable private fun Exemplu(text: String, buton: String, f: () -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cul.pal).padding(16.dp), Arrangement.spacedBy(12.dp)) { T(text, gros = 650); Buton(buton, fel = 'p', inalt = 46.dp, marime = 15, apasa = f) }
 
 private fun simbol(cheie: String): ImageVector = when (cheie.substringBefore("-")) { "gratuit" -> Icons.Outlined.EventAvailable; "opreste" -> Icons.Outlined.PauseCircle; "reia" -> Icons.Outlined.Refresh; "inchide" -> Icons.Outlined.Lock; "banii" -> Icons.AutoMirrored.Outlined.Undo; "deconecteaza" -> Icons.AutoMirrored.Outlined.Logout; "sterge" -> Icons.Outlined.DeleteForever; else -> Icons.Outlined.Edit }
 
@@ -154,24 +138,27 @@ private fun simbol(cheie: String): ImageVector = when (cheie.substringBefore("-"
     vedere?.let { Previzualizare(it) { vedere = null } }
     actiune?.let { a -> Confirma("${a.getString("nume")}?", a.getString("intrebare"), a.getString("nume"), a.getBoolean("periculos"), renunta = { actiune = null }) { lucreaza = true; lucru.launch {
         erori.incearca {
-            val m = d.cont.administreaza(id, a.getString("cheie")); android.widget.Toast.makeText(context, m, android.widget.Toast.LENGTH_LONG).show()
+            val m = d.cont.administreaza(id, a.getString("cheie")); context.spune(m)
             if (a.getString("cheie") == "sterge") nav.popBackStack() else ia()
         }
         lucreaza = false
     } } }
     Ecran(date?.getString("email") ?: "Client", { nav.inapoi() }) {
         val x = date
-        if (x == null) { item { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { if (lucreaza) CircularProgressIndicator() } }; return@Ecran }
-        grup("Cont") { for (r in x.lista("randuri")) RandSuma(r.getString("nume"), r.getString("valoare")) }
-        x.optJSONObject("vedere")?.let { v -> grup(null, "Se deschide aplicația exact cum e la el acum, cu date de exemplu în loc de registrul lui.") { RandText("Vezi ca el", Icons.Outlined.Visibility) { vedere = v } } }
-        x.optJSONObject("zile")?.let { z -> grup("Zile gratuite", z.getString("text")) {
-            CampText("Câte zile, de acum", zile, androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)) { t -> zile = t.filter { it in '0'..'9' }.take(4) }
-            FlowRow(Modifier.padding(18.dp, 4.dp), Arrangement.spacedBy(8.dp)) { for (n in listOf(1, 2, 3, 7, 30)) FilterChip(zile == "$n", { zile = "$n" }, { Text(if (n == 1) "1 zi" else if (n < 20) "$n zile" else "$n de zile") }) }
-            val n = zile.toIntOrNull()
-            RandText("Salvează zilele", Icons.Outlined.EventAvailable, activ = !lucreaza && n != null && n in z.getInt("min")..z.getInt("max")) { lucreaza = true; lucru.launch { erori.incearca { val m = d.cont.administreaza(id, "gratuit-$n"); android.widget.Toast.makeText(context, m, android.widget.Toast.LENGTH_LONG).show(); ia() }; lucreaza = false } }
-        } }
+        if (x == null) { item { if (lucreaza) Roata() else Gol(Icons.Outlined.ErrorOutline, "Contul nu s-a deschis", "Verifică internetul și deschide din nou.") }; return@Ecran }
+        cart { for (r in x.lista("randuri")) Pereche(r.getString("nume"), r.getString("valoare")) }
+        x.optJSONObject("zile")?.let { z -> cart("Zile gratuite, de acum", linie = false) { Column(Modifier.padding(18.dp, 2.dp, 18.dp, 18.dp), Arrangement.spacedBy(13.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { for (n in listOf(1, 2, 3, 7, 30)) Filtru(if (n == 1) "1 zi" else if (n < 20) "$n zile" else "$n de zile", zile == "$n", true) { zile = "$n" } }
+            CampText("Sau alt număr de zile", zile, CIFRE) { t -> zile = t.filter { it in '0'..'9' }.take(4) }; T(z.getString("text"), marime = 14, c = cul.stins); val n = zile.toIntOrNull()
+            ButonLat("Salvează zilele", Icons.Outlined.EventAvailable, 'p', !lucreaza && n != null && n in z.getInt("min")..z.getInt("max")) { lucreaza = true; lucru.launch { erori.incearca { val m = d.cont.administreaza(id, "gratuit-$n"); context.spune(m); ia() }; lucreaza = false } }
+        } } }
         val a = x.lista("actiuni").filter { !it.getString("cheie").startsWith("gratuit") || !x.has("zile") }
-        if (a.isNotEmpty()) grup("Ce poți face", "Registrul și documentele clientului nu se văd aici.") { for (y in a) RandText(y.getString("nume"), simbol(y.getString("cheie")), rosu = y.getBoolean("periculos"), activ = !lucreaza) { actiune = y } }
-        grup("Plăți", x.poate("nota")) { val p = x.lista("plati"); if (p.isEmpty()) RandText("Nicio plată încă", Icons.Outlined.Payments); for (r in p) RandSuma(r.getString("nume"), r.getString("valoare"), r.getString("detaliu")) }
+        cart {
+            x.optJSONObject("vedere")?.let { v -> Rand("Vezi ca el", "Aplicația lui, cu date de exemplu", ico = { Patrat(Icons.Outlined.Visibility, s = 40.dp) }, sageata = true) { vedere = v } }
+            for (y in a) Rand(y.getString("nume"), ico = { Patrat(simbol(y.getString("cheie")), 2, 40.dp) }, sageata = true, rosu = y.getBoolean("periculos"), activ = !lucreaza) { actiune = y }
+        }
+        cart("Plăți") { val p = x.lista("plati"); if (p.isEmpty()) T("Nicio plată încă", Modifier.padding(18.dp, 14.dp), c = cul.stins); for (r in p) Rand(r.getString("nume"), r.getString("detaliu"), r.getString("valoare")) }
+        x.poate("nota")?.let { item { Nota(it) } }
+        item { Nota("Registrul și documentele lui nu se văd aici.") }
     }
 }
