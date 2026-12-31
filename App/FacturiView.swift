@@ -116,7 +116,7 @@ struct FacturaView: View {
         Section {
             if let l = f.link, let u = URL(string: l) { Link(destination: u) { Rand("Deschide factura", "În Oblio, ca PDF", simbol: "doc.richtext", sageata: true) } }
             if f.dinRegistru == nil { ShareLink(item: f.mesaj(nume: depozit.evidenta?.nume ?? "")) { Rand("Amintește-i clientului", "Un mesaj politicos, gata scris", simbol: "paperplane", sageata: true) }.accessibilityIdentifier("aminteste") }
-        } footer: { Text(f.inLei || f.dinRegistru != nil ? "O factură greșită se corectează sau se stornează din Oblio." : "Factura e în \(f.moneda). Când se plătește, adaugă încasarea din Registru, în lei la cursul BNR, și marcheaz-o în Oblio.") }
+        } footer: { Text(f.inLei || f.dinRegistru != nil ? "O factură greșită se corectează sau se stornează din Oblio." : "Factura e în \(f.moneda). Când se plătește, adaugă încasarea cu butonul Adaugă, în lei la cursul BNR, și marcheaz-o în Oblio.") }
     }
     private func foaia(_ f: FacturaDeIncasat) -> some View {
         FoaieIncasare(titlu: "\(f.client), \(f.document)", suma: $suma, data: $data, mod: $mod, azi: depozit.azi, merge: lucreaza, subsol: "Intră în registru ca venit și se marchează încasată în Oblio.", eroare: $eroareFoaie) { EmptyView() } trece: { incaseaza(f) }
@@ -221,6 +221,15 @@ struct FacturaNouaView: View {
     @State private var lucreaza = false
 
     var body: some View {
+        continut
+            .fondulListei().toolbar { if cuInchide { ToolbarItem(placement: .cancellationAction) { Button("Închide", role: .cancel) { inapoi() }.disabled(lucreaza) } } }
+            .navigationTitle("Factură nouă în Oblio").navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden(lucreaza).interactiveDismissDisabled(lucreaza || !descriere.isEmpty)
+            .onAppear { if serii == nil { scadenta = depozit.azi.plus(15).date; incarca() } }
+            .background { intrebarea }
+            .background { Color.clear.alerta("Factură", $eroare) }
+            .background { Color.clear.alert("Factură", isPresented: arataGata) { Button("Gata") { inapoi() } } message: { Text(gata ?? "") } }
+    }
+    private var continut: some View {
         Form {
             Group {
                 if let n = asteapta { verificare(n) }
@@ -229,14 +238,13 @@ struct FacturaNouaView: View {
                 else { Button("Încearcă din nou") { incarca() } }
             }.listRowBackground(Color.card)
         }
-        .fondulListei().toolbar { if cuInchide { ToolbarItem(placement: .cancellationAction) { Button("Închide", role: .cancel) { inapoi() }.disabled(lucreaza) } } }
-        .navigationTitle("Factură nouă în Oblio").navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden(lucreaza).interactiveDismissDisabled(lucreaza || !descriere.isEmpty)
-        .onAppear { if serii == nil { scadenta = depozit.azi.plus(15).date; incarca() } }
-        .alert("Emiți factura?", isPresented: Binding(get: { deConfirmat != nil }, set: { if !$0 { deConfirmat = nil } }), presenting: deConfirmat) { n in
+    }
+    private var arataGata: Binding<Bool> { Binding(get: { gata != nil }, set: { if !$0 { gata = nil } }) }
+    private var arataConfirmarea: Binding<Bool> { Binding(get: { deConfirmat != nil }, set: { if !$0 { deConfirmat = nil } }) }
+    private var intrebarea: some View {
+        Color.clear.alert("Emiți factura?", isPresented: arataConfirmarea, presenting: deConfirmat) { n in
             Button("Emite") { emite(n) }; Button("Renunță", role: .cancel) {}
         } message: { n in Text("\(n.client.nume), \(n.suma.text) lei. După emitere se corectează doar prin stornare, din Oblio.") }
-        .background { Color.clear.alert("Factură", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") } }
-        .background { Color.clear.alert("Factură", isPresented: Binding(get: { gata != nil }, set: { if !$0 { gata = nil } })) { Button("Gata") { inapoi() } } message: { Text(gata ?? "") } }
     }
     @ViewBuilder private func verificare(_ n: FacturaNoua) -> some View {
         Section { Avertisment("Oblio nu a răspuns, deci nu știm dacă factura s-a emis. Verifică: dacă există deja, o arătăm, iar dacă nu, se emite acum. Nu iese de două ori.") }

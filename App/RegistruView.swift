@@ -1,6 +1,7 @@
 import SwiftUI
 import QuickLook
 import PhotosUI
+import UniformTypeIdentifiers
 import EvidentaCore
 
 struct IdOperatiune: Identifiable { let id: Int }

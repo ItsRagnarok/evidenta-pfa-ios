@@ -23,7 +23,7 @@ enum CumFac {
                 "Fă-ți cont în SPV, pe CNP. De acolo depui Declarația unică și primești mesajele ANAF.",
                 "Ia o semnătură electronică și înregistreaz-o la ANAF. Îți trebuie pentru e-Factura și pentru declarațiile pe CUI.",
                 "Deschide un cont bancar separat pentru activitate. Legea nu te obligă, dar îți ține registrul curat.",
-                "Pornește facturarea din Acasă, Facturile tale: seria, sigla și modelul. Dacă ai deja Oblio, îl poți lega.",
+                "Pornește facturarea din Facturi: seria, sigla și modelul. Dacă ai deja Oblio, îl poți lega.",
                 "Dacă încasezi numerar sau card direct de la persoane fizice, verifică dacă activitatea ta cere casă de marcat.",
                 "Fă inventarul de început: banii și bunurile pe care le aduci în activitate."],
                 sursa: "ANAF, ghidul pentru activități independente; OMFP 170/2015; OUG 28/1999", linkuri: [spv]),
