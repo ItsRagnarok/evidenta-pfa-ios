@@ -47,7 +47,8 @@ import java.time.ZoneId
         Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) { androidx.compose.ui.layout.Layout({
             Column(Modifier.fillMaxWidth().background(fond).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(24.dp, 0.dp, 24.dp, 14.dp), content = sus)
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(cul.card).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)).padding(24.dp, 24.dp, 24.dp, 20.dp), Arrangement.spacedBy(15.dp)) { continut(); if (jos != null) { Spacer(Modifier.weight(1f)); jos() } }
-        }) { m, c -> val a = m[0].measure(c.copy(minHeight = 0)); val b = m[1].measure(c.copy(minHeight = (h - a.height).coerceAtLeast(0))); layout(c.maxWidth, a.height + b.height) { a.place(0, 0); b.place(0, a.height) } } }
+            Box(Modifier.background(fond))   // în spatele colțurilor rotunde
+        }) { m, c -> val a = m[0].measure(c.copy(minHeight = 0)); val b = m[1].measure(c.copy(minHeight = (h - a.height).coerceAtLeast(0))); val f = m[2].measure(androidx.compose.ui.unit.Constraints.fixed(c.maxWidth, a.height + 30.dp.roundToPx())); layout(c.maxWidth, a.height + b.height) { f.place(0, 0); a.place(0, 0); b.place(0, a.height) } } }
     } }
 /** Culoarea de sus continuă la tragere în jos, iar cea a foii la tragere în sus. */
 @Composable private fun Brush(fond: Color) = androidx.compose.ui.graphics.Brush.verticalGradient(0f to fond, .5f to fond, .5f to cul.card, 1f to cul.card)
@@ -86,9 +87,10 @@ import java.time.ZoneId
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Buton("Schimbă adresa", fel = 'g', m = Modifier.weight(1f), activ = !lucreaza, margini = 6.dp) { trimis = false }; Buton("Trimite alt cod", fel = 'g', m = Modifier.weight(1f), activ = !lucreaza, margini = 6.dp) { fa { trimite() } } }
     }; return }
     Usa({
+        val mic = 14 / (androidx.compose.ui.platform.LocalDensity.current.fontScale / 1.1f).coerceAtLeast(1f)
         Marca(); Lozinca("Îți ții singur evidența.")
         Row(Modifier.padding(top = 20.dp, bottom = 14.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(20.dp)).semantics(mergeDescendants = true) { }) {
-            @Composable fun parte(n: String, t: String, m: Int, f: Color, c: Color, w: Float) = Column(Modifier.weight(w).fillMaxHeight().heightIn(min = 112.dp).background(f).padding(if (w > 40) 14.dp else 10.dp, 14.dp), Arrangement.Bottom) { NumarMare(n, "", m, c, spus = "$n lei"); T(t, marime = 14, gros = 650, c = c, rand = 1.25) }
+            @Composable fun parte(n: String, t: String, m: Int, f: Color, c: Color, w: Float) = Column(Modifier.weight(w).fillMaxHeight().heightIn(min = 112.dp).background(f).padding(if (w > 40) 14.dp else 10.dp, 14.dp), Arrangement.Bottom) { NumarMare(n, "", m, c, spus = "$n lei"); T(t, marime = mic, gros = 650, c = c, rand = 1.25) }
             parte("51,50", "îți rămân", 30, Cerneala, Color.White, 47f); parte("28,90", "taxe", 21, Portocaliu, Cerneala, 27f); parte("19,60", "cheltuieli", 18, Pal, Cerneala, 27f)
         }
         T("Exemplu: din 100 de lei încasați, la un PFA cu 160.401 lei pe an.", Modifier.padding(bottom = 12.dp), 14, c = Color.White)
