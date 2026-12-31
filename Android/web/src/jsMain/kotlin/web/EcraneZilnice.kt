@@ -34,14 +34,15 @@ class AcasaEcran : Ecran() {
             if (e.profil.regim == Regim.real) {
                 val taxe = t?.total ?: Bani.zero
                 val r = s.venitNet - taxe
-                banda(r, if (r < Bani.zero) "minus după taxe" else "îți rămân după taxe", "ramas"); banda(taxe, "pui deoparte pentru taxe", "taxe"); banda(s.cheltuieliDeductibile, "cheltuieli deductibile", "cheltuieli")
-                t("p", "subsol", "Din ${s.venitBrut.text} lei încasați în ${S.an}. Taxele sunt o estimare.")
+                banda(r, if (r < Bani.zero) "minus după taxe" else "îți rămân după taxe", "ramas"); banda(taxe, "pui deoparte pentru taxe", "taxe"); banda(s.cheltuieliDeductibile, "cheltuieli deductibile", "cheltuieli"); banda(s.venitBrut, "încasați de firmă în ${S.an}", "incasat")
+                t("p", "subsol", e.textIncasari(S.an))
             } else {
                 // Curs mediu estimat, până când BNR publică media anului.
                 val parte = s.venitBrut.valoare.toDouble() / Bani.lei(130_000).valoare
                 banda(s.venitBrut, "încasați în ${S.an}", "ramas")
                 div("banda plafon") { e("progress", null, "max" to "1", "value" to "${parte.coerceIn(0.0, 1.0)}", "aria-label" to "Plafonul de 25.000 euro"); t("p", null, "${kotlin.math.round(parte * 100).toInt()}% din plafonul de 25.000 euro, la un curs estimat de 5,20. Peste el treci la sistem real anul următor.") }
                 if (t != null) randSuma("Taxe pe an, estimate", "${t.total.text} lei", tare = true) else nota("Adaugă norma pe ${S.an} din Setări ca să vezi taxele.")
+                t("p", "subsol", e.textIncasari(S.an))
             }
         }
         div("langa") {

@@ -40,6 +40,12 @@ struct TaxeView: View {
                         }
                         Section { NavigationLink("Declarația unică") { DeclaratieView(s: s, t: t, regim: e.profil.regim, an: d.an) } }
                         Section {
+                            ForEach(e.praguriTaxe(an: d.an)) { x in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    RandSuma(titlu: x.titlu, suma: x.procent, detaliu: x.detaliu)
+                                    ProgressView(value: x.parte).tint(x.parte > 0.8 && x.parte < 1 ? .portocaliu : .accentColor)
+                                }
+                            }
                             let p = Double(s.venitBrut.valoare) / Double(Praguri.tva.valoare)
                             VStack(alignment: .leading, spacing: 8) {
                                 RandSuma(titlu: "Prag TVA", suma: "\(Int((p * 100).rounded()))%", detaliu: "\(s.venitBrut.lei) din \(Praguri.tva.lei) lei, după încasări")

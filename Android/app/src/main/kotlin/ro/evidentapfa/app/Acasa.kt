@@ -45,6 +45,7 @@ import ro.evidentapfa.core.*
                 Banda(ramas, if (ramas < Bani.zero) "minus după taxe" else "îți rămân după taxe", 64, Cobalt, Color.White, 190.dp)
                 Banda(taxe, "pui deoparte pentru taxe", 42, Portocaliu, Cerneala, 124.dp)
                 Banda(s.cheltuieliDeductibile, "cheltuieli deductibile", 30, Pal, Cerneala, 92.dp)
+                Banda(s.venitBrut, "încasați de firmă în ${d.an}", 42, MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface, 124.dp)
             } else {
                 // Curs mediu estimat, până când BNR publică media anului.
                 val parte = s.venitBrut.valoare.toFloat() / Bani.lei(130_000).valoare
@@ -55,7 +56,8 @@ import ro.evidentapfa.core.*
                 }
             }
         }
-        if (e.profil.regim == Regim.real) Text("Din ${s.venitBrut.text} lei încasați în ${d.an}. Taxele sunt o estimare.", Modifier.padding(horizontal = 20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(e.textIncasari(d.an), Modifier.padding(horizontal = 20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        if (e.profil.regim == Regim.real) Unit
         else if (t != null) RandSuma("Taxe pe an, estimate", "${t.total.text} lei", tare = true)
         else Nota("Adaugă norma pe ${d.an} din Setări ca să vezi taxele.")
 

@@ -37,6 +37,7 @@ class TaxeEcran : Ecran() {
                 }
                 val p = s.venitBrut.valoare.toDouble() / Praguri.tva.valoare
                 grup(subsol = "Fiecare taxă e rotunjită la leu. Estimare după regulile din $an${if (r.provizorii) ", încă provizorii" else ""}. Verifică înainte să depui.") {
+                    for (x in e.praguriTaxe(an)) { randSuma(x.titlu, x.procent, x.detaliu); div("rand") { e("progress", if (x.parte > .8 && x.parte < 1) "aproape" else null, "max" to "1", "value" to "${x.parte}", "aria-label" to x.titlu) } }
                     randSuma("Prag TVA", "${kotlin.math.round(p * 100).toInt()}%", "${s.venitBrut.lei} din ${Praguri.tva.lei} lei, după încasări")
                     div("rand") { e("progress", if (p > .8) "aproape" else null, "max" to "1", "value" to "${p.coerceIn(0.0, 1.0)}", "aria-label" to "Prag TVA") }
                 }

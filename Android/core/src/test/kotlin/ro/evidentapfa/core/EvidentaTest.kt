@@ -23,6 +23,14 @@ class EvidentaTest {
         assertEquals(lei(-6_500), r.totaluri(2027).incasari.suma)
         eroare(EroareRegistru.Fel.dejaStornata) { r.storneaza(1, Zi(2027, 1, 6), "") }
     }
+    @Test fun praguriSiIncasari() {
+        fun p(net: String, e: Evidenta = gol) = e.venit(Zi(2026, 3, 2), "F1", Bani.citeste(net)!!).praguriTaxe(2026).map { "${it.titlu} ${it.procent}" }
+        assertEquals(listOf("Prag CAS 35%", "Prag CASS minimă 70%"), p("17127,41")); assertEquals(listOf("Prag CAS 99%", "Plafon CASS 16%"), p("48599,99")); assertEquals(listOf("Al doilea prag CAS 50%", "Plafon CASS 16%"), p("48600"))
+        assertEquals(listOf("Al doilea prag CAS 100%", "Plafon CASS 33%"), p("97200")); assertEquals(listOf("Al doilea prag CAS 100%", "Plafon CASS 100%"), p("300000")); assertEquals(listOf("Prag CASS minimă 41%"), p("10000", gol.copy(persoana = SituatiePersonala(pensionar = true))))
+        val (cas, cass) = gol.venit(Zi(2026, 3, 2), "F1", Bani(1_712_741)).praguriTaxe(2026); assertEquals("17.127 din 48.600 lei câștig net. De acolo plătești pensie, 12.150 lei pe an.", cas.detaliu); assertEquals("17.127 din 24.300 lei câștig net. CASS o plătești de la primul leu. Sub prag completezi până la 2.430 lei.", cass.detaliu)
+        assertEquals(listOf("Prag CAS 0%", "Prag CASS minimă 0%"), gol.praguriTaxe(2026).map { "${it.titlu} ${it.procent}" }); assertTrue(gol.praguriTaxe(2031).isEmpty())
+        val e = gol.venit(Zi(2025, 5, 5), "A", lei(100)).venit(Zi(2026, 5, 5), "B", lei(250)); assertEquals(lei(350), e.incasatTotal); assertEquals("Toți anii la un loc: 350,00 lei încasați. Taxele sunt o estimare.", e.textIncasari(2026)); assertEquals("Taxele sunt o estimare.", gol.venit(Zi(2026, 5, 5), "B", lei(250)).textIncasari(2026))
+    }
     @Test fun validari() {
         fun a(d: String, s: Bani, f: FelOperatiune = FelOperatiune.Venit) = Registru().adauga(Zi(2026, 1, 9), d, "", s, Mod.banca, f)
         eroare(EroareRegistru.Fel.documentLipsa) { a(" ", lei(1)) }; eroare(EroareRegistru.Fel.sumaInvalida) { a("A", Bani.zero) }

@@ -55,6 +55,7 @@ import ro.evidentapfa.core.*
         grup { RandText("Declarația unică", Icons.Outlined.Description, "Valorile de copiat în formularul ANAF", sageata = true) { nav.du("declaratie/${d.an}") } }
         val p = s.venitBrut.valoare.toFloat() / Praguri.tva.valoare
         grup(subsol = "Fiecare taxă e rotunjită la leu. Estimare după regulile din ${d.an}${if (r.provizorii) ", încă provizorii" else ""}. Verifică înainte să depui.") {
+            for (x in e.praguriTaxe(d.an)) { RandSuma(x.titlu, x.procent, x.detaliu); LinearProgressIndicator({ x.parte.toFloat() }, Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 12.dp), if (x.parte > .8 && x.parte < 1) Portocaliu else MaterialTheme.colorScheme.primary) }
             RandSuma("Prag TVA", "${Math.round(p * 100)}%", "${s.venitBrut.lei} din ${Praguri.tva.lei} lei, după încasări")
             LinearProgressIndicator({ p.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 12.dp), if (p > .8f) Portocaliu else MaterialTheme.colorScheme.primary)
         }

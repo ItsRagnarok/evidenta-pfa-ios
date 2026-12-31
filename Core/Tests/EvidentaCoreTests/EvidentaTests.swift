@@ -8,6 +8,15 @@ final class EvidentaTests: XCTestCase {
         }
         for t in ["", "abc", "1,2345", "12.34.5", "-5", ",5", "1..2"] { XCTAssertNil(Bani(text: t), t) }
     }
+    func testPraguriSiIncasari() throws {
+        func cu(_ net: Int64, pensionar: Bool = false, an: Int = 2026) throws -> Evidenta { var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real)); e.persoana.pensionar = pensionar; try e.incasare(data: Zi(an, 3, 2), document: "F1", explicatie: "", suma: Bani(net), mod: .banca); return e }
+        func p(_ net: Int64, pensionar: Bool = false) throws -> [String] { try cu(net, pensionar: pensionar).praguriTaxe(an: 2026).map { "\($0.titlu) \($0.procent)" } }
+        XCTAssertEqual(try p(1_712_741), ["Prag CAS 35%", "Prag CASS minimă 70%"]); XCTAssertEqual(try p(4_859_999), ["Prag CAS 99%", "Plafon CASS 16%"]); XCTAssertEqual(try p(4_860_000), ["Al doilea prag CAS 50%", "Plafon CASS 16%"])
+        XCTAssertEqual(try p(9_720_000), ["Al doilea prag CAS 100%", "Plafon CASS 33%"]); XCTAssertEqual(try p(30_000_000), ["Al doilea prag CAS 100%", "Plafon CASS 100%"]); XCTAssertEqual(try p(1_000_000, pensionar: true), ["Prag CASS minimă 41%"])
+        XCTAssertEqual(try cu(1_712_741).praguriTaxe(an: 2026).map(\.detaliu), ["17.127 din 48.600 lei câștig net. De acolo plătești pensie, 12.150 lei pe an.", "17.127 din 24.300 lei câștig net. CASS o plătești de la primul leu. Sub prag completezi până la 2.430 lei."])
+        var e = try cu(10_000, an: 2025); XCTAssertEqual(e.textIncasari(an: 2025), "Taxele sunt o estimare."); try e.incasare(data: Zi(2026, 5, 5), document: "B", explicatie: "", suma: .lei(250), mod: .banca)
+        XCTAssertEqual(e.incasatTotal, .lei(350)); XCTAssertEqual(e.textIncasari(an: 2026), "Toți anii la un loc: 350,00 lei încasați. Taxele sunt o estimare.")
+    }
     func testBon() {
         let b = BonCitit(linii: ["PETROL VEST SRL", "CIF: RO1590082", "MOTORINA 280,00", "SUBTOTAL 281,00", "TOTAL TVA 48,60", "TOTAL LEI 280,00", "CIF CLIENT: 14399840", "DATA: 17-12-2026 ORA: 10:22"])
         XCTAssertEqual(b.furnizor, "PETROL VEST SRL"); XCTAssertEqual(b.cif, "RO1590082")

@@ -71,9 +71,9 @@ struct Acasa: View {
             banda(ramas, ramas < .zero ? "minus după taxe" : "îți rămân după taxe", 70, .cobalt, .white, 300, sus: true)
             banda(taxe, "pui deoparte pentru taxe", 42, .portocaliu, .cerneala, 124)
             banda(s.cheltuieliDeductibile, "cheltuieli deductibile", 30, .pal, .cerneala, 88)
+            banda(s.venitBrut, "încasați de firmă în \(String(depozit.an))", 42, Color(.secondarySystemBackground), .primary, 124)
         }
-        Text("Din **\(s.venitBrut.text) lei** încasați în \(String(depozit.an)). Taxele sunt o estimare.")
-            .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 20)
+        subBenzi
     }
 
     private func banda(_ b: Bani, _ l: String, _ marime: CGFloat, _ fond: Color, _ text: Color, _ h: CGFloat, sus: Bool = false) -> some View {
@@ -102,5 +102,7 @@ struct Acasa: View {
             if let t { RandSuma(titlu: "Taxe pe an, estimate", suma: "\(t.total.text) lei", tare: true) }
             else { Avertisment("Adaugă norma pe \(String(depozit.an)) din Setări ca să vezi taxele.") }
         }.padding(.horizontal, 20)
+        subBenzi
     }
+    private var subBenzi: some View { Text(depozit.evidenta?.textIncasari(an: depozit.an) ?? "").font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 20) }
 }
