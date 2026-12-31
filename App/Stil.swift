@@ -157,7 +157,7 @@ struct ButonPlin: View {
 extension View {
     /// Fondul aplicației sub o listă sau un formular al sistemului.
     func fondulListei() -> some View { scrollContentBackground(.hidden).background(Color.fond).headerProminence(.increased) }
-    /// Acțiunea principală, jos, la degetul mare. Stă deasupra tastaturii și a barei de file.
+    /// Acțiunea principală, jos, la degetul mare. Stă deasupra tastaturii, iar bara de file se dă la o parte.
     func baraJos<C: View>(@ViewBuilder _ continut: () -> C) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
@@ -165,7 +165,7 @@ extension View {
                 HStack(spacing: 10) { continut() }.padding(.horizontal, 16).padding(.vertical, 12)
             }
             .background(Color.card.ignoresSafeArea(edges: .bottom))
-        }
+        }.toolbar(.hidden, for: .tabBar)
     }
     /// Cartela: fondul, conturul și colțurile comune.
     func cartela() -> some View {

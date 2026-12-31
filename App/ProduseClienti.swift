@@ -49,7 +49,7 @@ struct ProdusView: View {
                     CampRand("Nume", $p.nume)
                     Pereche { CampBani(titlu: "Preț, lei", text: $pret); CampRand("Unitatea", $p.um) }
                     CampRand("Cod", $p.cod)
-                    if cuStoc { Toggle(isOn: $p.stoc) { VStack(alignment: .leading, spacing: 2) { Text("Are stoc").fontWeight(.semibold); Text("Scade la fiecare factură").font(.subheadline).foregroundStyle(Color.stins) } }.tint(Color.cobalt).accessibilityLabel("Are stoc") }
+                    if cuStoc { Toggle(isOn: $p.stoc) { VStack(alignment: .leading, spacing: 2) { Text("Are stoc").fontWeight(.semibold); Text("Scade la fiecare factură").font(.subheadline).foregroundStyle(Color.stins) } }.tint(Color.cobalt).accessibilityIdentifier("Are stoc") }
                 }
                 if id != nil, cuStoc, p.stoc { stoc }
                 if id != nil { Section { Button("Șterge produsul", systemImage: "trash", role: .destructive) { sterge = true }.disabled(l.merge) } }

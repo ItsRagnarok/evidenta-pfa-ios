@@ -19,11 +19,14 @@ final class Capturi: XCTestCase {
     private func el(_ a: XCUIApplication, _ t: String) -> XCUIElement { a.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
     private func buton(_ a: XCUIApplication, _ t: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR identifier == %@", t, t)).firstMatch }
     private func apare(_ e: XCUIElement, _ s: TimeInterval = 10, _ m: String = "", linie: UInt = #line) { XCTAssertTrue(e.waitForExistence(timeout: s), "nu apare: \(m.isEmpty ? e.description : m)", line: linie) }
-    /// Coboară până când elementul se poate apăsa. Bara cu butonul de jos și tastatura îl pot acoperi.
+    /// Coboară până când elementul se poate apăsa. Cu tastatura deschisă, rândul de sub ea pare la vedere, dar atingerea nu ajunge la el.
+    /// Un buton din bara de jos nu se mișcă la derulare, deci dacă a rămas pe loc și se poate apăsa, e bun așa.
     private func la(_ a: XCUIApplication, _ e: XCUIElement) {
-        for _ in 0..<10 {
-            let t = a.keyboards.firstMatch, sus = t.exists ? t.frame.minY - 90 : a.frame.maxY - 90
-            if e.exists, e.isHittable, e.frame.maxY < sus { return }
+        var inainte = CGFloat.infinity
+        for _ in 0..<12 {
+            let t = a.keyboards.firstMatch, acum = e.exists ? e.frame.minY : .infinity
+            if e.exists, e.isHittable, !t.exists || e.frame.maxY < t.frame.minY - 60 || abs(acum - inainte) < 2 { return }
+            inainte = acum
             if t.exists { a.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.45)).press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.28))) } else { a.swipeUp(velocity: .slow) }
             usleep(300_000)
         }
@@ -355,7 +358,7 @@ final class Capturi: XCTestCase {
         let a = porneste("-server", server, "-curat"), email = "cod.\(UUID().uuidString.prefix(8).lowercased())@exemplu.ro"
         let e = a.textFields["Emailul tău"]; apare(e, 60); XCTAssertFalse(a.buttons["Continuă cu emailul"].isEnabled)
         // Împărțirea celor 100 de lei e un exemplu, dar cifrele ies din calculul adevărat.
-        XCTAssertTrue(el(a, "51,53").exists || el(a, "51,5").exists); captura("Intrare")
+        XCTAssertTrue(el(a, "51,53").exists); captura("Intrare")
         e.prinde(); e.typeText(email); a.buttons["Continuă cu emailul"].tap()
         let c = a.textFields["Codul din email"]; apare(c, 30); XCTAssertTrue(el(a, email).exists); captura("Verifica")
         let bun = try await codul(server, email)
@@ -454,8 +457,8 @@ final class Capturi: XCTestCase {
         try parte("Emise"); try apas("Setările facturilor"); try apas("Clienți"); try astept("EXEMPLU SRL", 60); captura("Clienti"); buton(a, "EXEMPLU SRL").tap(); try astept("Facturat"); captura("Client"); inapoi(); _ = a.navigationBars["Clienți"].waitForExistence(timeout: 10); inapoi(); try apas("Produse și servicii"); try astept("Creare site", 60); captura("Produse"); buton(a, "Creare site").tap(); try cer(a.navigationBars["Creare site"].waitForExistence(timeout: 30)); captura("Produs"); inapoi(); _ = buton(a, "Creare site").waitForExistence(timeout: 10); inapoi(); inapoi()
         // Banii intrați din extras fără factură: factura se face din ei, rămâne plătită, iar încasarea îi ia numărul
         adauga(a, "Extras bancar"); try cer(a.buttons["importa-extras"].waitForExistence(timeout: 30)); let sn = a.buttons["Importă Studio Nord SRL"].firstMatch; la(a, sn); try cer(sn.exists, "încasarea din extras"); sn.tap(); try apas("importa-extras"); try cer(a.buttons["importa-extras"].waitForNonExistence(timeout: 30))
-        fila(a, "Facturi"); try parte("Plăți"); try astept("Încasări fără factură", 60); let fa = buton(a, "Fă factura"); la(a, fa); try cer(fa.exists, "nu se poate face factura"); captura("FacturiPlati-banca"); fa.tap(); try astept("Pentru încasarea de 6.500,00 lei", 60); pune("Nume sau CUI", "10000008"); try apas("Ia datele de la ANAF"); try astept("EXEMPLU SRL"); try apas("rand-"); pune("Produs sau serviciu", "Avans proiect"); try apas("Gata"); try astept("factura rămâne plătită"); captura("FacturaNoua-din-banca"); try emite("TC 0017"); try astept("Plăți primite", 60); a.navigationBars.buttons["Gata"].tap()
-        fila(a, "Registru"); let zi = el(a, "CN 88"); if !zi.waitForExistence(timeout: 10) { a.buttons["Luna precedentă"].tap() }; try astept("TC 0014"); for _ in 0..<2 where !el(a, "TC 0017").exists { a.swipeUp(); sleep(1); if !el(a, "TC 0017").exists { a.swipeDown(); a.buttons["Luna precedentă"].tap(); sleep(1) } }
+        fila(a, "Facturi"); try parte("Plăți"); try astept("Încasări fără factură", 60); let fa = buton(a, "Fă factura"); la(a, fa); try cer(fa.exists, "nu se poate face factura"); captura("FacturiPlati-banca"); fa.tap(); try astept("Pentru încasarea de 6.500,00 lei", 60); pune("Nume sau CUI", "10000008"); try apas("Ia datele de la ANAF"); try astept("EXEMPLU SRL"); try apas("rand-"); pune("Produs sau serviciu", "Avans proiect"); try apas("Gata"); try astept("factura rămâne plătită"); captura("FacturaNoua-din-banca"); try emite("TC 0017"); let pp = el(a, "Prin bancă"); _ = pp.waitForExistence(timeout: 20); la(a, pp); try cer(pp.exists, "plata nu e pe factură"); a.navigationBars.buttons["Gata"].tap()
+        fila(a, "Registru"); try astept("CN 88"); try astept("TC 0014"); for _ in 0..<2 where !el(a, "TC 0017").exists { a.swipeUp(); sleep(1); if !el(a, "TC 0017").exists { a.swipeDown(); a.buttons["Luna precedentă"].tap(); sleep(1) } }
         try cer(el(a, "TC 0017").exists, "încasarea din bancă nu a luat numărul facturii"); try cer(!el(a, "TC 0015").exists, "factura stornată e în registru")
     }
 

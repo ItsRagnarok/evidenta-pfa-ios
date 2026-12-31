@@ -60,7 +60,7 @@ struct FacturareView: View {
         }
     }
     private func comutator(_ t: String, _ d: String, _ v: Bool, _ pune: @escaping (Bool) -> Void) -> some View {
-        Toggle(isOn: Binding(get: { v }, set: { pune($0) })) { VStack(alignment: .leading, spacing: 2) { Text(t).fontWeight(.semibold).foregroundStyle(Color.scris); Text(d).font(.subheadline).foregroundStyle(Color.stins) } }.tint(Color.cobalt).accessibilityLabel(t)
+        Toggle(isOn: Binding(get: { v }, set: { pune($0) })) { VStack(alignment: .leading, spacing: 2) { Text(t).fontWeight(.semibold).foregroundStyle(Color.scris); Text(d).font(.subheadline).foregroundStyle(Color.stins) } }.tint(Color.cobalt).accessibilityIdentifier(t)
     }
     private func schimba(_ f: @escaping (inout Facturare) -> Void) {
         guard var x = depozit.facturare else { return }

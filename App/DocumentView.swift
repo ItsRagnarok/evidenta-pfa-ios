@@ -207,7 +207,7 @@ private struct Incaseaza: View {
                       subsol: inLei ? "Intră în registru ca venit." : "În registru intră suma în lei, cât ți-a ajuns în cont sau la cursul BNR din ziua plății.", eroare: $eroare) {
             if !inLei { CampBani(titlu: "Suma în lei", text: $lei) }
             if mod == .numerar, inLei {
-                Toggle(isOn: $chitanta) { VStack(alignment: .leading, spacing: 2) { Text("Fă și chitanța").fontWeight(.semibold); if let s = depozit.facturare?.seriiDe("chitanta").first { Text(s.text).font(.subheadline).foregroundStyle(Color.stins) } } }.tint(Color.cobalt).accessibilityLabel("Fă și chitanța")
+                Toggle(isOn: $chitanta) { VStack(alignment: .leading, spacing: 2) { Text("Fă și chitanța").fontWeight(.semibold); if let s = depozit.facturare?.seriiDe("chitanta").first { Text(s.text).font(.subheadline).foregroundStyle(Color.stins) } } }.tint(Color.cobalt).accessibilityIdentifier("Fă și chitanța")
             }
         } trece: { trece() }
         .onAppear { if !pregatita { pregatita = true; suma = Bani(f.rest).text; data = (depozit.facturare?.ziua(depozit.azi) ?? depozit.azi).date } }

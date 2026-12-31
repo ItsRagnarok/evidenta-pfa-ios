@@ -68,7 +68,7 @@ struct SetariView: View {
             if depozit.cont.stare != nil { NavigationLink { DispozitiveView() } label: { Rand("Dispozitive", dispozitive.map { $0 == 1 ? "Doar telefonul acesta" : "\($0) conectate" } ?? "Unde ești conectat", simbol: "iphone") }.accessibilityIdentifier("Dispozitive") }
             Toggle(isOn: Binding(get: { e.blocare }, set: { v in do { try depozit.modifica { $0.blocare = v } } catch { eroare = error.localizedDescription } })) {
                 VStack(alignment: .leading, spacing: 2) { Text("Blochează cu Face ID").fontWeight(.semibold); Text("Sau cu amprenta ori codul telefonului, la fiecare deschidere").font(.subheadline).foregroundStyle(Color.stins) }
-            }.tint(Color.cobalt).accessibilityLabel("Blochează cu Face ID")
+            }.tint(Color.cobalt).accessibilityIdentifier("Blochează cu Face ID")
         }
     }
     private var unelte: some View {
@@ -234,7 +234,7 @@ struct SituatieView: View {
         }
     }
     private func comutator(_ t: String, _ d: String?, _ v: Binding<Bool>) -> some View {
-        Toggle(isOn: v) { VStack(alignment: .leading, spacing: 2) { Text(t).fontWeight(.semibold).foregroundStyle(Color.scris); if let d { Text(d).font(.subheadline).foregroundStyle(Color.stins) } } }.tint(Color.cobalt).accessibilityLabel(t)
+        Toggle(isOn: v) { VStack(alignment: .leading, spacing: 2) { Text(t).fontWeight(.semibold).foregroundStyle(Color.scris); if let d { Text(d).font(.subheadline).foregroundStyle(Color.stins) } } }.tint(Color.cobalt).accessibilityIdentifier(t)
     }
     @ViewBuilder private func salariu(_ b: Binding<Evidenta>) -> some View {
         let an = depozit.an, lista = b.wrappedValue.angajari

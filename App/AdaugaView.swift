@@ -78,7 +78,7 @@ struct AdaugaView: View {
             if !plata, let f = potrivita { sugestie(f) }
             campuri
             if plata { deducere; efect } else {
-                Section { Toggle(isOn: $esteVenit) { VStack(alignment: .leading, spacing: 2) { Text("Este venit din activitate").fontWeight(.semibold); Text("Oprește pentru bani puși de tine sau împrumuturi").font(.footnote).foregroundStyle(Color.stins) } }.tint(Color.cobalt).accessibilityLabel("Este venit din activitate") }.listRowBackground(Color.card)
+                Section { Toggle(isOn: $esteVenit) { VStack(alignment: .leading, spacing: 2) { Text("Este venit din activitate").fontWeight(.semibold); Text("Oprește pentru bani puși de tine sau împrumuturi").font(.footnote).foregroundStyle(Color.stins) } }.tint(Color.cobalt).accessibilityIdentifier("Este venit din activitate") }.listRowBackground(Color.card)
             }
             if veche != nil {
                 Section { Button("Șterge operațiunea", role: .destructive) { confirmaStergere = true } } footer: { Text("După ce închizi luna, corectezi doar prin stornare.") }.listRowBackground(Color.card)
