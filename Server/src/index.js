@@ -440,7 +440,10 @@ async function raspunde(cerere, env) {
     // Aplicațiile arată intrarea cu email doar când emailurile chiar pleacă.
     case "GET /": return json({ serviciu: "ȚinCont", email: sePoate(env), ...(env.GOOGLE_APLICATIE ? { googleAplicatie: env.GOOGLE_CLIENT.split(",")[0] } : {}) });
     // De la ANAF, omul se întoarce în aplicația din browser, unde se vede în ce cont este. Codul stă după #, deci nu ajunge în jurnale.
-    case "GET /spv/gata": { const s = (n) => encodeURIComponent((u.searchParams.get(n) ?? "").slice(0, 4000)); return new Response(null, { status: 302, headers: { Location: `${u.origin}/app/#/spv/${s("code") || "refuzat"}/${s("state") || "-"}`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } }); }
+    case "GET /spv/gata": {
+      const s = (n, l = 4000) => encodeURIComponent((u.searchParams.get(n) ?? "").slice(0, l)), cod = s("code"), motiv = (u.searchParams.get("error") ?? "").replace(/[^\w.-]/g, "").slice(0, 60); if (!cod) console.error("anaf refuz la legare", motiv || "fără motiv", (u.searchParams.get("error_description") ?? "").slice(0, 200));
+      return new Response(null, { status: 302, headers: { Location: `${u.origin}/app/#/spv/${cod ? `${cod}/${s("state") || "-"}` : `refuzat/${motiv || "-"}`}`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+    }
     case "GET /gata": return u.searchParams.has("anulat") ? pagina("Plata nu s-a făcut", "Nu s-a luat niciun ban. Poți încerca din nou din aplicație.") : (await dupaPlata(env, u.searchParams.get("s")), pagina("Mulțumim!", "Contul tău este gata. Întoarce-te în aplicație."));
     case "POST /cod": return trimiteCod(cerere, env);
     case "POST /intra": return intra(cerere, env);

@@ -374,7 +374,16 @@ class LegareAnafEcran(private val cod: String, private val stare: String) : Ecra
         // Codul se folosește o singură dată: la reîncărcarea paginii doar se arată cum a rămas.
         if (!pornit) { pornit = true; if (cod == "gata") S.laDeschidere { S.iaFacturare(); gata = S.facturare?.anaf?.legat == true } else if (cod != "refuzat") S.laDeschidere { S.facturare = Facturare.dinJson(text("POST", "/spv/gata", corp("cod" to decodeURIComponent(cod), "stare" to stare).toString())); gata = true; window.history.replaceState(null, "", "#/spv/gata/-") } }
         if (gata) { gol("verified_user", "ANAF e legat", if (S.facturare?.trimiteSPV == false) "Pe fiecare factură ai butonul Trimite la ANAF. Dacă vrei să plece singure, pornești asta din Setările facturilor." else "De acum, fiecare factură pleacă singură în e-Factura, iar facturile de la furnizori vin singure la Facturi, Primite."); butonMare("Mergi la facturi") { du("facturi") } }
-        else if (!S.lucreaza) { gol("error_outline", "Legarea nu s-a terminat", if (cod == "refuzat") "ANAF nu a confirmat semnătura. Verifică să fie conectată la calculator și înregistrată în SPV." else "Pornește din nou legarea, din Setările facturilor."); butonMare("Încearcă din nou") { du("facturare") } }
+        else if (!S.lucreaza) {
+            if (cod == "refuzat") {
+                gol("error_outline", "ANAF nu a acceptat semnătura", if (stare == "access_denied" || stare == "-") "Se întâmplă din două motive. Le verifici pe rând." else "ANAF a răspuns: $stare. Încearcă din nou, iar dacă se repetă, scrie-ne.")
+                if (stare == "access_denied" || stare == "-") {
+                    grup("1. Semnătura nu a ajuns la ANAF") { pasi(listOf("Pornește programul semnăturii și conectează-te în el.", "Închide browserul de tot și deschide-l din nou.", "Când apare fereastra semnăturii, apasă Sign sau scrie PIN-ul, înainte să expire.")) }
+                    grup("2. Semnătura nu e înregistrată la ANAF", "Dacă ai reînnoit-o, se înregistrează din nou. Aprobarea poate dura câteva zile.") { pasi(listOf("Intră în SPV cu certificatul. Dacă nici acolo nu te lasă, aceasta e cauza.", "Ia documentul de confirmare a certificatului de la firma care ți-a dat semnătura.", "Pe anaf.ro, la Înregistrare utilizatori, alege Persoane juridice (și pentru PFA), apoi Înregistrare utilizatori cu certificat digital.")); linkuri(listOf(LinkGhid("Ghidul ANAF, cu poze", "https://static.anaf.ro/static/10/Anaf/Informatii_R/SPV/InregistrarePJ.pdf"), LinkGhid("Deschide SPV", "https://www.anaf.ro/spv"))) }
+                }
+            } else gol("error_outline", "Legarea nu s-a terminat", "Pornește din nou legarea, din Setările facturilor.")
+            butonMare("Încearcă din nou") { du("facturare") }
+        }
     }
 }
 private external fun decodeURIComponent(s: String): String
