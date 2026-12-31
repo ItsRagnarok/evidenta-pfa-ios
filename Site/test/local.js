@@ -1,4 +1,5 @@
 // Pornește pe calculator site-ul întreg: paginile din <folder>, site-ul și serverul, cu Google, BNR și Oblio de probă.
+import "./ziua.cjs";
 import { createServer } from "node:http"; import { createRequire } from "node:module"; import { readFileSync, existsSync, statSync } from "node:fs"; import { join, extname } from "node:path"; import { pathToFileURL } from "node:url";
 import site from "../worker.js"; import server from "../../Server/src/index.js";
 import { anafDeProba } from "../../Server/test/furnizori.js";

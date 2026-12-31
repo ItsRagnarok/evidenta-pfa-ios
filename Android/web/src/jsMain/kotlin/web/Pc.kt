@@ -44,7 +44,7 @@ fun Fel.et(text: String, fel: String = "n") = t("span", "et $fel", text)
 fun Fel.cifra(titlu: String, suma: Bani, detaliu: String, clasa: String) = div("cifra $clasa") { t("span", null, titlu); sumaMare(suma, "m32"); t("small", null, detaliu) }
 fun Fel.perechi(l: List<Pair<String, String>>) = e("dl", "perechi") { for ((a, b) in l) div { t("dt", null, a); t("dd", null, b) } }
 fun Fel.bt(text: String, simbol: String? = null, fel: String = "s", href: String? = null, activ: Boolean = true, eticheta: String? = null, apasa: (() -> Unit)? = null) =
-    e(if (href != null) "a" else "button", "bt $fel", "href" to href?.let { if (it.startsWith("/") || it.startsWith("http")) it else "#/$it" }, "type" to if (href == null) "button" else null, "disabled" to if (href == null && (!activ || S.lucreaza)) "" else null, "aria-label" to eticheta) { if (simbol != null) simbol(simbol); t("span", null, text); if (apasa != null) apasa(apasa) }
+    e(if (href != null) "a" else "button", "bt $fel", "href" to href?.let { if (it.startsWith("/") || it.startsWith("http")) it else if (it.startsWith("mailto:")) it else "#/$it" }, "target" to if (href?.startsWith("http") == true) "_blank" else null, "rel" to if (href?.startsWith("http") == true) "noopener noreferrer" else null, "type" to if (href == null) "button" else null, "disabled" to if (href == null && (!activ || S.lucreaza)) "" else null, "aria-label" to eticheta) { if (simbol != null) simbol(simbol); t("span", null, text); if (apasa != null) apasa(apasa) }
 fun Fel.ib(simbol: String, nume: String, href: String? = null, activ: Boolean = true, apasa: (() -> Unit)? = null) =
     e(if (href != null) "a" else "button", "ib", "href" to href?.let { "#/$it" }, "type" to if (href == null) "button" else null, "disabled" to if (activ) null else "", "aria-label" to nume, "title" to nume) { simbol(simbol); if (apasa != null) apasa(apasa) }
 fun Fel.prag(titlu: String, parte: Double, procent: String, detaliu: String) = div("prag") {
@@ -112,7 +112,7 @@ object Cautare {
         e("label") { simbol("search"); e("input", null, "type" to "text", "aria-label" to "Caută peste tot", "placeholder" to "Client, factură, sumă sau întrebare", "autocomplete" to "off") {
             nod.valoare = text; nod.aparut = { (it as HTMLInputElement).focus() }; la("input") { text = (it.target as HTMLInputElement).value; ales = 0 }
             la("keydown") { ev -> when ((ev as KeyboardEvent).key) { "ArrowDown" -> { ev.preventDefault(); if (tot.isNotEmpty()) ales = (ales + 1) % tot.size }; "ArrowUp" -> { ev.preventDefault(); if (tot.isNotEmpty()) ales = (ales + tot.size - 1) % tot.size }; "Enter" -> tot.getOrNull(ales)?.let { ev.preventDefault(); mergi(it) } } }
-        }; t("kbd", null, "Esc") }
+        }; t("kbd", null, "Esc"); e("button", "inchide5", "type" to "button") { +"Închide"; apasa { inchide() } } }
         div("rezultate") {
             var i = 0
             for ((t, l) in g) { t("h2", null, t); for (r in l) { val k = i++; e("button", if (k == ales) "ales" else null, "type" to "button") { simbol(r.simbol); div { t("b", null, r.titlu); if (r.detaliu.isNotEmpty()) t("small", null, r.detaliu) }; if (r.suma.isNotEmpty()) t("b", "nr2", r.suma); apasa { mergi(r) } } } }

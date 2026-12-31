@@ -3,7 +3,7 @@ const { chromium } = require("playwright"), assert = require("node:assert"), fs 
 const [U, P] = process.argv.slice(2); fs.mkdirSync(P, { recursive: true });
 const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, fullPage: toata });
 (async () => {
-  const b = await chromium.launch(), erori = []; globalThis.nav = b; globalThis.erori = erori;
+  const b = require("./ziua.cjs")(await chromium.launch()), erori = []; globalThis.nav = b; globalThis.erori = erori;
   const nou = async (o = {}) => {
     const c = await b.newContext({ locale: "ro-RO", viewport: { width: 840, height: 860 }, permissions: ["clipboard-read", "clipboard-write"], ...o });
     // În locul scriptului Google: un buton care dă un bilet semnat cu cheia de probă.

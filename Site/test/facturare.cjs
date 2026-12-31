@@ -2,7 +2,7 @@
 const { chromium, devices } = require("playwright"), assert = require("node:assert"), fs = require("node:fs"), { execFileSync } = require("node:child_process");
 const [U, P] = process.argv.slice(2); fs.mkdirSync(P, { recursive: true });
 (async () => {
-  const b = await chromium.launch(), erori = []; globalThis.nav = b;
+  const b = require("./ziua.cjs")(await chromium.launch()), erori = []; globalThis.nav = b;
   const c = await b.newContext({ locale: "ro-RO", timezoneId: "America/Los_Angeles", ...devices["iPhone 15"] }); await c.route(/accounts\.google\.com/, (r) => r.fulfill({ contentType: "text/javascript", body: "window.google={accounts:{id:{disableAutoSelect(){},initialize(){},renderButton(){}}}}" }));
   const p = await c.newPage(); p.setDefaultTimeout(9000); p.on("console", (m) => { if (m.type() === "error" && !/400|401|403|409|422|502/.test(m.text())) erori.push(m.text()); }); p.on("pageerror", (e) => erori.push("pagina: " + e.message));
   const camp = (n) => p.getByLabel(n, { exact: true }).first(), but = (n) => p.getByRole("button", { name: n }).first(), scrie = (t) => p.getByText(t).first().waitFor(), du = (r) => p.goto(`${U}/app/#/${r}`), poza = async (n) => { assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n} iese din ecran`); await p.waitForTimeout(150); await p.screenshot({ path: `${P}/${n}.png`, fullPage: true }); };

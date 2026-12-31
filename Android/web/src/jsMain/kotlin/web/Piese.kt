@@ -17,6 +17,10 @@ abstract class Ecran {
     /** Se completează și se salvează: în stânga sus scrie „Renunță”, ca pe iPhone. */
     open val cuRenunta get() = false
     open fun Fel.actiuni() {}
+    /** Pe telefon: rândul de sub titlu și bara lipită jos, cu butonul principal. */
+    open val subTel: String? get() = null
+    open val areJos get() = false
+    open fun Fel.jos() {}
     /** Pe calculator: rândul de sub titlu, butoanele din dreapta și conținutul, dacă diferă de cele de pe telefon. */
     open val sub: String? get() = null
     open val inapoiPc: String? get() = inapoi
@@ -27,7 +31,7 @@ abstract class Ecran {
     abstract fun Fel.continut()
 }
 
-class Dialog(val titlu: String?, val text: String? = null, val buton: String? = null, val periculos: Boolean = false, val inchide: String = "Renunță", val da: () -> Unit = {}, val continut: (Fel.() -> Unit)? = null)
+class Dialog(val titlu: String?, val text: String? = null, val buton: String? = null, val periculos: Boolean = false, val inchide: String = "Renunță", val da: () -> Unit = {}, /** Pe telefon urcă de jos și nu are butoanele obișnuite. */ val foaie: String? = null, val continut: (Fel.() -> Unit)? = null)
 fun confirma(titlu: String, text: String, buton: String, periculos: Boolean = true, da: () -> Unit) { S.dialog = Dialog(titlu, text, buton, periculos, da = da) }
 
 fun Fel.grup(titlu: String? = null, subsol: String? = null, f: (Fel.() -> Unit)? = null) = e("section", "grup") {

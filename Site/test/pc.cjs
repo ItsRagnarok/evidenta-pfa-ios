@@ -2,7 +2,7 @@
 const { chromium } = require("playwright"), assert = require("node:assert"), fs = require("node:fs");
 const [U, P] = process.argv.slice(2); fs.mkdirSync(P, { recursive: true });
 (async () => {
-  const b = await chromium.launch(), erori = []; globalThis.nav = b;
+  const b = require("./ziua.cjs")(await chromium.launch()), erori = []; globalThis.nav = b;
   const context = async (o = {}) => { const c = await b.newContext({ locale: "ro-RO", viewport: { width: 1440, height: 980 }, ...o }); await c.route(/accounts\.google\.com/, (r) => r.fulfill({ contentType: "text/javascript", body: `window.google={accounts:{id:{disableAutoSelect(){},initialize(){},renderButton(e){const b=document.createElement("button");b.textContent="Continuă cu Google";b.style.cssText="width:100%;height:46px;border:1px solid #dadce0;border-radius:23px;text-align:center;background:#fff;color:#222";e.append(b)}}}}` })); return c; };
   const pagina = async (c) => { const p = await c.newPage(); p.setDefaultTimeout(9000); p.on("console", (m) => { if (m.type() === "error" && !/ERR_FAILED|400|401|403|409|412|422|502/.test(m.text())) erori.push(m.text()); }); p.on("pageerror", (e) => erori.push("pagina: " + e.message)); return p; };
   const c = await context(), p = await pagina(c), mesaj = async () => (await fetch(U + "/test/email")).json();
