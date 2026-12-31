@@ -14,7 +14,7 @@ async function web(cerere, env, u) {
   if (cerere.headers.get("X-TinCont") !== "1" || (cerere.headers.get("Origin") ?? u.origin) !== u.origin) return eroare(403, "Cerere refuzată.");
   const spreServer = (c, token, corp) => {
     const h = new Headers();
-    for (const k of ["Content-Type", "Content-Length", "CF-Connecting-IP"]) if (cerere.headers.has(k) && !(corp !== undefined && k === "Content-Length")) h.set(k, cerere.headers.get(k));
+    for (const k of ["Content-Type", "Content-Length", "CF-Connecting-IP", "X-Cont"]) if (cerere.headers.has(k) && !(corp !== undefined && k === "Content-Length")) h.set(k, cerere.headers.get(k));
     if (token) h.set("Authorization", `Bearer ${token}`);
     return env.API.fetch(new Request(u.origin + c + u.search, { method: metoda, headers: h, body: corp ?? (metoda === "GET" || metoda === "HEAD" ? undefined : cerere.body), redirect: "manual", duplex: "half" }));
   };
@@ -26,6 +26,8 @@ async function web(cerere, env, u) {
   }
   const token = citeste(cerere, SESIUNE);
   if (!/^[0-9a-f]{64}$/.test(token ?? "")) return eroare(401, "Intră în cont.");
+  // Cookie-ul e comun tuturor filelor. O pagină care schimbă ceva trebuie să spună pentru ce cont, altfel ar putea scrie în al altuia.
+  if (metoda !== "GET" && !cerere.headers.get("X-Cont")) return eroare(403, "Aplicația s-a actualizat. Reîncarcă pagina.");
   if (cale.startsWith("/curs/")) return curs(cale.slice(6));
   if (cale === "/oblio" || cale.startsWith("/oblio/")) return oblio(cerere, env, u, cale.slice(6), token);
   const r = await spreServer(cale, token);
@@ -53,7 +55,7 @@ async function curs(ce) {
 
 /** Oblio nu răspunde direct paginilor web. Cheia omului stă doar în browserul lui, într-un cookie, și trece pe aici fără să fie păstrată. */
 async function oblio(cerere, env, u, cale, token) {
-  const cont = await env.API.fetch(new Request(u.origin + "/cont", { headers: { Authorization: `Bearer ${token}` } }));
+  const cont = await env.API.fetch(new Request(u.origin + "/cont", { headers: { Authorization: `Bearer ${token}`, ...(cerere.headers.get("X-Cont") ? { "X-Cont": cerere.headers.get("X-Cont") } : {}) } }));
   if (!cont.ok) return cont;
   const email = (await cont.json()).email;
   const cheama = async (c, o) => {
@@ -136,7 +138,7 @@ export default {
     const u = new URL(cerere.url), p = u.pathname;
     if (p === "/gata" && citeste(cerere, "tincont-web") === "1") {
       // Serverul citește întâi plata de la Stripe, ca pagina să se deschidă cu contul deja pornit.
-      try { await env.API.fetch(new Request(u.origin + p + u.search)); } catch {}
+      try { await env.API.fetch(new Request(u.origin + p + u.search, { headers: { "CF-Connecting-IP": cerere.headers.get("CF-Connecting-IP") ?? "" } })); } catch {}
       return Response.redirect(`${u.origin}/app/#/${u.searchParams.has("anulat") ? "abonament" : "acasa"}`, 302);
     }
     if (p.startsWith("/api/") || p === "/gata") return env.API.fetch(new Request(u.origin + (p === "/gata" ? p : p.slice(4)) + u.search, cerere));

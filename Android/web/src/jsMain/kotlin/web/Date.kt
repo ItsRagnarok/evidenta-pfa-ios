@@ -15,7 +15,7 @@ class EroareCuMesaj(m: String) : Exception(m)
 class Refuz(val cod: Int, m: String, /** Ce a mai spus serverul, pe lângă mesaj. */ val date: JsonObject? = null) : Exception(m)
 val Throwable.mesaj get() = if (this is EroareCuMesaj || this is Refuz || this is EroareRegistru || this is EroareExtras) message!! else "Ceva nu a mers. Încearcă din nou."
 
-data class StareCont(val email: String, val accesPana: Long, val abonament: Boolean, val seOpreste: Boolean, val stare: String?, val anual: Boolean, val seTaxeaza: Long, val admin: Boolean = false)
+data class StareCont(val email: String, val accesPana: Long, val abonament: Boolean, val seOpreste: Boolean, val stare: String?, val anual: Boolean, val seTaxeaza: Long, val admin: Boolean = false, val id: String? = null)
 fun acum() = (kotlin.js.Date.now() / 1000).toLong()
 
 /** Vorbește cu serverul prin adresa site-ului. Cheia contului stă într-un cookie pe care pagina nu îl poate citi. */
@@ -25,10 +25,13 @@ object Server {
         val antete: dynamic = js("({})")
         antete["X-TinCont"] = "1"
         if (corp != null) antete["Content-Type"] = tip
+        S.cont?.id?.let { antete["X-Cont"] = it }
         val r = try { window.fetch("/web$cale", RequestInit(method = metoda, headers = antete, body = corp, cache = "no-store".asDynamic())).await() } catch (_: Throwable) { throw EroareCuMesaj("Nu ai internet sau serverul nu răspunde. Nu s-a pierdut nimic, încearcă din nou.") }
         if (r.ok) return r
         val j = try { Json.parseToJsonElement(r.text().await()).jsonObject } catch (_: Throwable) { null }; val m = j?.get("eroare")?.jsonPrimitive?.contentOrNull
         if (r.status == 401.toShort()) S.iesit()
+        // În altă filă s-a intrat în alt cont. Tot ce e pe ecran aici e al celui dinainte, deci pagina o ia de la capăt.
+        if (j?.get("altCont") != null) { reincarca("În acest browser ai intrat în alt cont."); awaitCancellation() }
         throw Refuz(r.status.toInt(), m ?: "Serverul nu a putut răspunde acum. Încearcă mai târziu.", j)
     }
     suspend fun cere(metoda: String, cale: String, corp: JsonObject? = null) = Json.parseToJsonElement(brut(metoda, cale, corp?.toString()).text().await()).jsonObject
@@ -94,7 +97,7 @@ object S {
 
     fun iesit() { dinPrimita = null; laPrimite = false; cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
-    fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true) }
+    fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true, c["id"]?.jsonPrimitive?.contentOrNull); if (!previzualizare) anuntaFilele() }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */
     suspend fun improspateaza() {
         if (previzualizare) return
@@ -197,6 +200,19 @@ object S {
 }
 
 private external fun encodeURIComponent(s: String): String
+
+/** Golește tot și reîncarcă pagina, ca nimic din contul dinainte să nu rămână în memorie. Mesajul se arată după. */
+fun reincarca(mesaj: String?) {
+    S.iesit(); uitaEcranul(); try { if (mesaj != null) window.sessionStorage.setItem("mesaj", mesaj) } catch (_: Throwable) { }
+    window.history.replaceState(null, "", "#/acasa"); window.location.reload()
+}
+fun mesajDupaReincarcare() { try { window.sessionStorage.getItem("mesaj")?.let { window.sessionStorage.removeItem("mesaj"); S.spune(it) } } catch (_: Throwable) { } }
+/** Celelalte file află imediat că aici s-a schimbat contul. */
+private val file: dynamic = try { js("globalThis.BroadcastChannel ? new BroadcastChannel('cont') : null") } catch (_: Throwable) { null }
+private var anuntat: String? = null
+private fun anuntaFilele() { val id = S.cont?.id; if (id != anuntat) { anuntat = id; file?.postMessage(id ?: "") } }
+fun anuntaIesirea() { anuntat = null; file?.postMessage("") }
+fun ascultaFilele() { file?.onmessage = { m: dynamic -> val id = m.data as? String; if (S.cont != null && !S.previzualizare && id != S.cont?.id) reincarca(if (id.isNullOrEmpty()) "Ai ieșit din cont în altă filă." else "În acest browser ai intrat în alt cont.") } }
 
 /** Cursul oficial, luat prin site pentru că BNR nu răspunde direct paginilor web. Pleacă doar anul. */
 suspend fun cursBNR(moneda: String, zi: Zi): CursBNR? {

@@ -62,7 +62,6 @@ fun Fel.pagina() {
     when {
         !S.pornita -> div("pornire") { logo(); if (S.eroare != null) { t("p", null, S.eroare!!); buton("Încearcă din nou", plin = true) { S.eroare = null; porneste() } } else t("p", null, "Se deschide evidența ta…") }
         S.cont == null -> intrare()
-        ruta.startsWith("telefon/") -> intrarePeTelefon(ruta.removePrefix("telefon/"))
         S.eroareCitire != null -> div("pornire") { gol("error_outline", "Evidența nu poate fi citită", "Datele tale sunt neatinse în cont. ${S.eroareCitire}") }
         // Întâi cardul, apoi 24 de ore gratuite. Dacă plata nu trece, contul stă închis până se plătește.
         S.abonare == StareAbonament.nou -> cardIntai()
@@ -120,7 +119,7 @@ private fun Fel.principal() {
 fun porneste() {
     S.lucru.launch {
         try { S.improspateaza() } catch (e: Throwable) { if (e !is Refuz || e.cod != 401) { console.error(e); S.eroare = e.mesaj; deseneaza(); return@launch } }
-        S.pornita = true; deseneaza()
+        S.pornita = true; mesajDupaReincarcare(); ascultaFilele(); deseneaza()
         dinEmail?.let { dinEmail = null; intraDinEmail(it) }
         S.verificaOblio()
     }

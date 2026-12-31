@@ -25,7 +25,7 @@ globalThis.fetch = async (url, o) => {
   if (p[0] === "checkout") return Response.json({ url: "https://checkout.stripe.com/x" });
   if (p[0] === "billing_portal") return Response.json({ url: "https://billing.stripe.com/x" });
   if (p[0] === "charges") return Response.json({ data: st.plati });
-  if (p[0] === "refunds") { st.plati.find((x) => x.id === corp.charge).refunded = true; return Response.json({}); }
+  if (p[0] === "refunds") { if (corp.charge) st.plati.find((x) => x.id === corp.charge).refunded = true; return Response.json({}); }
   const a = st.abonamente[p[1]];
   if (!a) return Response.json({ error: { code: "resource_missing" } }, { status: 404 });
   if (o.method === "DELETE") a.status = "canceled";
@@ -86,6 +86,35 @@ test("prea multe coduri cerute sunt oprite", async () => {
   for (let i = 0; i < 5; i++) assert.equal((await cere("POST", "/cod", { corp: { email: "m@exemplu.ro" } })).cod, 200);
   assert.equal((await cere("POST", "/cod", { corp: { email: "m@exemplu.ro" } })).cod, 429);
 });
+test("un străin nu blochează intrarea omului și nu ghicește codul la nesfârșit", async () => {
+  const de = (ip, m, c, corp) => cere(m, c, { corp, antet: { "CF-Connecting-IP": ip } }), cod = (ip, email = "tinta@exemplu.ro") => de(ip, "POST", "/cod", { email }), intra = (ip, cod) => de(ip, "POST", "/intra", { email: "tinta@exemplu.ro", cod });
+  for (let i = 0; i < 5; i++) assert.equal((await cod("9.9.9.9")).cod, 200); assert.equal((await cod("9.9.9.9")).cod, 429); assert.equal((await cod("5.5.5.5")).cod, 200, "omul își primește codul");
+  const bun = emailuri.at(-1).subject.slice(0, 6), gresit = bun === "000000" ? "000001" : "000000"; assert.equal((await intra("5.5.5.5", bun)).cod, 200);
+  // 10 greșeli pe zi din același loc, 20 de oriunde, chiar dacă cere mereu alt cod
+  const incearca = async (ip, n) => { let k = 0; for (let i = 0; i < n; i++) { if (i % 5 === 0) await env.DB.prepare("DELETE FROM limite WHERE cheie LIKE 'cod%' OR cheie LIKE 'intra-ip%'").run(), await cod(ip); if ((await intra(ip, "x")).cod === 403) k++; } return k; };
+  assert.equal(await incearca("9.9.9.9", 15), 10); assert.equal(await incearca("8.8.8.8", 15), 10); await cod("7.7.7.7"); assert.equal((await intra("7.7.7.7", emailuri.at(-1).subject.slice(0, 6))).cod, 429);
+  // La IPv6 se numără rețeaua de acasă, nu fiecare adresă din ea
+  await env.DB.prepare("DELETE FROM limite").run(); let plecate = 0; for (let i = 0; i < 25; i++) if ((await cod(`2a02:2f0::${i.toString(16)}:1`, `v6-${i}@exemplu.ro`)).cod === 200) plecate++; assert.equal(plecate, 20); assert.equal((await cod("2a02:2f0:0:1::1", "v6-x@exemplu.ro")).cod, 200, "altă rețea");
+});
+test("cererea făcută pentru alt cont e refuzată, oricare ar fi cheia", async () => {
+  const a = await cont("fila-a@exemplu.ro"), b = await cont("fila-b@exemplu.ro"), pune = (token, x, n) => cere("PUT", "/evidenta", { token, corp: { baza: 0, date: evidenta(n) }, antet: { "X-Cont": x } });
+  assert.match(a.cont.id, /^[\w-]{36}$/); assert.notEqual(a.cont.id, b.cont.id); const r = await pune(b.token, a.cont.id, "A"); assert.equal(r.cod, 412); assert.equal(r.j.altCont, true);
+  for (const [m, c] of [["GET", "/cont"], ["GET", "/evidenta"], ["PUT", "/documente/1"], ["GET", "/facturi"], ["DELETE", "/cont"]]) assert.equal((await cere(m, c, { token: b.token, antet: { "X-Cont": a.cont.id }, ...(m === "PUT" ? { brut: "%PDF" } : {}) })).cod, 412, c);
+  assert.equal((await cere("GET", "/evidenta", { token: b.token })).j.revizie, 0); assert.equal((await pune(b.token, b.cont.id, "B")).cod, 200);
+});
+test("ieșirea de peste tot lasă conectat doar dispozitivul de aici", async () => {
+  const a = await cont("pierdut@exemplu.ro"), b = await cont("pierdut@exemplu.ro"), c = await cont("altul@exemplu.ro"); assert.equal((await cere("POST", "/iesire-peste-tot", { token: b.token })).j.iesite, 1);
+  assert.deepEqual([(await cere("GET", "/cont", { token: a.token })).cod, (await cere("GET", "/cont", { token: b.token })).cod, (await cere("GET", "/cont", { token: c.token })).cod], [401, 200, 200]);
+});
+test("al doilea abonament pe același cont se oprește singur, cu banii înapoi", async () => {
+  const a = await abonat("dublu@exemplu.ro"), id = await idCont("dublu@exemplu.ro"), nou = (n, cont, status = "active") => { st.abonamente[n] = { id: n, customer: "cus_2", status, start_date: acum(), latest_invoice: `in_${n}`, metadata: { cont }, items: { data: [{ current_period_start: acum(), current_period_end: acum() + 365 * 86400 }] } }; st.facturi[`in_${n}`] = { id: `in_${n}`, status: "paid", payments: { data: [{ status: "paid", amount_paid: 24999, payment: { type: "payment_intent", payment_intent: `pi_${n}` } }] } }; return anunt({ type: "customer.subscription.created", data: { object: { id: n } } }); };
+  st.cereri.length = 0; assert.equal((await nou("sub_in_plus", id)).cod, 200); assert.equal(st.abonamente.sub_in_plus.status, "canceled"); assert.equal(st.abonamente.sub_dublu.status, "active"); assert.deepEqual(st.cereri.filter((x) => x.cale === "refunds").map((x) => x.corp.payment_intent), ["pi_sub_in_plus"]);
+  assert.equal((await env.DB.prepare("SELECT abonament FROM conturi WHERE id = ?").bind(id).first()).abonament, "sub_dublu"); assert.equal((await env.DB.prepare("SELECT suma FROM incasari WHERE id = 'retur:pi_sub_in_plus'").first()).suma, -24999);
+  // Plata terminată după ștergerea contului
+  await nou("sub_orfan", "00000000-0000-0000-0000-000000000000"); assert.equal(st.abonamente.sub_orfan.status, "canceled");
+  // După ce primul se termină, unul nou e bun
+  st.abonamente.sub_dublu.status = "canceled"; await anunt({ type: "customer.subscription.deleted", data: { object: { id: "sub_dublu" } } }); await nou("sub_nou", id); assert.equal(st.abonamente.sub_nou.status, "active"); assert.equal((await cere("GET", "/cont", { token: a.token })).j.stare, "activ");
+});
 test("evidența se salvează criptat și nu se suprascrie din greșeală", async () => {
   const { token } = await cont("e@exemplu.ro");
   assert.deepEqual((await cere("GET", "/evidenta", { token })).j, { revizie: 0, date: null });
@@ -144,6 +173,7 @@ test("anunțurile false de la Stripe sunt refuzate", async () => {
 });
 test("retragerea în 14 zile întoarce banii o singură dată", async () => {
   const { token, sub } = await abonat("r@exemplu.ro"); await expira("r@exemplu.ro");
+  st.cereri.length = 0;
   st.plati = [{ id: "ch_1", paid: true, refunded: false, amount: 24900 }];
   assert.equal((await cere("POST", "/retragere", { token })).j.intors, 24900); assert.equal(st.abonamente[sub].status, "canceled");
   assert.equal((await cere("POST", "/retragere", { token })).cod, 404); assert.equal(st.cereri.filter((x) => x.cale === "refunds").length, 1);
@@ -206,19 +236,6 @@ test("fără R2, documentele stau în bază, separate și întregi", async () =>
     assert.equal((await cere("PUT", "/documente/6", { token: a.token, brut: Buffer.concat([Buffer.from("%PDF"), Buffer.alloc(5_000_000)]) })).cod, 413);
     await cere("DELETE", "/cont", { token: a.token }); assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM bucati").first()).n, 0);
   } finally { env.DOCUMENTE = r2; }
-});
-
-test("intrarea pe iPhone prin browser: codul e legat de aplicația care l-a cerut și merge o singură dată", async () => {
-  const a = await cont("ana@iphone.ro"), b = await cont("ion@iphone.ro"), secret = "s".repeat(43), sha = (x) => createHash("sha256").update(x).digest("hex");
-  assert.equal((await cere("POST", "/telefon", { corp: { provocare: sha(secret) } })).cod, 401); assert.equal((await cere("POST", "/telefon", { token: a.token, corp: { provocare: "x" } })).cod, 400);
-  const cod = async (t = a.token) => (await cere("POST", "/telefon", { token: t, corp: { provocare: sha(secret) } })).j.cod, intra = (cod, s = secret) => cere("POST", "/telefon/intra", { corp: { cod, secret: s, dispozitiv: "iPhone" } });
-  const c = await cod(), [d, s] = c.split("."), date = JSON.parse(Buffer.from(d, "base64url"));
-  assert.equal(date.e, "ana@iphone.ro");
-  const deIon = Buffer.from(JSON.stringify({ ...date, c: JSON.parse(Buffer.from((await cod(b.token)).split(".")[0], "base64url")).c })).toString("base64url");
-  for (const x of [["", secret], [d, secret], [`${deIon}.${s}`, secret], [c, "alt secret"], [c, ""]]) assert.equal((await intra(...x)).cod, 403);
-  const r = await intra(c); assert.equal(r.cod, 200); assert.equal(r.j.cont.email, "ana@iphone.ro"); assert.equal((await cere("GET", "/cont", { token: r.j.token })).cod, 200);
-  assert.equal((await intra(c)).cod, 403, "a doua oară nu mai merge");
-  const real = Date.now; const vechi = await cod(); Date.now = () => real() + 301_000; try { assert.equal((await intra(vechi)).cod, 403, "expiră"); } finally { Date.now = real; }
 });
 
 // Cardul întâi: 24 de ore gratuite, apoi taxarea singură

@@ -48,6 +48,9 @@ export function dinAnaf(x) {
   const atentie = !mesaj && x.stare_inactiv?.statusInactivi ? "ANAF te arată ca inactiv fiscal. Verifică în SPV ce trebuie depus." : null, caen = curat(g.cod_CAEN);
   return { cui: String(g.cui), denumire: curat(g.denumire), nume: numeFrumos(g.denumire), forma, regCom, adresa: curat(g.adresa).slice(0, 300), caen: /^\d{3,4}$/.test(caen) && Number(caen) ? caen : "", deLa: /^\d{4}-\d\d-\d\d$/.test(g.data_inregistrare ?? "") ? g.data_inregistrare : "", potrivit: !mesaj, ...(mesaj ?? atentie ? { mesaj: mesaj ?? atentie } : {}) };
 }
+const COMUNE = /^(PFA|PERSOANA|FIZICA|AUTORIZATA|INTREPRINDERE|INTREPRINDEREA|INDIVIDUALA|FAMILIALA|CABINET|CABINETUL|INDIVIDUAL|MEDICAL|AVOCAT|AVOCATURA|BIROU|SRL|DE)$/;
+/** Numele scris pe factură și cel de la ANAF au măcar un cuvânt propriu comun? Fără cuvinte proprii nu avem ce compara. */
+export const seamana = (a, b) => { const c = (x) => fara(x).split(/[^A-Z0-9]+/).filter((y) => y.length > 2 && !COMUNE.test(y)), x = c(a), y = c(b); return !x.length || !y.length || x.some((z) => y.includes(z)); };
 export const cautaFirma = async (cui, azi, Eroare) => dinAnaf(await intreabaAnaf(cui, azi, Eroare));
 export async function intreabaAnaf(cui, azi, Eroare) {
   const c = String(cui ?? "").toUpperCase().replace(/^\s*RO/, "").replace(/\D/g, "");

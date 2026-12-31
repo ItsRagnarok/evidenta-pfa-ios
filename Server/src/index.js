@@ -60,6 +60,12 @@ async function limiteaza(env, cheie, maxim, secunde) {
   if (r.n > maxim) throw new Eroare(429, "Prea multe încercări. Așteaptă puțin și încearcă din nou.");
 }
 
+/** De unde vine cererea, ca amprentă. La IPv6 o casă are o rețea /64 întreagă, deci numărăm rețeaua, nu adresa. */
+const deUnde = (cerere) => {
+  let a = (cerere.headers.get("CF-Connecting-IP") ?? "").toLowerCase();
+  if (a.includes(":") && !a.includes(".")) { const [x, y] = a.split("::"), s = x ? x.split(":") : [], d = y ? y.split(":") : []; a = (y === undefined ? s : [...s, ...Array(Math.max(0, 8 - s.length - d.length)).fill("0"), ...d]).slice(0, 4).map((p) => p.replace(/^0+(?=.)/, "")).join(":"); }
+  return sha(a);
+};
 async function corp(cerere, maxim = 20_000) {
   const b = await octeti(cerere, maxim);
   try { const x = JSON.parse(new TextDecoder().decode(b)); if (x && typeof x === "object") return x; } catch {}
@@ -116,7 +122,7 @@ async function verificaGoogle(env, bilet) {
 }
 async function intraGoogle(cerere, env) {
   const x = await corp(cerere);
-  await limiteaza(env, `intra-ip:${await sha(cerere.headers.get("CF-Connecting-IP") ?? "")}`, 60, ORA);
+  await limiteaza(env, `intra-ip:${await deUnde(cerere)}`, 60, ORA);
   const g = await verificaGoogle(env, x.bilet), email = emailCurat(g.email), t = acum();
   // Un bilet se folosește o singură dată.
   try { await limiteaza(env, `bilet:${await sha(x.bilet)}`, 1, ORA); } catch { throw new Eroare(403, "Biletul Google a fost deja folosit. Încearcă din nou."); }
@@ -131,24 +137,6 @@ async function intraGoogle(cerere, env) {
   }
   return sesiuneNoua(env, c, x.dispozitiv);
 }
-// Intrarea pe iPhone prin browser: pagina dă un cod bun 5 minute și o singură dată, legat de un secret pe care îl știe doar aplicația care l-a cerut.
-async function codTelefon(cerere, env, c) {
-  const p = String((await corp(cerere)).provocare ?? "");
-  if (!/^[0-9a-f]{64}$/.test(p)) throw new Eroare(400, "Cerere greșită.");
-  const d = btoa(String.fromCharCode(...text.encode(JSON.stringify({ c: c.id, e: c.email, p, x: acum() + 300 })))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  return json({ cod: `${d}.${await hmac(env.CHEIE_DATE, `telefon:${d}`)}` });
-}
-async function intraTelefon(cerere, env) {
-  const x = await corp(cerere), [d, s] = String(x.cod ?? "").split("."), nu = () => new Eroare(403, "Codul de intrare nu este bun sau a expirat. Încearcă din nou.");
-  await limiteaza(env, `intra-ip:${await sha(cerere.headers.get("CF-Connecting-IP") ?? "")}`, 60, ORA);
-  if (!d || !s || !egale(s, await hmac(env.CHEIE_DATE, `telefon:${d}`))) throw nu();
-  const v = dinJWT(d);
-  if (v.x < acum() || v.p !== await sha(String(x.secret ?? ""))) throw nu();
-  try { await limiteaza(env, `bilet:${s}`, 1, ORA); } catch { throw nu(); }
-  const c = await env.DB.prepare("SELECT * FROM conturi WHERE id = ?").bind(v.c).first();
-  if (!c) throw nu();
-  return sesiuneNoua(env, c, x.dispozitiv);
-}
 async function sesiuneNoua(env, cont, dispozitiv) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32))), t = acum();
   await env.DB.prepare("INSERT INTO sesiuni (amprenta, cont, dispozitiv, creata, folosita) VALUES (?, ?, ?, ?, ?)").bind(await sha(token), cont.id, String(dispozitiv ?? "Telefon").slice(0, 60), t, t).run();
@@ -156,13 +144,16 @@ async function sesiuneNoua(env, cont, dispozitiv) {
 }
 
 const FARA_SFARSIT = 4102444800;
-const vedere = (env, c, revizie) => esteAdmin(env, c) ? { email: c.email, admin: true, stare: "activ", plan: "anual", seTaxeaza: 0, accesPana: FARA_SFARSIT, proba: false, abonament: true, seOpreste: false, revizie } : ({ email: c.email, stare: stareCont(c), plan: c.plan ?? null, seTaxeaza: c.taxare ?? 0, accesPana: Math.max(c.proba_pana, c.platit_pana), proba: c.platit_pana <= acum(), abonament: c.platit_pana > acum(), seOpreste: !!c.se_opreste, revizie });
+/** id: pagina îl trimite înapoi la fiecare cerere, ca o filă rămasă pe alt cont să nu poată citi sau scrie în acesta. */
+const vedere = (env, c, revizie) => esteAdmin(env, c) ? { id: c.id, email: c.email, admin: true, stare: "activ", plan: "anual", seTaxeaza: 0, accesPana: FARA_SFARSIT, proba: false, abonament: true, seOpreste: false, revizie } : ({ id: c.id, email: c.email, stare: stareCont(c), plan: c.plan ?? null, seTaxeaza: c.taxare ?? 0, accesPana: Math.max(c.proba_pana, c.platit_pana), proba: c.platit_pana <= acum(), abonament: c.platit_pana > acum(), seOpreste: !!c.se_opreste, revizie });
 const revizia = async (env, id) => (await env.DB.prepare("SELECT revizie FROM evidente WHERE cont = ?").bind(id).first())?.revizie ?? 0;
 
 async function autentifica(cerere, env) {
   const t = /^Bearer ([0-9a-f]{64})$/.exec(cerere.headers.get("Authorization") ?? "")?.[1];
   const c = t && await env.DB.prepare("SELECT c.*, s.amprenta AS sesiune, s.folosita FROM sesiuni s JOIN conturi c ON c.id = s.cont WHERE s.amprenta = ?").bind(await sha(t)).first();
   if (!c || c.folosita < acum() - 180 * ZI) throw new Eroare(401, "Intră din nou în cont.");
+  // Cine spune pentru ce cont lucrează primește și scrie doar în contul acela.
+  const pentru = cerere.headers.get("X-Cont"); if (pentru && pentru !== c.id) throw new Eroare(412, "În acest browser ai intrat între timp în alt cont. Reîncarcă pagina.", { altCont: true });
   if (c.folosita < acum() - ZI) await env.DB.prepare("UPDATE sesiuni SET folosita = ? WHERE amprenta = ?").bind(acum(), c.sesiune).run();
   return c;
 }
@@ -186,8 +177,11 @@ async function anunta(env, catre, cheie, m) {
 
 async function trimiteCod(cerere, env) {
   const x = await corp(cerere), email = emailCurat(x.email);
-  await limiteaza(env, `cod-ip:${await sha(cerere.headers.get("CF-Connecting-IP") ?? "")}`, 20, ORA);
-  await limiteaza(env, `cod:${email}`, 5, ORA);
+  await limiteaza(env, `cod-ip:${await deUnde(cerere)}`, 20, ORA);
+  // Un străin care cere coduri pentru altcineva își termină limita lui, nu pe a omului. Pe zi, adresa are și un plafon al ei.
+  await limiteaza(env, `cod:${email}:${await deUnde(cerere)}`, 5, ORA); await limiteaza(env, `cod-zi:${email}`, 30, ZI);
+  // Adresele fără cont au împreună un plafon, ca nimeni să nu trimită mesaje în masă de pe domeniul nostru.
+  if (!await env.DB.prepare("SELECT 1 FROM conturi WHERE email = ?").bind(email).first()) try { await limiteaza(env, "coduri-noi", 300, ORA); } catch (e) { console.error("prea multe coduri pentru adrese noi"); throw e; }
   // Fără rest la împărțire: fiecare cod e la fel de probabil.
   let n; do { n = crypto.getRandomValues(new Uint32Array(1))[0]; } while (n >= 4_294_000_000);
   const cod = String(n % 1_000_000).padStart(6, "0");
@@ -195,16 +189,19 @@ async function trimiteCod(cerere, env) {
     .bind(email, await hmac(env.CHEIE_DATE, `${email}:${cod}`), acum() + 600).run();
   try {
     await trimite(env, email, EMAILURI.cod(email, cod, x.buton === "da"));
-  } catch (e) { console.error("email", e?.code ?? e?.message); throw new Eroare(502, "Nu am putut trimite emailul. Verifică adresa sau încearcă mai târziu."); }
+  } catch (e) { console.error("email", e?.code ?? e?.message); await env.DB.prepare("DELETE FROM coduri WHERE email = ?").bind(email).run(); throw new Eroare(502, "Nu am putut trimite emailul. Verifică adresa sau încearcă mai târziu."); }
   return json({ ok: true });
 }
 
 async function intra(cerere, env) {
   const x = await corp(cerere), email = emailCurat(x.email), cod = String(x.cod ?? "").replace(/\s/g, "");
-  await limiteaza(env, `intra-ip:${await sha(cerere.headers.get("CF-Connecting-IP") ?? "")}`, 60, ORA);
+  await limiteaza(env, `intra-ip:${await deUnde(cerere)}`, 60, ORA);
+  // Codurile greșite se adună și peste coduri noi: 10 pe zi din același loc, 20 pe zi de oriunde. Cine nimerește nu consumă nimic.
+  const gresite = [[`gresit:${email}:${await deUnde(cerere)}`, 10], [`gresit:${email}`, 20]];
+  for (const [k, max] of gresite) if (((await env.DB.prepare("SELECT n FROM limite WHERE cheie = ? AND pana > ?").bind(k, acum()).first())?.n ?? 0) >= max) throw new Eroare(429, "Prea multe coduri greșite. Încearcă mâine sau intră cu Google.");
   // Încercarea se numără înainte de verificare, ca mai multe cereri simultane să nu treacă de limită.
   const c = await env.DB.prepare("UPDATE coduri SET incercari = incercari + 1 WHERE email = ? AND expira > ? AND incercari < 5 RETURNING amprenta").bind(email, acum()).first();
-  if (!c || !egale(c.amprenta, await hmac(env.CHEIE_DATE, `${email}:${cod}`))) throw new Eroare(403, "Codul nu este bun sau a expirat. Cere altul.");
+  if (!c || !egale(c.amprenta, await hmac(env.CHEIE_DATE, `${email}:${cod}`))) { if (c) for (const [k, max] of gresite) await limiteaza(env, k, max, ZI); throw new Eroare(403, "Codul nu este bun sau a expirat. Cere altul."); }
   const sters = await env.DB.prepare("DELETE FROM coduri WHERE email = ? AND amprenta = ?").bind(email, c.amprenta).run();
   if (!sters.meta.changes) throw new Eroare(403, "Codul a fost deja folosit. Cere altul.");
   const t = acum(), id = crypto.randomUUID();
@@ -296,6 +293,11 @@ async function actualizeazaAbonament(env, idAbonament) {
   const s = await stripe(env, "GET", `subscriptions/${encodeURIComponent(idAbonament)}`);
   const cont = s.metadata?.cont;
   if (!cont) return;
+  // Două pagini de plată deschise pot face două abonamente, iar una se poate termina după ștergerea contului. Cel în plus se oprește pe loc, cu banii înapoi.
+  if (["active", "trialing", "past_due"].includes(s.status)) {
+    const c = await env.DB.prepare("SELECT abonament, stare FROM conturi WHERE id = ?").bind(cont).first();
+    if (!c || c.abonament && c.abonament !== s.id && ["active", "trialing"].includes(c.stare) && ["active", "trialing"].includes((await stripe(env, "GET", `subscriptions/${encodeURIComponent(c.abonament)}`)).status)) return inchideInPlus(env, s);
+  }
   const rand = s.items?.data?.[0], inceput = rand?.current_period_start ?? s.current_period_start ?? 0, sfarsit = rand?.current_period_end ?? s.current_period_end ?? 0;
   // Prima plată, cea de după cele 24 de ore, trebuie să treacă pe loc; altfel contul se închide. La reînnoiri, 3 zile cât Stripe mai încearcă.
   const prima = !!s.trial_end && inceput <= s.trial_end;
@@ -305,6 +307,12 @@ async function actualizeazaAbonament(env, idAbonament) {
   const scris = await env.DB.prepare("UPDATE conturi SET client_stripe = ?1, abonament = ?2, stare = ?3, platit_pana = ?4, se_opreste = ?5, plan = COALESCE(?7, plan), taxare = ?8, proba_luata = MAX(proba_luata, ?9) WHERE id = ?6 AND (abonament IS NULL OR abonament = ?2 OR ?4 > platit_pana)")
     .bind(typeof s.customer === "string" ? s.customer : s.customer.id, s.id, s.status, pana, s.cancel_at_period_end || s.cancel_at ? 1 : 0, cont, plan, sfarsit, s.trial_end ? 1 : 0).run();
   if (scris.meta.changes) await anuntaStarea(env, cont, s, plan ?? "anual", sfarsit, prima);
+}
+async function inchideInPlus(env, s) {
+  console.error("abonament în plus", s.status); await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(s.id)}`);
+  const f = typeof s.latest_invoice === "string" ? s.latest_invoice : s.latest_invoice?.id; if (!f) return;
+  const i = await stripe(env, "GET", `invoices/${encodeURIComponent(f)}`, { "expand[0]": "payments" }); if (i.status === "open") await stripe(env, "POST", `invoices/${encodeURIComponent(f)}/void`);
+  for (const y of i.payments?.data ?? []) { const q = y.payment?.payment_intent, id = typeof q === "string" ? q : q?.id; if (y.status !== "paid" || !id) continue; await stripe(env, "POST", "refunds", { payment_intent: id }); await tineIncasarea(env, `retur:${id}`, -y.amount_paid); }
 }
 /** Spune omului ce s-a schimbat la abonament. */
 async function anuntaStarea(env, cont, s, plan, sfarsit, prima) {
@@ -444,11 +452,10 @@ async function raspunde(cerere, env) {
       const s = (n, l = 4000) => encodeURIComponent((u.searchParams.get(n) ?? "").slice(0, l)), cod = s("code"), motiv = (u.searchParams.get("error") ?? "").replace(/[^\w.-]/g, "").slice(0, 60); if (!cod) console.error("anaf refuz la legare", motiv || "fără motiv", (u.searchParams.get("error_description") ?? "").slice(0, 200));
       return new Response(null, { status: 302, headers: { Location: `${u.origin}/app/#/spv/${cod ? `${cod}/${s("state") || "-"}` : `refuzat/${motiv || "-"}`}`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
     }
-    case "GET /gata": return u.searchParams.has("anulat") ? pagina("Plata nu s-a făcut", "Nu s-a luat niciun ban. Poți încerca din nou din aplicație.") : (await dupaPlata(env, u.searchParams.get("s")), pagina("Mulțumim!", "Contul tău este gata. Întoarce-te în aplicație."));
+    case "GET /gata": return u.searchParams.has("anulat") ? pagina("Plata nu s-a făcut", "Nu s-a luat niciun ban. Poți încerca din nou din aplicație.") : (await limiteaza(env, `gata:${await deUnde(cerere)}`, 30, ORA).then(() => dupaPlata(env, u.searchParams.get("s")), () => {}), pagina("Mulțumim!", "Contul tău este gata. Întoarce-te în aplicație."));
     case "POST /cod": return trimiteCod(cerere, env);
     case "POST /intra": return intra(cerere, env);
     case "POST /google": return intraGoogle(cerere, env);
-    case "POST /telefon/intra": return intraTelefon(cerere, env);
     case "POST /stripe": return anuntStripe(cerere, env);
   }
   const c = await autentifica(cerere, env);
@@ -457,7 +464,6 @@ async function raspunde(cerere, env) {
     case "GET /evidenta": return json(await citesteEvidenta(env, c));
     case "PUT /evidenta": return scrieEvidenta(cerere, env, c);
     case "GET /documente": return documente(cerere, env, c, null);
-    case "POST /telefon": return codTelefon(cerere, env, c);
     case "POST /firma": await limiteaza(env, `firma:${c.id}`, 30, ORA); return json(await cautaFirma((await corp(cerere)).cui, new Date().toISOString().slice(0, 10), Eroare));
     case "POST /plata": return plata(cerere, env, c, u.origin);
     case "POST /portal": return portal(env, c, u.origin);
@@ -465,10 +471,12 @@ async function raspunde(cerere, env) {
     case "POST /opreste": return opreste(env, c, true);
     case "POST /reia": return opreste(env, c, false);
     case "POST /iesire": await env.DB.prepare("DELETE FROM sesiuni WHERE amprenta = ?").bind(c.sesiune).run(); return json({ ok: true });
+    // Un telefon pierdut: rămâne conectat doar dispozitivul de pe care se cere.
+    case "POST /iesire-peste-tot": return json({ iesite: (await env.DB.prepare("DELETE FROM sesiuni WHERE cont = ? AND amprenta <> ?").bind(c.id, c.sesiune).run()).meta.changes });
     case "DELETE /cont": return stergeCont(env, c);
   }
   if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, vedere, stripe, actualizeazaAbonament, stergeCont, anunta, tineIncasarea, corp, acum, Eroare }));
-  if (/^\/(facturare|facturi|primite|spv)(\/|$)/.test(u.pathname)) return facturare(cerere, env, u, c, { depozit, esteAdmin, Eroare, corp, octeti, acum, sha, hmac, cripteaza, decripteaza, limiteaza, areAcces, json });
+  if (/^\/(facturare|facturi|primite|spv)(\/|$)/.test(u.pathname)) return facturare(cerere, env, u, c, { depozit, esteAdmin, Eroare, corp, octeti, acum, sha, hmac, cripteaza, decripteaza, limiteaza, areAcces, platitor: esteAdmin(env, c) || stareCont(c) === "activ", json });
   const d = /^\/documente\/([1-9]\d{0,8})$/.exec(u.pathname);
   if (d) return documente(cerere, env, c, Number(d[1]));
   throw new Eroare(404, "Adresa nu există.");

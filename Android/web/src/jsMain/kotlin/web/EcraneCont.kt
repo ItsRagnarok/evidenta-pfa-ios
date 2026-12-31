@@ -2,6 +2,7 @@ package web
 
 import kotlinx.browser.window
 import kotlinx.coroutines.await
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import org.w3c.dom.*
 import org.w3c.files.File
@@ -14,23 +15,31 @@ private var email = ""; private var cod = ""; private var trimis = false
 private var cuEmail: Boolean? = null
 private suspend fun intraCuCod(e: String, c: String) {
     Server.cere("POST", "/intra", corp("email" to e.trim(), "cod" to c, "dispozitiv" to "Browser"))
-    email = ""; cod = ""; trimis = false; uitaEcranul(); S.improspateaza()
+    tineCodul(null); email = ""; cod = ""; trimis = false; dinLink = null; uitaEcranul(); S.improspateaza()
     if (S.evidenta != null) S.spune("Bine ai revenit"); S.pornesteOblio()
 }
 /** Butonul din email: intră direct. Codul se șterge din adresă imediat, ca să nu rămână în istoric. */
 fun intraDinEmail(ruta: String) {
     val p = ruta.split("/"); val e = try { decodeURIComponent(p.getOrElse(1) { "" }) } catch (_: Throwable) { "" }; val c = p.getOrElse(2) { "" }
     window.history.replaceState(null, "", "#/acasa")
-    if (S.cont == null && '@' in e && c.length == 6) S.fa { intraCuCod(e, c) }
+    if (S.cont != null || '@' !in e || c.length != 6) return
+    // Linkul poate fi trimis de altcineva, pentru contul lui. Intră direct doar dacă mesajul s-a cerut din acest browser.
+    val cerut = try { window.localStorage.getItem("codCerut")?.split("|") } catch (_: Throwable) { null }
+    if (cerut != null && cerut[0] == e.trim().lowercase() && acum() - (cerut.getOrNull(1)?.toLongOrNull() ?: 0) < 900) S.fa { intraCuCod(e, c) }
+    else { dinLink = e to c; deseneaza() }
 }
+private var dinLink: Pair<String, String>? = null
+private fun tineCodul(e: String?) { try { if (e == null) window.localStorage.removeItem("codCerut") else window.localStorage.setItem("codCerut", "${e.trim().lowercase()}|${acum()}") } catch (_: Throwable) { } }
 private external fun decodeURIComponent(s: String): String
 
-/** Omul intră în aplicația de pe telefon, prin această pagină. */
-private val pentruTelefon get() = window.location.hash.startsWith("#/telefon/")
-
 fun Fel.intrare() = div("alb") {
+    dinLink?.let { (e, c) -> div("foaie") {
+        logo(); t("h1", null, "Intri în contul acesta?"); t("p", "mare2", e.trim()); t("p", null, "Mesajul nu a fost cerut din acest browser. Continuă doar dacă adresa e a ta: ce adaugi aici se salvează în contul ei.")
+        butonMare("Da, e contul meu") { S.fa { try { intraCuCod(e, c) } catch (x: Refuz) { dinLink = null; throw x } } }
+        e("button", "text2", "type" to "button") { +"Nu, intru cu altă adresă"; apasa { dinLink = null; deseneaza() } }
+    }; return@div }
     if (trimis) { div("foaie") {
-        logo(); t("h1", null, "Verifică emailul"); t("p", "mare2", "Ți-am trimis un mesaj la ${email.trim()}. ${if (pentruTelefon) "Scrie aici codul din el." else "Apasă butonul din el sau scrie aici codul."}")
+        logo(); t("h1", null, "Verifică emailul"); t("p", "mare2", "Ți-am trimis un mesaj la ${email.trim()}. Apasă butonul din el sau scrie aici codul.")
         campText("Codul din email", cod, "text", "inputmode" to "numeric", "autocomplete" to "one-time-code", "maxlength" to "7") { v -> cod = v.filter { it.isDigit() }.take(6); if (cod.length == 6) S.fa { try { intraCuCod(email, cod) } catch (e: Refuz) { cod = ""; throw e } } }
         butonMare("Intră", cod.length == 6) { S.fa { intraCuCod(email, cod) } }
         t("p", null, "Nu îl vezi? Caută și în Spam.")
@@ -47,22 +56,12 @@ fun Fel.intrare() = div("alb") {
         if (cuEmail == true) {
         div("sau") { t("span", null, "sau") }
         campText("Emailul tău", email, "email", "autocomplete" to "email", "placeholder" to "nume@exemplu.ro") { email = it }
-        butonMare("Continuă cu emailul", '@' in email && '.' in email.substringAfter('@')) { S.fa { Server.cere("POST", "/cod", corp("email" to email.trim(), "buton" to if (pentruTelefon) "nu" else "da")); cod = ""; trimis = true } }
+        butonMare("Continuă cu emailul", '@' in email && '.' in email.substringAfter('@')) { S.fa { Server.cere("POST", "/cod", corp("email" to email.trim(), "buton" to "da")); tineCodul(email); cod = ""; trimis = true } }
         }
         t("p", null, "Fără parolă. Contul se face singur la prima intrare.")
         t("p", null, "Primele 24 de ore sunt gratuite: pui cardul, dar plătești 0 lei și poți opri oricând. Folosești același cont și aceleași date ca în aplicația de pe telefon.")
         t("p", null, "Pe un calculator care nu este al tău, ieși din cont la final.")
         e("p") { e("a", null, "href" to "/confidentialitate") { +"Confidențialitate" }; +"   "; e("a", null, "href" to "/termeni") { +"Termeni" } }
-    }
-}
-
-/** Intrarea în aplicația de iPhone: omul e deja în cont aici și confirmă. Codul e bun doar pentru aplicația care l-a cerut. */
-fun Fel.intrarePeTelefon(provocare: String) = div("alb") {
-    div("foaie") {
-        logo(); t("h1", null, "Intri în aplicație?"); t("p", "mare2", "Aplicația ȚinCont de pe acest telefon se leagă la contul ${S.cont!!.email}.")
-        butonMare("Continuă în aplicație") { S.fa { window.location.href = "tincont://intra?cod=" + Server.cere("POST", "/telefon", corp("provocare" to provocare)).text("cod") } }
-        e("button", "text2", "type" to "button") { +"Alt cont"; apasa { S.fa { val r = window.location.hash; iesi(); window.location.hash = r } } }
-        t("p", null, "Dacă nu tu ai pornit intrarea din aplicație, închide pagina.")
     }
 }
 
@@ -138,7 +137,7 @@ fun Fel.pornire() = div("alb") {
         e("button", "text2", "type" to "button") { +"Ieși din cont (${S.cont!!.email})"; apasa { S.fa { iesi() } } }
     }
 }
-suspend fun iesi() { try { Server.brut("POST", "/iesire") } catch (e: Refuz) { if (e.cod != 401) throw e }; js("globalThis.google && google.accounts && google.accounts.id && google.accounts.id.disableAutoSelect()"); uitaEcranul(); S.iesit(); window.location.hash = "" }
+suspend fun iesi() { try { Server.brut("POST", "/iesire") } catch (e: Refuz) { if (e.cod != 401) throw e }; js("globalThis.google && google.accounts && google.accounts.id && google.accounts.id.disableAutoSelect()"); anuntaIesirea(); reincarca(null); awaitCancellation() }
 
 private suspend fun mergi(cale: String, vararg c: Pair<String, String>) { window.location.href = Server.cere("POST", cale, corp(*c)).text("adresa") }
 private var anual = true
@@ -261,6 +260,7 @@ class SetariEcran : Ecran() {
                     if (s.admin) randText("Administrare", "shield", "Conturile, abonamentele și plățile clienților", sageata = true) { du("admin") }
                     else randText("Abonament", "credit_card", if (S.abonare == StareAbonament.activ) "Activ până pe ${ziua(s.accesPana)}" else if (S.abonare == StareAbonament.proba) "Gratuit până ${candva(s.seTaxeaza)}" else "Perioada gratuită, ${ramas(s.accesPana)}", sageata = true) { du("abonament") }
                     e("a", "rand", "href" to "/descarca") { simbol("phone_android"); t("span", "text", "Descarcă pentru Android") }
+                    randText("Ieși de pe celelalte dispozitive", "computer", "Dacă ai pierdut un telefon sau ai uitat contul deschis undeva", activ = !S.lucreaza) { confirma("Ieși de peste tot?", "Pe celelalte telefoane și browsere se cere din nou intrarea în cont. Aici rămâi conectat.", "Ieși", false) { S.fa { val n = Server.cere("POST", "/iesire-peste-tot").text("iesite").toInt(); S.spune(if (n == 0) "Nu era conectat niciun alt dispozitiv" else if (n == 1) "Un dispozitiv a fost deconectat" else "$n dispozitive au fost deconectate") } } }
                     randText("Ieși din cont", "logout", activ = !S.lucreaza) { confirma("Ieși din cont?", "Datele rămân în contul tău și le găsești când intri din nou." + if (schimbat) " Setările nesalvate se pierd." else "", "Ieși", false) { S.fa { iesi() } } }
                 }
                 grup("Activitate", if (x.profil.regim == Regim.norma) "Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate." else null) {
@@ -328,7 +328,7 @@ class StergeEcran : Ecran() {
         grup(subsol = "Copia are registrul și setările, fără documentele atașate. Actele contabile trebuie păstrate mai mulți ani, chiar dacă nu mai folosești aplicația.") { randText("Descarcă întâi o copie", "download") { Export.copie(e) } }
         grup(subsol = "Facturile din contul tău Oblio nu sunt atinse.") {
             comutator("Am înțeles că nu se mai pot recupera", inteles) { inteles = it }
-            randText("Șterge tot", "delete_forever", rosu = true, activ = inteles && !S.lucreaza) { S.fa { Server.brut("DELETE", "/cont"); uitaEcranul(); S.iesit(); window.location.hash = ""; S.spune("Contul și datele au fost șterse") } }
+            randText("Șterge tot", "delete_forever", rosu = true, activ = inteles && !S.lucreaza) { S.fa { Server.brut("DELETE", "/cont"); anuntaIesirea(); reincarca("Contul și datele au fost șterse"); awaitCancellation() } }
         }
     }
 }
