@@ -45,7 +45,7 @@ struct Radacina: View {
                 ContInchis()
             } else if let ev = depozit.evidenta {
                 // Înainte de prima deblocare nu desenăm nimic; după aceea ecranul rămâne viu sub blocare.
-                if ev.blocare && paznic?.aFostDeblocat != true { Color(.systemBackground).ignoresSafeArea() } else { Principal() }
+                if ev.blocare && paznic?.aFostDeblocat != true { Color.cobalt.ignoresSafeArea() } else { Principal() }
             } else if depozit.cont.stare?.admin == true, !incepe {
                 NavigationStack { AdminView(incepe: { incepe = true }) }
             } else {
@@ -102,32 +102,50 @@ struct Radacina: View {
 
 struct Principal: View {
     @Environment(Depozit.self) private var depozit
-    @State private var cerere: Cerere?
     @Environment(Abonament.self) private var abonament
-    private struct Cerere: Identifiable { let id = UUID(); var document: Data? }
+    @State private var drum = Drum()
     var body: some View {
-        TabView {
-            Tab("Acasă", systemImage: "house") { Acasa() }
-            Tab("Registru", systemImage: "list.bullet") { RegistruView() }
-            Tab("Taxe", systemImage: "percent") { TaxeView() }
-            Tab("Termene", systemImage: "calendar") { TermeneView() }
+        TabView(selection: $drum.fila) {
+            Tab("Acasă", systemImage: "house", value: Fila.acasa) { Acasa() }
+            Tab("Registru", systemImage: "list.bullet", value: Fila.registru) { RegistruView() }
+            // Nu e un ecran: apăsarea deschide foaia, iar fila rămâne cea dinainte.
+            Tab("Adaugă", systemImage: "plus", value: Fila.adauga) { Color.fond.ignoresSafeArea() }
+            Tab("Facturi", systemImage: "doc.text", value: Fila.facturi) { FacturiView() }
+            Tab("Taxe", systemImage: "percent", value: Fila.taxe) { TaxeView() }
         }
-        .tabViewBottomAccessory {
-            Button { if depozit.cont.acces { cerere = Cerere() } else { abonament.arataOferta = true } } label: {
-                Label("Adaugă încasare sau plată", systemImage: "plus").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("adauga")
+        .onChange(of: drum.fila) { veche, noua in
+            guard noua == .adauga else { return }
+            drum.fila = veche
+            if depozit.cont.acces { drum.foaie = .plus } else { abonament.arataOferta = true }
         }
-        .sheet(item: $cerere, onDismiss: preia) { AdaugaView(primit: $0.document) }
-        .sheet(isPresented: Bindable(abonament).arataOferta) { if abonament.dinCont { AbonamentContView() } else { OfertaView() } }
+        .sheet(item: $drum.foaie, onDismiss: { drum.inchisa(); preia() }) { FoaieView(foaie: $0) }
+        .sheet(isPresented: Bindable(abonament).arataOferta) { if abonament.dinCont { AbonamentFoaie() } else { OfertaView() } }
         .onAppear(perform: preia)
         .onChange(of: depozit.primit) { preia() }
+        .environment(drum)
     }
 
     /// Deschide documentul primit imediat ce nu mai e altă fereastră de adăugare.
     private func preia() {
-        guard cerere == nil, let d = depozit.primit else { return }
-        depozit.primit = nil; cerere = Cerere(document: d)
+        guard drum.foaie == nil, let d = depozit.primit else { return }
+        depozit.primit = nil; drum.foaie = .document(d)
+    }
+}
+
+/// Ce se deschide peste file.
+private struct FoaieView: View {
+    let foaie: Foaie
+    var body: some View {
+        switch foaie {
+        case .plus: CeAdaugi()
+        case .adauga(let plata, let foto): AdaugaView(plata: plata, foto: foto)
+        case .document(let d): AdaugaView(primit: d)
+        case .extras: ExtrasView()
+        case .oblio: OblioView()
+        case .facturaOblio: NavigationStack { FacturaNouaView(cuInchide: true) }
+        case .cautare: Cautare()
+        case .setari: SetariView()
+        case .factura(let p): NavigationStack { DocumentNouView(pornire: p) }
+        }
     }
 }

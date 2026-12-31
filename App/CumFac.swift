@@ -145,12 +145,14 @@ struct CumFacView: View {
     @State private var cauta = ""
     var body: some View {
         let real = depozit.evidenta?.profil.regim != .norma
+        let g = CumFac.grupe.map { GrupaGhid(titlu: $0.titlu, subiecte: $0.subiecte.filter { (real || !$0.doarReal) && $0.contine(cauta) }) }.filter { !$0.subiecte.isEmpty }
         List {
-            ForEach(CumFac.grupe) { g in
-                let s = g.subiecte.filter { (real || !$0.doarReal) && $0.contine(cauta) }
-                if !s.isEmpty { Section(g.titlu) { ForEach(s) { x in NavigationLink { SubiectView(subiect: x) } label: { Label(x.titlu, systemImage: x.simbol) } } } }
+            ForEach(g) { x in
+                Section(x.titlu) { ForEach(x.subiecte) { s in NavigationLink { SubiectView(subiect: s) } label: { Rand(s.titlu, simbol: s.simbol) } } }.listRowBackground(Color.card)
             }
         }
+        .fondulListei()
+        .overlay { if g.isEmpty { ContentUnavailableView("Nimic găsit", systemImage: "magnifyingglass", description: Text("Încearcă alt cuvânt, de exemplu factură sau TVA.")) } }
         .searchable(text: $cauta, placement: .navigationBarDrawer(displayMode: .always), prompt: "Caută, de exemplu factură")
         .navigationTitle("Cum fac?").navigationBarTitleDisplayMode(.inline)
     }
@@ -158,15 +160,45 @@ struct CumFacView: View {
 
 struct SubiectView: View {
     let subiect: Subiect
+    @Environment(Drum.self) private var drum
+    @Environment(Depozit.self) private var depozit
+    @Environment(Abonament.self) private var abonament
     var body: some View {
-        List {
-            Section("Când") { Text(subiect.cand) }
-            Section("Ce faci") { PasiView(pasi: subiect.pasi) }
-            if let a = subiect.atentie { Section("Atenție") { Text(a) } }
-            if !subiect.linkuri.isEmpty { Section("Unde") { ForEach(subiect.linkuri, id: \.self) { l in Link(l.titlu, destination: URL(string: l.adresa)!) } } }
-            Section { } footer: { Text("Sursa: \(subiect.sursa).") }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Patrat(simbol: subiect.simbol, nuanta: .plin, latura: 58)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(subiect.titlu).font(.title.weight(.heavy)).foregroundStyle(Color.scris).accessibilityAddTraits(.isHeader)
+                    Text(subiect.cand).foregroundStyle(Color.stins)
+                }
+                PasiView(pasi: subiect.pasi)
+                if let a = subiect.atentie {
+                    HStack(alignment: .top, spacing: 13) { Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true); Text(a) }
+                        .foregroundStyle(Color.atentie).padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Color.atentiePal, in: .rect(cornerRadius: 18)).accessibilityElement(children: .combine)
+                }
+                ForEach(subiect.linkuri, id: \.self) { l in Link(destination: URL(string: l.adresa)!) { Label(l.titlu, systemImage: "arrow.up.right.square") }.buttonStyle(StilButon(.contur)) }
+                Avertisment("Sursa: \(subiect.sursa).")
+            }.padding(20)
         }
-        .navigationTitle(subiect.titlu).navigationBarTitleDisplayMode(.inline)
+        .background(Color.fond).navigationTitle(subiect.titlu).navigationBarTitleDisplayMode(.inline)
+        .modifier(ActiuneSubiect(actiune: actiune))
+    }
+    /// Butonul de jos duce unde se face lucrul explicat.
+    private var actiune: ActiuneSubiect.Actiune? {
+        switch subiect.id {
+        case "efactura": .init(titlu: "Vezi facturile netrimise", simbol: "doc.text") { abonament.cuAcces { drum.facturi(.emise, .netrimise) } }
+        case "factura": .init(titlu: "Vezi facturile", simbol: "doc.text") { abonament.cuAcces { drum.facturi(.emise) } }
+        case "lunar": .init(titlu: "Deschide registrul", simbol: "list.bullet") { drum.mergi(.registru) }
+        case "cheltuieli", "mixt", "echipament", "numerar": .init(titlu: "Adaugă o plată", simbol: "plus") { drum.apoi { drum.foaie = .adauga(plata: true, foto: false) } }
+        default: nil
+        }
+    }
+}
+private struct ActiuneSubiect: ViewModifier {
+    struct Actiune { let titlu: String, simbol: String, fa: () -> Void }
+    let actiune: Actiune?
+    func body(content: Content) -> some View {
+        if let a = actiune { content.baraJos { ButonPlin(a.titlu, a.simbol, a.fa) } } else { content }
     }
 }
 
@@ -174,9 +206,9 @@ struct PasiView: View {
     let pasi: [String]
     var body: some View {
         ForEach(Array(pasi.enumerated()), id: \.offset) { i, p in
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("\(i + 1)").font(.headline).foregroundStyle(Color.accentColor).frame(minWidth: 18)
-                Text(p)
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(String(i + 1)).font(.title3.weight(.heavy)).foregroundStyle(Color.accent).frame(minWidth: 20, alignment: .leading)
+                Text(p).foregroundStyle(Color.scris)
             }.accessibilityElement(children: .combine)
         }
     }
@@ -187,39 +219,39 @@ struct DeFacut: View {
     let evidenta: Evidenta
     @Environment(Depozit.self) private var depozit
     @Environment(Abonament.self) private var abonament
-    @State private var facturi = false
+    @Environment(Drum.self) private var drum
+    @State private var operatiune: IdOperatiune?
 
     var body: some View {
-        let e = evidenta, azi = depozit.azi
-        let faraFactura = e.registru.operatiuni.filter { $0.cereFactura && !e.registru.esteStornata($0.id) && depozit.pozaBon($0.id) == nil }.count
+        let e = evidenta, azi = depozit.azi, fara = depozit.faraFactura
         let luna = azi.zi >= 5 ? e.lunaDeInchis(azi: azi) : nil
-        let brut = e.situatie(an: azi.an).venitBrut, prag = Praguri.tva.procent(80)
-        if !depozit.netrimise.isEmpty || faraFactura > 0 || luna != nil || brut >= prag {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("De făcut").font(.title3.bold())
-                if let f = depozit.netrimise.first {
-                    let n = depozit.netrimise.count
-                    randFactura(n == 1 ? "Trimite factura \(f.document) în e-Factura" : "Trimite \(n) facturi în e-Factura",
-                         f.termen < azi ? "Termenul a trecut pe \(f.termen.zi) \(f.termen.numeLuna)" : "Până pe \(f.termen.zi) \(f.termen.numeLuna)", f.termen.numar - azi.numar <= 2)
-                }
-                if brut >= prag { rand("tva", brut >= Praguri.tva ? "Ai trecut de plafonul de TVA" : "Te apropii de plafonul de TVA", "\(brut.lei) din \(Praguri.tva.lei) lei", "gauge.with.needle", brut >= Praguri.tva) }
-                if faraFactura > 0 { rand("cheltuieli", faraFactura == 1 ? "O plată nu are factură" : "Plăți fără factură: \(faraFactura)", "Atașeaz-o din Registru, altfel nu e cheltuială", "doc.badge.ellipsis", false) }
-                if let luna { rand("lunar", "Închide luna \(Zi.luni[luna.luna - 1])", "După ce ai verificat-o, din Registru", "lock", false) }
-            }.padding(.horizontal, 20)
+        let brut = e.situatie(an: azi.an).venitBrut, tva = brut >= Praguri.tva.procent(80)
+        let cate = [!depozit.netrimise.isEmpty, tva, !fara.isEmpty, luna != nil].filter { $0 }.count
+        Cartela {
+            TitluCartela("De făcut") { if cate > 0 { Chip(String(cate)) } }
+            if cate == 0 { Text("Nimic acum. Totul e la zi.").foregroundStyle(Color.stins).randCartela() }
+            if let f = depozit.netrimise.first { netrimise(f, azi) }
+            if tva, let s = CumFac.subiect("tva") {
+                NavigationLink { SubiectView(subiect: s) } label: { desen(brut >= Praguri.tva ? "Ai trecut de plafonul de TVA" : "Te apropii de plafonul de TVA", "\(brut.lei) din \(Praguri.tva.lei) lei", s.simbol, brut >= Praguri.tva) }.buttonStyle(.plain).accessibilityIdentifier("defacut-tva")
+            }
+            if let o = fara.first { faraFactura(o, fara.count) }
+            if let luna {
+                Button { drum.registru(luna.an, luna.luna) } label: { desen("Închide luna \(Zi.luni[luna.luna - 1])", "După ce ai verificat-o", "lock", false) }.buttonStyle(.plain).accessibilityIdentifier("defacut-lunar")
+            }
         }
+        .sheet(item: $operatiune) { OperatiuneView(id: $0.id) }
     }
-    private func rand(_ id: String, _ t: String, _ d: String, _ s: String, _ urgent: Bool) -> some View {
-        NavigationLink { if let x = CumFac.subiect(id) { SubiectView(subiect: x) } } label: { desen(t, d, s, urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-\(id)")
+    /// O singură factură se deschide direct; mai multe, în lista celor netrimise.
+    @ViewBuilder private func netrimise(_ f: FacturaNetrimisa, _ azi: Zi) -> some View {
+        let n = depozit.netrimise.count, urgent = f.termen.numar - azi.numar <= 2
+        let cand = f.termen < azi ? "Termenul a trecut pe \(f.termen.zi) \(f.termen.numeLuna)" : "Până pe \(f.termen.zi) \(f.termen.numeLuna)"
+        if n == 1 { NavigationLink { FacturaDeschisa(id: f.id) } label: { desen("Trimite \(f.document) în SPV", cand, "paperplane", urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-efactura") }
+        else { Button { abonament.cuAcces { drum.facturi(.emise, .netrimise) } } label: { desen("Trimite \(n) facturi în SPV", cand, "paperplane", urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-efactura") }
     }
-    /// Facturile netrimise vin din Oblio, deci se trimit de aici.
-    private func randFactura(_ t: String, _ d: String, _ urgent: Bool) -> some View {
-        Button { abonament.cuAcces { facturi = true } } label: { desen(t, d, "paperplane", urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-efactura").sheet(isPresented: $facturi) { FacturiView() }
+    private func faraFactura(_ o: Operatiune, _ n: Int) -> some View {
+        Button { if n == 1 { operatiune = IdOperatiune(id: o.id) } else { abonament.cuAcces { drum.facturi(.plati) } } } label: {
+            desen(n == 1 ? "O plată fără factură" : "Plăți fără factură: \(n)", n == 1 ? "\(o.explicatie), \(o.suma.text) lei" : "Fără factură nu sunt cheltuieli", "doc.badge.plus", false)
+        }.buttonStyle(.plain).accessibilityIdentifier("defacut-cheltuieli")
     }
-    private func desen(_ t: String, _ d: String, _ s: String, _ urgent: Bool) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: s).font(.title3).foregroundStyle(Color.cerneala).frame(width: 44, height: 44).background(urgent ? Color.portocaliu : .pal, in: .rect(cornerRadius: 12))
-            VStack(alignment: .leading, spacing: 2) { Text(t).font(.headline); Text(d).font(.subheadline).foregroundStyle(.secondary) }
-            Spacer(minLength: 4); Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-        }.contentShape(.rect)
-    }
+    private func desen(_ t: String, _ d: String, _ s: String, _ urgent: Bool) -> some View { Rand(t, d, simbol: s, nuanta: urgent ? .urgent : .pal, sageata: true).randCartela() }
 }

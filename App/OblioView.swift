@@ -20,16 +20,16 @@ struct OblioView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let cont { conectat(cont) } else if !firme.isEmpty { alegeFirma } else { conectare }
+                if let cont { conectat(cont) } else { Group { if !firme.isEmpty { alegeFirma } else { conectare } }.listRowBackground(Color.card) }
             }
+            .fondulListei()
             .navigationTitle("Import din Oblio").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Închide", role: .cancel) { inchide() } }
-                if rezultat != nil {
-                    ToolbarItem(placement: .confirmationAction) { Button("Importă \(alese.count)") { importa() }.disabled(alese.isEmpty || lucreaza).accessibilityIdentifier("importa") }
-                }
+                if let cont { ToolbarItem(placement: .primaryAction) { Button("Caută din nou", systemImage: "arrow.clockwise") { ruleaza { try await cauta(cont) } }.disabled(lucreaza) } }
             }
-            .alert("Oblio", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
+            .modifier(BaraImport(arata: rezultat?.propuneri.isEmpty == false, cate: alese.count, lucreaza: lucreaza) { importa() })
+            .alerta("Oblio", $eroare)
             .confirmationDialog("Deconectezi Oblio?", isPresented: $deconectare, titleVisibility: .visible) {
                 Button("Deconectează", role: .destructive) { deconecteaza() }
             } message: { Text("Cheia se șterge de pe telefon. Încasările importate rămân în registru.") }
@@ -56,8 +56,7 @@ struct OblioView: View {
         Section {
             TextField("Emailul din Oblio", text: $email).textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("oblio-email")
             SecureField("Cheia secretă API", text: $cheie).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("oblio-cheie")
-            Button { ruleaza { try await conecteaza() } } label: { HStack { Text("Conectează"); if lucreaza { Spacer(); ProgressView() } } }
-                .disabled(email.isEmpty || cheie.isEmpty || lucreaza)
+            ButonPlin("Conectează", merge: lucreaza) { ruleaza { try await conecteaza() } }.disabled(email.isEmpty || cheie.isEmpty).padding(.vertical, 4)
         } footer: { Text("Cheia este în Oblio, la Setări, Date Cont. Nu este parola ta.") }
         Section("Cum e protejată cheia") {
             Label("Se păstrează criptat, doar pe acest telefon", systemImage: "lock.iphone")
@@ -76,42 +75,46 @@ struct OblioView: View {
     }
 
     @ViewBuilder private func conectat(_ c: ContOblio) -> some View {
+        if let r = rezultat { gasite(r).listRowBackground(Color.card) }
+        else {
+            Section { ButonPlin("Caută încasările din \(depozit.an)", "magnifyingglass", merge: lucreaza) { ruleaza { try await cauta(c) } }.padding(.vertical, 4) } footer: { Text("Caută în facturile emise din \(String(depozit.an - 2)) încoace. Venitul se trece la data încasării, nu la data facturii.") }.listRowBackground(Color.card)
+        }
         Section {
-            LabeledContent("Firma", value: c.firma.company)
-            NavigationLink("Facturile tale") { FacturiLista() }
-            Button { ruleaza { try await cauta(c) } } label: { HStack { Text("Caută încasările din \(String(depozit.an))"); if lucreaza { Spacer(); ProgressView() } } }.disabled(lucreaza)
-            Button("Deconectează", role: .destructive) { deconectare = true }.disabled(lucreaza)
-        } footer: { Text("Caută în facturile emise din \(String(depozit.an - 2)) încoace. Venitul se trece la data încasării, nu la data facturii.") }
-        if let r = rezultat {
-            if r.faraDetalii { Section { Avertisment("Oblio nu a trimis nicio încasare pentru aceste facturi. Verifică în Oblio dacă sunt marcate ca încasate.") } }
-            Section {
-                ForEach(r.propuneri) { p in rand(p) }
-                if r.propuneri.isEmpty { Text("Nicio încasare găsită pentru \(String(depozit.an)).").foregroundStyle(.secondary) }
-            } header: { if !r.propuneri.isEmpty { Text("Încasări găsite") } } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    if r.neincasate > 0 { Text("Facturi neîncasate: \(r.neincasate). Nu intră la venit până nu sunt plătite.") }
-                    if r.necitite > 0 { Text("Încasări fără dată sau sumă corectă: \(r.necitite). Adaugă-le manual.") }
-                }
+            Rand("Oblio e conectat", c.firma.company + (c.firma.cif.isEmpty ? "" : ", CIF \(c.firma.cif)"), simbol: "checkmark.shield", nuanta: .bine)
+            NavigationLink { FacturiLista() } label: { Rand("Facturile din Oblio", "Cine nu a plătit încă", simbol: "doc.text") }
+            Button("Deconectează", systemImage: "link", role: .destructive) { deconectare = true }.disabled(lucreaza)
+        }.listRowBackground(Color.card)
+        Section { Avertisment("Vine doar ce ți s-a plătit, la data încasării. Aici apar doar facturile emise de tine în Oblio. Autofacturile, alte încasări și cheltuielile le adaugi manual.").listRowBackground(Color.clear) }
+    }
+    private func gasite(_ r: ImportOblio) -> some View {
+        let total = r.propuneri.filter { alese.contains($0.id) }.reduce(Bani.zero) { $0 + $1.suma }
+        return Section {
+            if r.faraDetalii { Avertisment("Oblio nu a trimis nicio încasare pentru aceste facturi. Verifică în Oblio dacă sunt marcate ca încasate.") }
+            ForEach(r.propuneri) { p in rand(p) }
+            if r.propuneri.isEmpty { Text("Nicio încasare găsită pentru \(String(depozit.an)).").foregroundStyle(Color.stins) } else { RandSuma(titlu: "De importat", suma: total.text, tare: true) }
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if r.neincasate > 0 { Text("Facturi neîncasate: \(String(r.neincasate)). Nu intră la venit până nu sunt plătite.") }
+                if r.necitite > 0 { Text("Încasări fără dată sau sumă corectă: \(String(r.necitite)). Adaugă-le manual.") }
             }
         }
-        Section { Avertisment("Aici apar doar facturile emise de tine în Oblio. Facturile emise de clienți în numele tău (autofacturi), alte încasări și cheltuielile le adaugi manual.") }
     }
 
     private func rand(_ p: PropunereImport) -> some View {
-        Button { if alese.contains(p.id) { alese.remove(p.id) } else { alese.insert(p.id) } } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Image(systemName: alese.contains(p.id) ? "checkmark.circle.fill" : p.sePoateAlege ? "circle" : "minus.circle")
-                    .foregroundStyle(p.sePoateAlege ? Color.accentColor : .secondary)
+        let ales = alese.contains(p.id)
+        return Button { if ales { alese.remove(p.id) } else { alese.insert(p.id) } } label: {
+            HStack(spacing: 13) {
+                Image(systemName: ales ? "checkmark.square.fill" : p.sePoateAlege ? "square" : "minus.square").font(.title2).foregroundStyle(p.sePoateAlege ? Color.accent : Color.stins)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(p.client)
-                    Text("\(p.data.zi) \(p.data.lunaScurta), \(p.document), \(p.mod == .numerar ? "numerar" : "bancă")").font(.footnote).foregroundStyle(.secondary)
-                    if let n = nota(p.stare) { Text(n).font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
-                }
+                    Text(p.client).font(.body.weight(.semibold)).foregroundStyle(Color.scris)
+                    Text("\(p.data.zi) \(p.data.lunaScurta), \(p.document), \(p.mod == .numerar ? "numerar" : "prin bancă")").font(.subheadline).foregroundStyle(Color.stins)
+                    if let n = nota(p.stare) { Chip(n, .neutru) }
+                }.multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                Text(p.suma.text).fontWeight(.semibold).monospacedDigit()
-            }.contentShape(.rect)
+                Text(p.suma.text).font(.body.weight(.bold)).monospacedDigit().foregroundStyle(p.sePoateAlege ? Color.scris : Color.stins).lineLimit(1).layoutPriority(1)
+            }.contentShape(.rect).accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain).disabled(!p.sePoateAlege).accessibilityAddTraits(alese.contains(p.id) ? .isSelected : [])
+        .buttonStyle(.plain).disabled(!p.sePoateAlege).accessibilityAddTraits(ales ? .isSelected : [])
     }
     private func nota(_ s: PropunereImport.Stare) -> String? {
         switch s {
@@ -162,5 +165,12 @@ struct OblioView: View {
     private func deconecteaza() {
         do { try depozit.puneContOblio(nil); cont = nil; rezultat = nil; alese = []; email = ""; cheie = "" }
         catch { eroare = error.localizedDescription }
+    }
+}
+
+private struct BaraImport: ViewModifier {
+    let arata: Bool, cate: Int, lucreaza: Bool, importa: () -> Void
+    func body(content: Content) -> some View {
+        if arata { content.baraJos { ButonPlin("Importă \(cate) \(cate == 1 ? "încasare" : "încasări")", "checkmark", merge: lucreaza, id: "importa", importa).disabled(cate == 0) } } else { content }
     }
 }

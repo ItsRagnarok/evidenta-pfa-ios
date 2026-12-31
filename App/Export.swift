@@ -26,9 +26,7 @@ struct FisierExport: Transferable, Sendable {
     }
     func creeaza() throws -> URL? {
         func scrie(_ d: Data, _ nume: String) throws -> URL {
-            let u = URL.temporaryDirectory.appending(path: nume)
-            try d.write(to: u, options: [.atomic, .completeFileProtection])
-            return u
+            try Temporare.scrie(nume, d)
         }
         switch fel {
         case .registruPDF(let an, let l): return DocumentPDF.registru(evidenta, an: an, luna: l)

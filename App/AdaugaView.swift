@@ -32,15 +32,22 @@ struct AdaugaView: View {
     @State private var documentAuto = ""
     @State private var explicatieAuto = ""
     @State private var confirmaStergere = false
+    /// Factura pe care omul a spus că o plătește încasarea aceasta.
+    @State private var legata: FacturaDeIncasat?
+    @State private var lucreaza = false
+    @State private var ramas: String?
     private let primit: Data?
     /// Factura din SPV din care se face plata; `primit` e PDF-ul ei.
     private let factura: FacturaPrimita?
     /// Operațiunea modificată; `nil` când se adaugă una nouă.
     private let veche: Operatiune?
+    /// Cum se deschide: pe plată și direct cu camera.
+    private let pornestePlata: Bool, cuCamera: Bool
 
-    init(primit: Data? = nil, modifica veche: Operatiune? = nil) { self.primit = primit; self.veche = veche; factura = nil }
-    init(factura: FacturaPrimita, pdf: Data, modifica veche: Operatiune?) { self.factura = factura; primit = pdf; self.veche = veche }
+    init(primit: Data? = nil, modifica veche: Operatiune? = nil, plata: Bool = false, foto: Bool = false) { self.primit = primit; self.veche = veche; factura = nil; pornestePlata = plata; cuCamera = foto }
+    init(factura: FacturaPrimita, pdf: Data, modifica veche: Operatiune?, categorie: Categorie? = nil) { self.factura = factura; primit = pdf; self.veche = veche; pornestePlata = true; cuCamera = false; if let categorie { _categorie = State(initialValue: categorie) } }
     @State private var aleasa: PhotosPickerItem?
+    @State private var galerie = false
     @State private var camera = false
     @State private var citeste = false
     @State private var citit = false
@@ -50,91 +57,125 @@ struct AdaugaView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Picker("Tip", selection: $plata) { Text("Încasare").tag(false); Text("Plată").tag(true) }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                if plata {
-                    Section {
-                        if Scaner.disponibil { Button("Scanează bonul", systemImage: "camera.viewfinder") { camera = true } }
-                        Button("Alege un document (PDF)", systemImage: "doc") { alegeFisier = true }
-                        PhotosPicker(selection: $aleasa, matching: .images) { Label("Alege o poză", systemImage: "photo") }
-                        if citeste { HStack { ProgressView(); Text("Citesc documentul…") } }
-                        else if poza != nil { Label(citit ? "Document atașat. Verifică datele de mai jos." : abonament.acces ? "Document atașat. Nu am putut citi suma, scrie-o tu." : "Document atașat. Scrie datele de mai jos.", systemImage: "paperclip") }
-                        if poza != nil && !abonament.acces { Button("Citește-l automat, cu ȚinCont Pro", systemImage: "wand.and.stars") { oferta = true } }
-                        else if let veche, depozit.pozaBon(veche.id) != nil { Label("Are document atașat. Dacă alegi altul, îl înlocuiește.", systemImage: "paperclip") }
-                    }
-                }
-                Section {
-                    CampBani(titlu: "Suma, lei", text: $suma)
-                    DatePicker("Data", selection: $data, in: ...depozit.azi.date, displayedComponents: .date)
-                    TextField("Factură sau bon, număr", text: $document).accessibilityIdentifier("document")
-                    TextField(plata ? "Furnizor" : "Client", text: $explicatie).accessibilityIdentifier("explicatie")
-                    Picker("Plătit prin", selection: $mod) { Text("Bancă").tag(Mod.banca); Text("Numerar").tag(Mod.numerar) }
-                } footer: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if factura != nil, veche == nil { Text("La Data pune ziua în care ai plătit factura.") }
-                        if let cursInfo { Text(cursInfo).accessibilityIdentifier("curs") }
-                        if dublura { Text("Ai deja în registru o operațiune cu numărul \(document).").foregroundStyle(.orange) }
-                    }
-                }
-                if plata { deducere } else {
-                    Section { Toggle("Este venit din activitate", isOn: $esteVenit) } footer: { Text("Oprește pentru bani puși de tine sau împrumuturi. Intră în registru, dar nu se impozitează.") }
-                }
-                if veche != nil {
-                    Section { Button("Șterge operațiunea", role: .destructive) { confirmaStergere = true } } footer: { Text("După ce închizi luna, corectezi doar prin stornare.") }
-                }
-            }
-            .navigationTitle(veche != nil ? (plata ? "Modifică plata" : "Modifică încasarea") : plata ? "Plată nouă" : "Încasare nouă").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Renunță", role: .cancel) { inchide() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Salvează") { salveaza() }.disabled(bani <= .zero || document.isEmpty || explicatie.isEmpty || citeste) }
-            }
-            .fullScreenCover(isPresented: $camera) { Scaner { d in camera = false; if let d { proceseaza(d) } }.ignoresSafeArea() }
-            .onChange(of: aleasa) { _, p in
-                guard let p else { return }
-                Task {
-                    if let d = try? await p.loadTransferable(type: Data.self), let j = Atasament.pregateste(d) { proceseaza(j) }
-                    else { eroare = "Poza nu a putut fi deschisă." }
-                }
-            }
-            .fileImporter(isPresented: $alegeFisier, allowedContentTypes: [.pdf, .image]) { r in
-                do { proceseaza(try Atasament.dinFisier(r.get())) } catch { eroare = error.localizedDescription }
-            }
-            .sheet(isPresented: $oferta) { OfertaView() }
-            .onChange(of: abonament.acces) { _, a in if a, let poza { proceseaza(poza) } }
-            .onChange(of: data) { if valuta != nil { Task { await converteste() } } }
-            .confirmationDialog("Ștergi operațiunea?", isPresented: $confirmaStergere, titleVisibility: .visible) {
-                Button("Șterge", role: .destructive) { sterge() }
-            } message: { Text("Se șterge și documentul atașat. Nu se poate recupera.") }
-            .alertaEroare($eroare)
+            formular
+                .navigationTitle(veche != nil ? (plata ? "Modifică plata" : "Modifică încasarea") : plata ? "Plată nouă" : "Încasare nouă").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Renunță", role: .cancel) { inchide() }.disabled(lucreaza) } }
+                .baraJos { ButonPlin(plata ? "Salvează plata" : "Salvează încasarea", "checkmark", merge: lucreaza, id: "salveaza") { salveaza() }.disabled(bani <= .zero || document.isEmpty || explicatie.isEmpty || citeste) }
+                .modifier(AlegeDocument(camera: $camera, galerie: $galerie, fisier: $alegeFisier, aleasa: $aleasa, gata: proceseaza) { eroare = $0 })
         }
-        .onAppear {
-            guard !pornit else { return }
-            pornit = true; data = depozit.azi.date
-            if let veche { incarca(veche) }
-            if let factura { dinFactura(factura); return }
-            if veche != nil { return }
-            var d = primit
-            #if DEBUG
-            d = d ?? FacturaDemo.ceruta
-            #endif
-            if let d { plata = true; proceseaza(d) }
+        .onAppear(perform: porneste)
+        .sheet(isPresented: $oferta) { OfertaView() }
+        .onChange(of: abonament.acces) { _, a in if a, let poza { proceseaza(poza) } }
+        .onChange(of: data) { if valuta != nil { Task { await converteste() } } }
+        .onChange(of: suma) { if let f = legata, f.rest != bani { legata = nil } }
+        .interactiveDismissDisabled(schimbat || lucreaza)
+    }
+    private var formular: some View {
+        Form {
+            Section { Picker("Tip", selection: $plata) { Text("Încasare").tag(false); Text("Plată").tag(true) }.pickerStyle(.segmented) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            if plata { documentul }
+            Section { CampSuma(titlu: "Suma, lei", text: $suma, culoare: plata ? .scris : .accent) } footer: { if let cursInfo { Text(cursInfo).accessibilityIdentifier("curs") } }.listRowBackground(Color.clear)
+            if !plata, let f = potrivita { sugestie(f) }
+            campuri
+            if plata { deducere; efect } else {
+                Section { Toggle(isOn: $esteVenit) { VStack(alignment: .leading, spacing: 2) { Text("Este venit din activitate").fontWeight(.semibold); Text("Oprește pentru bani puși de tine sau împrumuturi").font(.footnote).foregroundStyle(Color.stins) } }.tint(Color.cobalt).accessibilityLabel("Este venit din activitate") }.listRowBackground(Color.card)
+            }
+            if veche != nil {
+                Section { Button("Șterge operațiunea", role: .destructive) { confirmaStergere = true } } footer: { Text("După ce închizi luna, corectezi doar prin stornare.") }.listRowBackground(Color.card)
+            }
         }
-        .interactiveDismissDisabled(schimbat)
+        .fondulListei().listSectionSpacing(12).scrollDismissesKeyboard(.interactively)
+        .confirmationDialog("Ștergi operațiunea?", isPresented: $confirmaStergere, titleVisibility: .visible) {
+            Button("Șterge", role: .destructive) { sterge() }
+        } message: { Text("Se șterge și documentul atașat. Nu se poate recupera.") }
+        .alertaEroare($eroare)
+        .background { Color.clear.alert("Mai e un pas", isPresented: Binding(get: { ramas != nil }, set: { if !$0 { ramas = nil } })) { Button("Am înțeles") { inchide() } } message: { Text(ramas ?? "") } }
     }
 
-    @ViewBuilder private var deducere: some View {
+    // MARK: Documentul
+    @ViewBuilder private var documentul: some View {
+        let are = poza != nil || veche.map { depozit.pozaBon($0.id) != nil } == true
         Section {
-            Picker("Categorie", selection: $categorie) { ForEach(Categorie.allCases, id: \.self) { Text($0.nume).tag($0) } }
-            if categorie.cereProcent { Stepper("Pentru activitate: \(procent)%", value: $procent, in: 0...100, step: 5) }
-            if categorie == .auto { Toggle("Doar pentru activitate, cu foi de parcurs", isOn: $autoExclusiv) }
-            if categorie == .echipament && bani >= Praguri.mijlocFix { Stepper("Amortizare: \(luni) luni", value: $luni, in: 12...240, step: 12) }
-            if bani > .zero, let d = dedus { RandSuma(titlu: "Se scad acum", suma: "\(d.text) lei", tare: true) }
-        } footer: { Text(categorie.explicatie(suma: bani)) }
+            if citeste || are {
+                HStack(spacing: 14) {
+                    if citeste { ProgressView().frame(width: 52, height: 60) } else { FoaieMica() }
+                    VStack(alignment: .leading, spacing: 2) { Text(citeste ? "Citesc documentul…" : poza == nil ? "Are document atașat" : citit ? "Document atașat" : "Document atașat, necitit").font(.body.weight(.bold)); Text(starea).font(.subheadline) }
+                    Spacer(minLength: 4)
+                    if !citeste { Menu("Schimbă") { surse }.font(.subheadline.weight(.bold)).padding(.horizontal, 14).frame(minHeight: 44).background(Color.card, in: .rect(cornerRadius: 13)) }
+                }.foregroundStyle(Color.scris).listRowBackground(Color.palid)
+                if poza != nil, !abonament.acces { Button("Citește-l automat, cu ȚinCont Pro", systemImage: "wand.and.stars") { oferta = true }.listRowBackground(Color.card) }
+            } else { surse.listRowBackground(Color.card) }
+        } footer: { if !are, !citeste { Text("Suma, data și furnizorul se citesc singure, pe telefonul tău.") } }
+    }
+    @ViewBuilder private var surse: some View {
+        if Scaner.disponibil { Button("Scanează bonul", systemImage: "camera.viewfinder") { camera = true } }
+        Button("Alege un document (PDF)", systemImage: "doc") { alegeFisier = true }
+        Button("Alege o poză", systemImage: "photo") { galerie = true }
+    }
+    private var starea: String { poza == nil ? "Dacă alegi altul, îl înlocuiește" : citit ? "Verifică datele de mai jos" : abonament.acces ? "Nu am putut citi suma, scrie-o tu" : "Scrie datele de mai jos" }
+
+    // MARK: Câmpurile
+    private var campuri: some View {
         Section {
+            Pereche {
+                Camp("Data") { DatePicker("Data", selection: $data, in: ...depozit.azi.date, displayedComponents: .date).labelsHidden() }
+                Camp("Număr") { TextField("Factură sau bon", text: $document).font(.body.weight(.medium)).autocorrectionDisabled().accessibilityLabel("Număr").accessibilityIdentifier("document") }
+            }
+            Camp(plata ? "Furnizor" : "Client") { TextField("Numele", text: $explicatie).font(.body.weight(.medium)).autocorrectionDisabled().accessibilityLabel(plata ? "Furnizor" : "Client").accessibilityIdentifier("explicatie") }
+            if plata { Picker("Categorie", selection: $categorie) { ForEach(Categorie.allCases, id: \.self) { Text($0.nume).tag($0) } } }
+            Picker("Plătit prin", selection: $mod) { Text("Bancă").tag(Mod.banca); Text("Numerar").tag(Mod.numerar) }.pickerStyle(.segmented)
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                if factura != nil, veche == nil { Text("La Data pune ziua în care ai plătit factura.") }
+                if dublura { Text("Ai deja în registru o operațiune cu numărul \(document).").foregroundStyle(Color.atentie) }
+            }
+        }.listRowBackground(Color.card)
+    }
+
+    // MARK: Factura plătită
+    /// O factură neplătită cu exact suma scrisă. Se leagă doar dacă omul apasă pe ea.
+    private var potrivita: FacturaDeIncasat? {
+        if let legata { return legata }
+        guard veche == nil, esteVenit, bani > .zero else { return nil }
+        return depozit.deIncasat.first { $0.inLei && $0.dinRegistru == nil && $0.rest == bani }
+    }
+    private func sugestie(_ f: FacturaDeIncasat) -> some View {
+        Section {
+            Button { if legata == nil { legata = f; document = f.document; explicatie = f.client } else { legata = nil } } label: {
+                HStack(spacing: 13) {
+                    Patrat(simbol: "doc.text", nuanta: .plin)
+                    VStack(alignment: .leading, spacing: 2) { Text(legata == nil ? "Pare plata facturii \(f.document)" : "Plătește factura \(f.document)").fontWeight(.bold); Text(legata == nil ? "\(f.client), aceeași sumă. Apasă dacă e ea." : "\(f.client). Factura se marchează plătită.").font(.subheadline) }.multilineTextAlignment(.leading)
+                    Spacer(minLength: 4); Image(systemName: legata == nil ? "circle" : "checkmark.circle.fill").font(.title2).foregroundStyle(Color.accent)
+                }.foregroundStyle(Color.scris).contentShape(.rect)
+            }.buttonStyle(.plain).accessibilityIdentifier("factura-potrivita").accessibilityAddTraits(legata == nil ? [] : .isSelected)
+        }.listRowBackground(Color.palid)
+    }
+
+    // MARK: Cât se scade
+    private var deducere: some View {
+        Section {
+            if categorie.cereProcent { Stepper("Pentru activitate: \(String(procent))%", value: $procent, in: 0...100, step: 5) }
+            if categorie == .auto { Toggle("Doar pentru activitate, cu foi de parcurs", isOn: $autoExclusiv).tint(Color.cobalt) }
+            if categorie == .echipament && bani >= Praguri.mijlocFix { Stepper("Amortizare: \(String(luni)) luni", value: $luni, in: 12...240, step: 12) }
             Picker("Furnizor din", selection: $origine) { Text("România").tag(Origine.romania); Text("UE").tag(Origine.ue); Text("Afara UE").tag(Origine.afaraUE) }
         } footer: {
             if origine != .romania { Text("Pentru servicii din străinătate depui D301\(origine == .ue ? " și D390, iar codul special de TVA îl ceri înainte de achiziție" : "") până pe 25 a lunii următoare.") }
-        }
+        }.listRowBackground(Color.card)
+    }
+    /// Cât se scade și cu cât scad taxele anului, înainte de a salva.
+    private var efect: some View {
+        let d = dedus, nimic = d == .zero || bani <= .zero
+        return Section {
+            HStack(alignment: .top, spacing: 13) {
+                Image(systemName: nimic ? "info.circle" : "checkmark.circle").font(.title2).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(bani <= .zero ? "Cât se scade" : d == nil ? "Se scade în limita de protocol" : nimic ? "Nu se scade acum" : "Se scad \((d ?? .zero).text) lei").font(.body.weight(.bold)).accessibilityIdentifier("se-scad")
+                    Text(categorie.explicatie(suma: bani)).font(.subheadline)
+                }
+                Spacer(minLength: 4)
+                if let c = castig { VStack(alignment: .trailing, spacing: 1) { Text("taxe mai mici cu circa").font(.caption).multilineTextAlignment(.trailing); SumaMare(suma: c, marime: 22) }.accessibilityElement(children: .combine).accessibilityIdentifier("castig") }
+            }.foregroundStyle(nimic ? Color.scris : Color.verde)
+        }.listRowBackground(nimic ? Color.card2 : Color.verdePal)
     }
     private var dedus: Bani? {
         switch categorie.fel(suma: bani, procent: procent, autoExclusiv: autoExclusiv) {
@@ -145,7 +186,23 @@ struct AdaugaView: View {
         default: nil
         }
     }
+    private var castig: Bani? {
+        guard veche == nil, let e = depozit.evidenta, let d = dedus, d > .zero, let acum = e.taxe(an: Zi(data).an)?.total, let apoi = e.taxeleCu(an: Zi(data).an, inPlus: d), acum > apoi else { return nil }
+        return acum - apoi
+    }
 
+    private func porneste() {
+        guard !pornit else { return }
+        pornit = true; data = depozit.azi.date; plata = pornestePlata
+        if let veche { incarca(veche) }
+        if let factura { dinFactura(factura); return }
+        if veche != nil { return }
+        var d = primit
+        #if DEBUG
+        d = d ?? FacturaDemo.ceruta
+        #endif
+        if let d { plata = true; proceseaza(d) } else if cuCamera, Scaner.disponibil { camera = true }
+    }
     /// Datele vin exact din e-Factura, deci documentul nu se mai citește.
     private func dinFactura(_ f: FacturaPrimita) {
         plata = true; poza = primit; citit = true; document = f.numar; documentAuto = f.numar; explicatie = f.nume; explicatieAuto = f.nume
@@ -232,7 +289,51 @@ struct AdaugaView: View {
                 struct Stare: Encodable { let stare = "folosita" }
                 let c = depozit.cont; Task { let _: FacturaPrimita? = try? await c.api("POST", "/primite/\(factura.id)", corp: Stare()) }
             }
+            // Încasarea e în registru; mai trebuie trecută și pe factură.
+            if !plata, veche == nil, esteVenit, let f = legata, f.document == document {
+                lucreaza = true
+                let i = IncasareOblio(serie: f.serie, numar: f.numar, data: z, suma: bani, mod: mod, document: f.document)
+                Task { let m = await depozit.marcheaza([i]); lucreaza = false; if let m { ramas = m } else { inchide() } }
+                return
+            }
             inchide()
         } catch { eroare = error.localizedDescription }
+    }
+}
+
+/// De unde vine documentul: camera, pozele sau fișierele telefonului.
+private struct AlegeDocument: ViewModifier {
+    @Binding var camera: Bool
+    @Binding var galerie: Bool
+    @Binding var fisier: Bool
+    @Binding var aleasa: PhotosPickerItem?
+    let gata: (Data) -> Void, eroare: (String) -> Void
+    init(camera: Binding<Bool>, galerie: Binding<Bool>, fisier: Binding<Bool>, aleasa: Binding<PhotosPickerItem?>, gata: @escaping (Data) -> Void, _ eroare: @escaping (String) -> Void) {
+        _camera = camera; _galerie = galerie; _fisier = fisier; _aleasa = aleasa; self.gata = gata; self.eroare = eroare
+    }
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(isPresented: $camera) { Scaner { d in camera = false; if let d { gata(d) } }.ignoresSafeArea() }
+            .photosPicker(isPresented: $galerie, selection: $aleasa, matching: .images)
+            .onChange(of: aleasa) { _, p in
+                guard let p else { return }
+                aleasa = nil
+                Task { if let d = try? await p.loadTransferable(type: Data.self), let j = Atasament.pregateste(d) { gata(j) } else { eroare("Poza nu a putut fi deschisă.") } }
+            }
+            .fileImporter(isPresented: $fisier, allowedContentTypes: [.pdf, .image]) { r in
+                do { gata(try Atasament.dinFisier(r.get())) } catch { eroare(error.localizedDescription) }
+            }
+    }
+}
+/// O foaie desenată mic, ca semn că există un document.
+struct FoaieMica: View {
+    var culoare = Color.portocaliu
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            RoundedRectangle(cornerRadius: 2).fill(Color.cerneala).frame(width: 28, height: 4)
+            ForEach(0..<3, id: \.self) { i in RoundedRectangle(cornerRadius: 2).fill(Color(hex: "#c9d0ff")).frame(width: i == 2 ? 30 : 38, height: 3) }
+            Spacer(minLength: 0)
+            RoundedRectangle(cornerRadius: 2).fill(culoare).frame(width: 38, height: 6)
+        }.padding(7).frame(width: 52, height: 64).background(.white, in: .rect(cornerRadius: 7)).accessibilityHidden(true)
     }
 }

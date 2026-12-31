@@ -3,96 +3,195 @@ import EvidentaCore
 
 struct TaxeView: View {
     @Environment(Depozit.self) private var depozit
-    @State private var setari = false
+    @Environment(Drum.self) private var drum
+    @State private var situatie = false
     var body: some View {
         @Bindable var d = depozit
         if let e = depozit.evidenta {
-            let s = e.situatie(an: d.an), t = e.taxe(an: d.an), reguli = ReguliFiscale.pentru(d.an)
             NavigationStack {
-                List {
-                    if let t, let reguli {
-                        Section {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Taxe estimate pe \(String(d.an))").font(.headline)
-                                SumaMare(suma: t.total, marime: 54)
-                                Text("de plătit până pe \(Zi(d.an + 1, 5, 25).mutatInZiLucratoare.text)")
-                            }.padding(.vertical, 8).foregroundStyle(Color.cerneala).listRowBackground(Color.portocaliu)
-                        }
-                        if e.profil.regim == .real {
-                            Section("Din ce se calculează") {
-                                RandSuma(titlu: "Venit încasat", suma: s.venitBrut.text)
-                                RandSuma(titlu: "Cheltuieli scăzute", suma: s.cheltuieliDeductibile.text)
-                                RandSuma(titlu: "Venit net", suma: s.venitNet.text, tare: true)
-                                if e.cota < 100 { RandSuma(titlu: "Partea ta, \(e.cota)%", suma: e.venitNetPropriu(an: d.an).text, tare: true) }
-                                if s.platiNescazute > .zero { RandSuma(titlu: "Plăți care nu se scad", suma: s.platiNescazute.text, detaliu: "Vezi motivul la fiecare plată, în Registru") }
-                            }
-                        }
-                        Section {
-                            RandSuma(titlu: "Pensie (CAS)", suma: t.cas.text, detaliu: cas(t, e, reguli))
-                            RandSuma(titlu: "Sănătate (CASS)", suma: t.cass.text, detaliu: "10% din \(t.bazaCASS.text) lei")
-                            if t.diferentaCASS > .zero { RandSuma(titlu: "Diferență până la CASS minimă", suma: t.diferentaCASS.text, detaliu: "Sănătatea are un minim de \(reguli.salarii(6).procent(10).text) lei pe an")
-                                Button("Ai avut și salariu în \(String(d.an))?", systemImage: "briefcase") { setari = true }
-                            } else if t.bazaCASS < reguli.salarii(6), e.salarii(an: d.an) >= reguli.salarii(6) {
-                                RandSuma(titlu: "Completare la CASS minimă", suma: "0,00", detaliu: "Nu o datorezi: ai avut salarii de circa \(e.salarii(an: d.an).lei) lei")
-                            }
-                            if t.pierdereFolosita > .zero { RandSuma(titlu: "Pierdere scăzută din anii trecuți", suma: t.pierdereFolosita.text) }
-                            RandSuma(titlu: "Impozit pe venit", suma: t.impozit.text, detaliu: "10% din \(t.venitImpozabil.text) lei" + (e.profil.regim == .real ? ", după CAS și CASS" : ""))
-                        }
-                        Section { NavigationLink("Declarația unică") { DeclaratieView(s: s, t: t, regim: e.profil.regim, an: d.an) } }
-                        Section {
-                            ForEach(e.praguriTaxe(an: d.an)) { x in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    RandSuma(titlu: x.titlu, suma: x.procent, detaliu: x.detaliu)
-                                    ProgressView(value: x.parte).tint(x.parte > 0.8 && x.parte < 1 ? .portocaliu : .accentColor)
-                                }
-                            }
-                            let p = Double(s.venitBrut.valoare) / Double(Praguri.tva.valoare)
-                            VStack(alignment: .leading, spacing: 8) {
-                                RandSuma(titlu: "Prag TVA", suma: "\(Int((p * 100).rounded()))%", detaliu: "\(s.venitBrut.lei) din \(Praguri.tva.lei) lei, după încasări")
-                                ProgressView(value: min(1, max(0, p))).tint(p > 0.8 ? .portocaliu : .accentColor)
-                            }
-                        } footer: { Text("Fiecare taxă e rotunjită la leu. Estimare după regulile din \(String(d.an))\(reguli.provizorii ? ", încă provizorii" : ""). Verifică înainte să depui.") }
-                    } else {
-                        ContentUnavailableView(reguli == nil ? "Nu avem regulile pentru \(String(d.an))" : "Lipsește norma pe \(String(d.an))", systemImage: "percent", description: Text(reguli == nil ? "Actualizează aplicația când apar." : "Adaug-o din Acasă, Setări."))
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if let t = e.taxe(an: d.an), let r = ReguliFiscale.pentru(d.an) { continut(e, t, r, d.an) } else { lipsa(d.an) }
+                    }.padding(16)
+                }
+                .background(Color.fond).scrollDismissesKeyboard(.interactively)
+                .navigationTitle("Taxe").toolbarTitleDisplayMode(.inlineLarge)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Picker("Anul", selection: $d.an) { ForEach([d.azi.an - 1, d.azi.an], id: \.self) { Text(String($0)).tag($0) } }.pickerStyle(.segmented).frame(width: 140)
                     }
                 }
-                .navigationTitle("Taxe")
-                .sheet(isPresented: $setari) { SetariView() }
-                .toolbar {
-                    Menu(String(d.an)) { Picker("Anul", selection: $d.an) { ForEach([d.azi.an - 1, d.azi.an], id: \.self) { Text(String($0)).tag($0) } } }
-                }
+                .sheet(isPresented: $situatie) { NavigationStack { SituatieView(cuInchide: true) } }
             }
         }
     }
-    private func cas(_ t: RezultatTaxe, _ e: Evidenta, _ r: ReguliFiscale) -> String {
-        if t.cas > .zero { return "25% din \(t.bazaCAS == r.salarii(24) ? 24 : 12) salarii minime, \(t.bazaCAS.lei) lei" }
-        return e.persoana.pensionar || e.persoana.sistemPropriuDePensii ? "Nu datorezi CAS" : "Nu datorezi sub \(r.salarii(12).lei) lei"
+    @ViewBuilder private func continut(_ e: Evidenta, _ t: RezultatTaxe, _ r: ReguliFiscale, _ an: Int) -> some View {
+        let s = e.situatie(an: an)
+        TaxelePeFelii(evidenta: e, taxe: t, reguli: r, an: an)
+        if let p = laSuta(t, s) { Text("Pune deoparte \(Text("\(p) \(p == 1 ? "leu" : p < 20 ? "lei" : "de lei")").bold()) din fiecare 100 încasați.").foregroundStyle(Color.scris).padding(.horizontal, 6) }
+        if t.diferentaCASS > .zero { salariu(r, an) }
+        Cartela {
+            NavigationLink { DeclaratieView(an: an) } label: { Rand("Declarația unică", "Valorile de copiat, pas cu pas", simbol: "doc.text", sageata: true).randCartela(linie: false) }.buttonStyle(.plain).accessibilityIdentifier("Declarația unică")
+            NavigationLink { TermeneView() } label: { Rand("Termene", urmatorul(e), simbol: "calendar", nuanta: urgent(e) ? .urgent : .pal, sageata: true).randCartela() }.buttonStyle(.plain).accessibilityIdentifier("Termene")
+        }
+        Cartela {
+            TitluCartela("Praguri")
+            VStack(spacing: 16) { ForEach(e.toatePragurile(an: an)) { x in RandPrag(titlu: x.titlu, procent: x.procent, detaliu: x.detaliu, parte: x.parte) } }.padding(.horizontal, 18).padding(.bottom, 16)
+        }
+        if e.profil.regim == .real { CeArFiDaca(evidenta: e, taxe: t, an: an) }
+        CumIeseCalculul(evidenta: e, situatie: s, taxe: t, an: an)
+        Avertisment("Fiecare taxă e rotunjită la leu. Estimare după regulile din \(String(an))\(r.provizorii ? ", încă provizorii" : ""). Verifică înainte să depui.").padding(.horizontal, 6)
+    }
+    private func laSuta(_ t: RezultatTaxe, _ s: SituatieAnuala) -> Int? {
+        guard s.venitBrut > .zero else { return nil }
+        let p = Int((Double(t.total.valoare) * 100 / Double(s.venitBrut.valoare)).rounded()); return (1...99).contains(p) ? p : nil
+    }
+    private func deFacut(_ e: Evidenta) -> Termen? { depozit.termene.first { !e.esteGata($0) } }
+    private func urgent(_ e: Evidenta) -> Bool { deFacut(e).map { $0.data.numar - depozit.azi.numar <= 14 } ?? false }
+    private func urmatorul(_ e: Evidenta) -> String {
+        guard let x = deFacut(e) else { return "Toate sunt făcute" }
+        let z = x.data.numar - depozit.azi.numar
+        return "Următorul e \(z == 0 ? "azi" : z == 1 ? "mâine" : "peste \(zile(z))"), \(x.fel.scurt)"
+    }
+    private func salariu(_ r: ReguliFiscale, _ an: Int) -> some View {
+        Cartela {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Ai avut și salariu în \(String(an))?").font(.headline.weight(.bold)).foregroundStyle(Color.scris)
+                Text("Dacă ai avut salarii brute de cel puțin \(r.salarii(6).lei) lei, nu plătești diferența până la CASS minimă.").font(.subheadline).foregroundStyle(Color.stins)
+                ButonPlin("Scrie salariul", "briefcase", fel: .contur) { situatie = true }
+            }.padding(18)
+        }
+    }
+    private func lipsa(_ an: Int) -> some View {
+        let reguli = ReguliFiscale.pentru(an) != nil
+        return ContentUnavailableView {
+            Label(reguli ? "Lipsește norma pe \(String(an))" : "Nu avem regulile pentru \(String(an))", systemImage: "percent")
+        } description: { Text(reguli ? "Adaug-o din Setări, la Activitatea." : "Actualizează aplicația când apar.") } actions: {
+            if reguli { Button("Deschide Setările") { drum.foaie = .setari }.buttonStyle(StilButon(.plin, intins: false)) }
+        }.padding(.top, 60)
+    }
+}
+
+/// Totalul și cele trei taxe, împărțite după cât e fiecare.
+private struct TaxelePeFelii: View {
+    let evidenta: Evidenta, taxe: RezultatTaxe, reguli: ReguliFiscale, an: Int
+    var body: some View {
+        let cass = taxe.cass + taxe.diferentaCASS
+        let peLat = min(0.62, max(0.42, Double(cass.valoare) / Double(max(1, cass.valoare + taxe.impozit.valoare))))
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Taxe estimate pe \(String(an))").font(.headline)
+                SumaMare(suma: taxe.total, marime: 52)
+                Text("De plătit până pe \(Zi(an + 1, 5, 25).mutatInZiLucratoare.text)").font(.subheadline)
+            }.padding(20).frame(maxWidth: .infinity, alignment: .leading).background(Color.portocaliu)
+            felie("Pensie, CAS", taxe.cas, 28, cas, Color(hex: "#ffe6d3"))
+            ImpartitPeLat(parte: peLat) {
+                felie("Sănătate, CASS", cass, 21, taxe.diferentaCASS > .zero ? "Cu diferența de \(taxe.diferentaCASS.text) lei până la minim" : "10% din \(taxe.bazaCASS.text)", Color(hex: "#ffd1ae"))
+                felie("Impozit", taxe.impozit, 21, "10% din \(taxe.venitImpozabil.text)", Color(hex: "#ffb985"))
+            }
+        }.foregroundStyle(Color.cerneala).clipShape(.rect(cornerRadius: 22))
+    }
+    private func felie(_ t: String, _ b: Bani, _ m: CGFloat, _ d: String, _ fond: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(t).font(.subheadline.weight(.bold)); SumaMare(suma: b, marime: m); Text(d).font(.footnote).fixedSize(horizontal: false, vertical: true)
+        }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(fond).accessibilityElement(children: .combine)
+    }
+    private var cas: String {
+        if taxe.cas > .zero { return "25% din \(taxe.bazaCAS == reguli.salarii(24) ? "24 de" : "12") salarii minime" }
+        return evidenta.persoana.pensionar || evidenta.persoana.sistemPropriuDePensii ? "Nu datorezi CAS" : "Nu datorezi sub \(reguli.salarii(12).lei) lei"
+    }
+}
+
+/// Cât scad taxele dacă mai cheltui ceva pentru activitate.
+private struct CeArFiDaca: View {
+    let evidenta: Evidenta, taxe: RezultatTaxe, an: Int
+    @State private var inPlus = ""
+    var body: some View {
+        let b = Bani(text: inPlus) ?? .zero, scad = evidenta.taxeleCu(an: an, inPlus: b).map { taxe.total - $0 } ?? .zero
+        Cartela {
+            TitluCartela("Ce-ar fi dacă")
+            VStack(alignment: .leading, spacing: 12) {
+                CampBani(titlu: "Mai cheltui, lei", text: $inPlus).padding(.horizontal, 14).padding(.vertical, 6).overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(Color.linie) }
+                HStack(alignment: .firstTextBaseline) { Text("Taxele scad cu circa").foregroundStyle(Color.scris); Spacer(minLength: 8); SumaMare(suma: scad, marime: 28).foregroundStyle(Color.accent) }.accessibilityElement(children: .combine)
+                Text("O cheltuială pentru activitate, plătită în \(String(an)) și cu factură. Merită doar ce îți trebuie: cheltui mai mult decât scad taxele.").font(.footnote).foregroundStyle(Color.stins)
+            }.padding(.horizontal, 18).padding(.bottom, 16)
+        }
+    }
+}
+
+private struct CumIeseCalculul: View {
+    let evidenta: Evidenta, situatie: SituatieAnuala, taxe: RezultatTaxe, an: Int
+    private struct R: Identifiable { let id: String, suma: Bani; var tare = false, minus = false, detaliu: String? }
+    var body: some View {
+        Cartela {
+            TitluCartela("Cum iese calculul")
+            ForEach(randuri) { r in
+                RandSuma(titlu: r.id, suma: (r.minus && r.suma > .zero ? "−" : "") + r.suma.text, detaliu: r.detaliu, tare: r.tare).foregroundStyle(Color.scris).randCartela().background(r.tare ? Color.card2 : Color.clear)
+            }
+        }
+    }
+    private var randuri: [R] {
+        let e = evidenta, s = situatie, t = taxe, real = e.profil.regim == .real
+        var l: [R] = []
+        if real {
+            l += [R(id: "Venit încasat", suma: s.venitBrut), R(id: "Cheltuieli scăzute", suma: s.cheltuieliDeductibile, minus: true), R(id: "Venit net", suma: s.venitNet, tare: true)]
+            if e.cota < 100 { l.append(R(id: "Partea ta, \(e.cota)%", suma: e.venitNetPropriu(an: an), tare: true)) }
+        } else { l.append(R(id: "Norma anului", suma: e.norme[an] ?? .zero, tare: true)) }
+        if t.pierdereFolosita > .zero { l.append(R(id: "Pierdere din anii trecuți", suma: t.pierdereFolosita, minus: true)) }
+        if real { l += [R(id: "CAS", suma: t.cas, minus: true), R(id: "CASS", suma: t.cass, minus: true)] }
+        l += [R(id: "Venit impozabil", suma: t.venitImpozabil, tare: true), R(id: "Impozit, 10%", suma: t.impozit, tare: true)]
+        if t.diferentaCASS > .zero, let r = ReguliFiscale.pentru(an) { l.append(R(id: "Diferență până la CASS minimă", suma: t.diferentaCASS, detaliu: "Sănătatea are un minim de \(r.salarii(6).procent(10).text) lei pe an")) }
+        else if let r = ReguliFiscale.pentru(an), t.bazaCASS < r.salarii(6), e.salarii(an: an) >= r.salarii(6) { l.append(R(id: "Completare la CASS minimă", suma: .zero, detaliu: "Nu o datorezi: ai avut salarii de circa \(e.salarii(an: an).lei) lei")) }
+        if s.platiNescazute > .zero, real { l.append(R(id: "Plăți care nu se scad", suma: s.platiNescazute, detaliu: "Vezi motivul la fiecare plată, în Registru")) }
+        return l
     }
 }
 
 struct DeclaratieView: View {
-    let s: SituatieAnuala, t: RezultatTaxe, regim: Regim, an: Int
+    let an: Int
+    @Environment(Depozit.self) private var depozit
     @State private var copiat: String?
+    @State private var eroare: String?
     var body: some View {
-        List {
-            if regim == .real {
-                Section("Venit din activitate") { rand("Venit brut", s.venitBrut); rand("Cheltuieli deductibile", s.cheltuieliDeductibile); rand(s.venitNet < .zero ? "Pierdere" : "Venit net", Bani(abs(s.venitNet.valoare))) }
+        if let e = depozit.evidenta, let t = e.taxe(an: an) {
+            let s = e.situatie(an: an), real = e.profil.regim == .real, termen = depozit.termene.first { $0.fel == .d212 && $0.data.an == an + 1 }
+            List {
+                Section { total(t.total) }
+                Group {
+                    if real { valori("Venit din activitate", [("Venit brut", s.venitBrut), ("Cheltuieli deductibile", s.cheltuieliDeductibile), (s.venitNet < .zero ? "Pierdere" : "Venit net", s.venitNet.fara)]) }
+                    valori("Contribuții și impozit", contributii(t, real))
+                    if let x = termen { PasiBifati(cheie: x.cheie, pasi: GhidTermen.pasi(x, e), eroare: $eroare) }
+                }.listRowBackground(Color.card)
+                Section { Avertisment("Apasă pe o valoare ca să o copiezi. Denumirile pot fi altele în formularul pentru \(String(an)). Sumele sunt rotunjite la leu aici; cele exacte sunt în Taxe.").listRowBackground(Color.clear) }
             }
-            Section("Contribuții și impozit") {
-                rand("Bază CAS", t.bazaCAS); rand("CAS", t.cas); rand("Bază CASS", t.bazaCASS); rand("CASS", t.cass)
-                if t.diferentaCASS > .zero { rand("Diferență CASS", t.diferentaCASS) }
-                if t.pierdereFolosita > .zero { rand("Pierdere reportată", t.pierdereFolosita) }
-                rand(regim == .real ? "Venit impozabil" : "Normă ajustată", t.venitImpozabil); rand("Impozit", t.impozit)
+            .fondulListei().navigationTitle("Declarația unică").navigationBarTitleDisplayMode(.inline)
+            .baraJos {
+                Link(destination: URL(string: "https://spv.anaf.ro")!) { Label("SPV", systemImage: "arrow.up.right.square") }.buttonStyle(StilButon(.contur)).frame(maxWidth: termen == nil ? .infinity : 130)
+                if let x = termen { let g = e.esteGata(x); ButonPlin(g ? "Depusă" : "Am depus-o", "checkmark", fel: g ? .contur : .plin) { bifeaza(x, !g) } }
             }
-            Section { Link("Deschide SPV", destination: URL(string: "https://www.anaf.ro")!) } footer: { Text("Copiază valorile în formularul ANAF. Denumirile pot fi altele în formularul pentru \(String(an)). Sumele sunt rotunjite la leu aici; cele exacte sunt în Taxe. Verifică înainte să depui.") }
+            .alertaEroare($eroare)
         }
-        .navigationTitle("Declarația unică").navigationBarTitleDisplayMode(.inline)
     }
-    private func rand(_ l: String, _ b: Bani) -> some View {
-        Button {
-            UIPasteboard.general.string = String(b.rotunjitLaLeu.valoare / 100); copiat = l
-        } label: {
-            HStack { RandSuma(titlu: l, suma: b.lei); Image(systemName: copiat == l ? "checkmark" : "doc.on.doc").foregroundStyle(Color.accentColor).frame(width: 24) }
-        }.foregroundStyle(.primary).accessibilityHint("Copiază suma")
+    private func total(_ b: Bani) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) { Text("Total de plată").font(.headline); Text("până pe \(Zi(an + 1, 5, 25).mutatInZiLucratoare.text)").font(.subheadline) }
+            Spacer(minLength: 6); SumaMare(suma: b, marime: 32)
+        }.foregroundStyle(Color.cerneala).padding(.vertical, 8).listRowBackground(Color.portocaliu).accessibilityElement(children: .combine)
     }
+    private func contributii(_ t: RezultatTaxe, _ real: Bool) -> [(String, Bani)] {
+        var l = [("Bază CAS", t.bazaCAS), ("CAS", t.cas), ("Bază CASS", t.bazaCASS), ("CASS", t.cass)]
+        if t.diferentaCASS > .zero { l.append(("Diferență CASS", t.diferentaCASS)) }
+        if t.pierdereFolosita > .zero { l.append(("Pierdere reportată", t.pierdereFolosita)) }
+        return l + [(real ? "Venit impozabil" : "Normă ajustată", t.venitImpozabil), ("Impozit", t.impozit)]
+    }
+    private func valori(_ titlu: String, _ l: [(String, Bani)]) -> some View {
+        Section {
+            ForEach(l, id: \.0) { n, b in
+                Button { UIPasteboard.general.string = String(b.rotunjitLaLeu.valoare / 100); copiat = n } label: {
+                    HStack(spacing: 14) { RandSuma(titlu: n, suma: b.lei, tare: false).font(.body); Image(systemName: copiat == n ? "checkmark" : "doc.on.doc").foregroundStyle(Color.accent).frame(width: 24) }.foregroundStyle(Color.scris).frame(minHeight: 36)
+                }.listRowBackground(copiat == n ? Color.palid : Color.card).accessibilityHint("Copiază suma")
+            }
+        } header: { CapSectiune(titlu) { if l.contains(where: { $0.0 == copiat }) { Chip("Copiat", .bine) } } }
+    }
+    private func bifeaza(_ x: Termen, _ g: Bool) { do { try depozit.modifica { $0.bifeaza(x, gata: g) } } catch { eroare = error.localizedDescription } }
 }

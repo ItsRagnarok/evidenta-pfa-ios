@@ -16,29 +16,52 @@ extension Termen.Fel {
     var detaliu: String {
         switch self {
         case .d212: "Depui în SPV și plătești CAS, CASS și impozitul"
-        case .inventar: "Confirmă soldurile și bunurile activității"
-        case .evidentaFiscala: "Completat până la Declarația unică"
+        case .inventar: "Confirmi soldurile și bunurile"
+        case .evidentaFiscala: "Îl faci înainte de declarație"
         case .d301: "Ai plătit un furnizor din străinătate"
         case .d390: "Ai plătit un furnizor din UE"
         case .d204: "O depune întreprinderea familială"
         }
     }
 }
+extension Termen {
+    /// Ce e de spus lângă nume, cu suma când o știm.
+    func detaliu(_ e: Evidenta) -> String {
+        switch fel {
+        case .d212: return e.taxe(an: data.an - 1).map { $0.total > .zero ? "\($0.total.text) lei, prin SPV" : "Se depune prin SPV" } ?? fel.detaliu
+        case .d301:
+            let l = lunaDeclarata, a = e.achizitiiExterne(an: l.an, luna: l.luna), tva = a.reduce(Bani.zero) { $0 + $1.suma }.procent(Praguri.cotaTVA).rotunjitLaLeu
+            return (a.count == 1 ? "\(a[0].explicatie), " : "") + "TVA \(tva.text) lei"
+        default: return fel.detaliu
+        }
+    }
+}
+func catMaiE(_ z: Int) -> String { z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mâine" : zile(z) }
 
-struct RandTermen: View {
-    let termen: Termen, azi: Zi
-    var gata = false
+/// Ziua din calendar, ca o filă mică.
+struct FilaZi: View {
+    let zi: Zi, urgent: Bool
     var body: some View {
-        let zile = termen.data.numar - azi.numar, aproape = zile <= 14
+        VStack(spacing: -1) { Text(String(zi.zi)).font(.system(size: 20, weight: .heavy)); Text(zi.lunaScurta).font(.system(size: 12, weight: .semibold)) }
+            .foregroundStyle(urgent ? Color.cerneala : Color.scris).frame(width: 50, height: 50).background(urgent ? Color.portocaliu : Color.palid, in: .rect(cornerRadius: 14))
+    }
+}
+struct RandTermen: View {
+    let termen: Termen, azi: Zi, evidenta: Evidenta
+    var gata = false
+    var sageata = false
+    var body: some View {
+        let z = termen.data.numar - azi.numar
         HStack(spacing: 14) {
-            VStack(spacing: 0) { Text("\(termen.data.zi)").font(.title.weight(.heavy)); Text(termen.data.lunaScurta).font(.footnote.weight(.semibold)) }
-                .foregroundStyle(Color.cerneala).frame(width: 66, height: 64).background(aproape && !gata ? Color.portocaliu : .pal, in: .rect(cornerRadius: 16))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(termen.fel.titlu).font(.headline)
-                if gata { Label("Făcut", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green) }
-                else { Text(termen.fel.detaliu + (zile < 0 ? ". Termen trecut." : zile == 0 ? ". Azi." : zile == 1 ? ". Mâine." : aproape ? ". Peste \(zile) zile." : ".")).font(.subheadline).foregroundStyle(.secondary) }
-            }
-        }.accessibilityElement(children: .combine)
+            if gata { Patrat(simbol: "checkmark", nuanta: .neutru, latura: 50) } else { FilaZi(zi: termen.data, urgent: z <= 14) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(termen.fel.titlu).font(.body.weight(.semibold)).foregroundStyle(Color.scris)
+                Text(gata ? "Făcut" : sageata && z < 2 ? "\(mareLa(catMaiE(z))). \(termen.detaliu(evidenta))" : termen.detaliu(evidenta)).font(.subheadline).foregroundStyle(Color.stins)
+            }.multilineTextAlignment(.leading)
+            Spacer(minLength: 6)
+            if sageata { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.stins).accessibilityHidden(true) }
+            else if !gata, z <= 60 { Chip(catMaiE(z), z <= 3 ? .urgent : z <= 14 ? .atentie : .neutru) }
+        }.contentShape(.rect).accessibilityElement(children: .combine)
     }
 }
 
@@ -47,16 +70,42 @@ struct TermeneView: View {
     @State private var stare: String?
     var body: some View {
         if let e = depozit.evidenta {
-            let t = (e.termene(anVenit: depozit.azi.an - 1) + e.termene(anVenit: depozit.azi.an)).filter { $0.data >= depozit.azi }.sorted { $0.data < $1.data }
-            NavigationStack {
-                List {
-                    Section {
-                        ForEach(t, id: \.cheie) { x in NavigationLink { GhidTermen(termen: x) } label: { RandTermen(termen: x, azi: depozit.azi, gata: e.esteGata(x)) } }
-                    } footer: { Text("Apasă pe un termen ca să vezi ce ai de făcut, pas cu pas.") }
-                    Section { NavigationLink { CumFacView() } label: { Label("Cum fac?", systemImage: "questionmark.circle").font(.headline) } } footer: { Text("Facturi, numerar, cheltuieli, plafon TVA, închiderea activității: când, ce și unde.") }
-                    Section { Button("Amintește-mi", systemImage: "bell") { Task { stare = depozit.cont.previzualizare ? "Asta e doar o previzualizare." : await Amintiri.programeaza(t.filter { !e.esteGata($0) }) } } } footer: { Text(stare ?? "Primești câte o notificare cu 7 zile și cu o zi înainte.") }
-                    Section { } footer: { Text("Lista e pentru neplătitori de TVA, fără angajați. Termenul pentru e-Factura apare pe Acasă, dacă ești conectat la Oblio legat la SPV.") }
-                }.navigationTitle("Termene")
+            let toate = depozit.termene, gata = toate.filter { e.esteGata($0) }
+            List {
+                Group {
+                    ForEach(grupe(e)) { g in Section(g.titlu) { ForEach(g.randuri) { r in rand(r, e) } } }
+                    if !gata.isEmpty { Section("Făcute") { ForEach(gata, id: \.cheie) { x in NavigationLink { GhidTermen(termen: x) } label: { RandTermen(termen: x, azi: depozit.azi, evidenta: e, gata: true) } } } }
+                    Section { NavigationLink { CumFacView() } label: { Rand("Cum fac?", "Facturi, numerar, cheltuieli, TVA", simbol: "questionmark.circle") }.accessibilityIdentifier("cum-fac") }
+                    Section { Button("Amintește-mi", systemImage: "bell") { aminteste(toate.filter { !e.esteGata($0) }) } } footer: { Text(stare ?? "Primești câte o notificare cu 7 zile și cu o zi înainte. Lista e pentru neplătitori de TVA, fără angajați.") }
+                }.listRowBackground(Color.card)
+            }
+            .fondulListei().navigationTitle("Termene").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .primaryAction) { Button("Amintește-mi termenele", systemImage: "bell.badge") { aminteste(toate.filter { !e.esteGata($0) }) } } }
+        }
+    }
+    private func aminteste(_ t: [Termen]) { Task { stare = depozit.cont.previzualizare ? "Asta e doar o previzualizare." : await Amintiri.programeaza(t) } }
+
+    private struct LinieTermen: Identifiable { let id: String, data: Zi, termen: Termen?, factura: FacturaNetrimisa? }
+    private struct Grupa: Identifiable { let titlu: String, randuri: [LinieTermen]; var id: String { titlu } }
+    /// Ce arde acum, ce e luna aceasta și cea viitoare, apoi restul. Facturile netrimise au și ele termen.
+    private func grupe(_ e: Evidenta) -> [Grupa] {
+        let azi = depozit.azi
+        let l = (depozit.termene.filter { !e.esteGata($0) }.map { LinieTermen(id: $0.cheie, data: $0.data, termen: $0, factura: nil) } + depozit.netrimise.map { LinieTermen(id: "f" + $0.id, data: $0.termen, termen: nil, factura: $0) }).sorted { ($0.data.numar, $0.id) < ($1.data.numar, $1.id) }
+        let acum = l.filter { $0.data.numar - azi.numar <= 3 }, rest = l.filter { $0.data.numar - azi.numar > 3 }
+        func luna(_ z: Zi) -> Int { z.an * 12 + z.luna }
+        let curand = rest.filter { luna($0.data) == luna(azi) }, viitoare = rest.filter { luna($0.data) == luna(azi) + 1 }, incolo = rest.filter { luna($0.data) > luna(azi) + 1 }
+        return [Grupa(titlu: "Acum", randuri: acum), Grupa(titlu: "Luna aceasta", randuri: curand), Grupa(titlu: "În \(Zi.luni[azi.luna % 12])", randuri: viitoare), Grupa(titlu: "Mai încolo", randuri: incolo)].filter { !$0.randuri.isEmpty }
+    }
+    @ViewBuilder private func rand(_ r: LinieTermen, _ e: Evidenta) -> some View {
+        if let t = r.termen { NavigationLink { GhidTermen(termen: t) } label: { RandTermen(termen: t, azi: depozit.azi, evidenta: e) } }
+        else if let f = r.factura {
+            let z = f.termen.numar - depozit.azi.numar
+            NavigationLink { FacturaDeschisa(id: f.id) } label: {
+                HStack(spacing: 14) {
+                    FilaZi(zi: f.termen, urgent: z <= 14)
+                    VStack(alignment: .leading, spacing: 2) { Text("\(f.document) în e-Factura").font(.body.weight(.semibold)).foregroundStyle(Color.scris); Text(f.client).font(.subheadline).foregroundStyle(Color.stins) }
+                    Spacer(minLength: 6); Chip(catMaiE(z), z <= 3 ? .urgent : .atentie)
+                }.accessibilityElement(children: .combine)
             }
         }
     }

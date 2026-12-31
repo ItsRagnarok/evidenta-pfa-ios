@@ -39,6 +39,7 @@ final class Depozit {
     }
 
     static func laPornire() -> Depozit {
+        Temporare.goleste()
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments
         if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); return Depozit(evidenta: e, azi: Zi(2026, 12, 23), fisier: nil) }
@@ -164,8 +165,11 @@ final class Depozit {
     }
     func reiaFacturi() async throws {
         guard let c = try contOblio() else { return }
-        let client = ClientOblio.curent, t = try await client.autentifica(email: c.email, cheie: c.cheie)
-        primesteFacturi(try await client.facturi(token: t, cif: c.firma.cif, de: Zi(azi.an - 2, 1, 1), pana: azi))
+        let client = ClientOblio.curent, s = cont.sesiune, t = try await client.autentifica(email: c.email, cheie: c.cheie)
+        let f = try await client.facturi(token: t, cif: c.firma.cif, de: Zi(azi.an - 2, 1, 1), pana: azi)
+        // Între timp s-a ieșit din cont: facturile acestea nu mai sunt ale celui de aici.
+        guard s == cont.sesiune else { throw CancellationError() }
+        primesteFacturi(f)
     }
     /// Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe.
     func marcheaza(_ toate: [IncasareOblio]) async -> String? {
@@ -199,6 +203,23 @@ final class Depozit {
         do { try await reiaFacturi() } catch { ultimaVerificare = nil }
     }
     func oblioVazut() { noiOblio = nil }
+    /// Documentul care lipsește, pus la o operațiune care există deja.
+    func ataseaza(_ d: Data, la id: Int) throws {
+        guard cont.acces else { throw EroareCont("Contul este închis până la plată.") }
+        try salveazaPoza(d, id: id)
+    }
+    /// Operațiunea are document, pe telefon sau în cont? Cât nu știm ce e în cont, zicem că da, ca să nu îl înlocuim.
+    func areDocument(_ id: Int) -> Bool { pozaBon(id) != nil || cont.pornit && cont.areDocument(id) }
+    /// Plățile din bancă fără factură și fără document pe telefon.
+    var faraFactura: [Operatiune] {
+        guard let r = evidenta?.registru else { return [] }
+        return r.operatiuni.filter { $0.cereFactura && !r.esteStornata($0.id) && pozaBon($0.id) == nil }
+    }
+    /// Termenele care urmează, în ordine.
+    var termene: [Termen] {
+        guard let e = evidenta else { return [] }
+        return (e.termene(anVenit: azi.an - 1) + e.termene(anVenit: azi.an)).filter { $0.data >= azi }.sorted { $0.data < $1.data }
+    }
 
     /// Golește aplicația: documente, registru, contul Oblio, notificări și fișiere exportate rămase pe telefon.
     /// Dacă ceva nu se poate șterge, se oprește și registrul rămâne.
@@ -208,8 +229,7 @@ final class Depozit {
             if let d = dosarBonuri, fm.fileExists(atPath: d.path) { try fm.removeItem(at: d) }
             try SeifOblio.sterge()
             if fm.fileExists(atPath: fisier.path) { try fm.removeItem(at: fisier) }
-            for u in (try? fm.contentsOfDirectory(at: .temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
-            where ["registru-", "evidenta-", "inventar-"].contains(where: { u.lastPathComponent.hasPrefix($0) }) { try? fm.removeItem(at: u) }
+            Temporare.goleste()
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         }
         primit = nil; uitaOblio(); proprii = nil; netrimiseAici = []; facturare = nil; an = azi.an; evidenta = nil

@@ -1,7 +1,8 @@
 import SwiftUI
+import QuickLook
 import EvidentaCore
 
-/// Un termen, explicat: ce faci, unde, cu ce sume.
+/// Un termen, explicat: ce faci, unde, cu ce sume. Pașii se bifează pe rând.
 struct GhidTermen: View {
     let termen: Termen
     @Environment(Depozit.self) private var depozit
@@ -9,27 +10,23 @@ struct GhidTermen: View {
 
     var body: some View {
         if let e = depozit.evidenta {
+            let gata = e.esteGata(termen), z = termen.data.numar - depozit.azi.numar
             List {
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Până pe \(termen.data.text)").font(.headline)
-                        Text(peScurt).font(.subheadline)
-                    }.padding(.vertical, 4)
-                    Toggle("Am făcut asta", isOn: Binding(get: { e.esteGata(termen) }, set: { g in
-                        do { try depozit.modifica { $0.bifeaza(termen, gata: g) } } catch { eroare = error.localizedDescription }
-                    }))
-                }
-                sume(e)
-                Section("Ce faci, pas cu pas") {
-                    PasiView(pasi: pasi(e))
-                }
-                if !linkuri.isEmpty { Section("Unde") { ForEach(linkuri, id: \.0) { l in Link(l.0, destination: URL(string: l.1)!) } } }
-                if let nota { Section { Avertisment(nota) } }
+                Group {
+                    Section { Text(peScurt).foregroundStyle(Color.scris) }
+                    PasiBifati(cheie: termen.cheie, pasi: GhidTermen.pasi(termen, e), eroare: $eroare)
+                    sume(e)
+                    if !linkuri.isEmpty { Section { ForEach(linkuri, id: \.0) { l in Link(destination: URL(string: l.1)!) { Rand(l.0, simbol: "arrow.up.right.square", sageata: true) } } } header: { Text("Unde") } }
+                }.listRowBackground(Color.card)
+                if let nota { Section { Avertisment(nota).listRowBackground(Color.clear) } }
             }
-            .navigationTitle(termen.fel.scurt).navigationBarTitleDisplayMode(.inline)
+            .fondulListei()
+            .navigationTitle(termen.fel.scurt).navigationSubtitle("Până pe \(termen.data.text), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")").navigationBarTitleDisplayMode(.inline)
+            .baraJos { ButonPlin(gata ? "Nu e făcut încă" : "Am făcut tot", gata ? "arrow.uturn.backward" : "checkmark", fel: gata ? .contur : .plin) { bifeaza(!gata) } }
             .alertaEroare($eroare)
         }
     }
+    private func bifeaza(_ g: Bool) { do { try depozit.modifica { $0.bifeaza(termen, gata: g) } } catch { eroare = error.localizedDescription } }
 
     private var anVenit: Int { termen.fel == .inventar ? termen.data.an : termen.data.an - 1 }
 
@@ -50,13 +47,12 @@ struct GhidTermen: View {
         switch termen.fel {
         case .d212:
             if let t = e.taxe(an: anVenit) {
-                let s = e.situatie(an: anVenit)
                 Section("Sumele tale, estimate") {
                     RandSuma(titlu: "Sănătate (CASS)", suma: (t.cass + t.diferentaCASS).text)
                     RandSuma(titlu: "Pensie (CAS)", suma: t.cas.text)
                     RandSuma(titlu: "Impozit pe venit", suma: t.impozit.text)
                     RandSuma(titlu: "De plătit", suma: "\(t.total.text) lei", tare: true)
-                    NavigationLink("Valorile pentru formular") { DeclaratieView(s: s, t: t, regim: e.profil.regim, an: anVenit) }
+                    NavigationLink("Valorile pentru formular") { DeclaratieView(an: anVenit) }
                 }
             }
         case .d301, .d390:
@@ -66,9 +62,9 @@ struct GhidTermen: View {
                 ForEach(a) { o in RandSuma(titlu: o.explicatie, suma: o.suma.text, detaliu: "\(o.data.zi) \(o.data.lunaScurta), \(o.document)") }
                 RandSuma(titlu: "Total cumpărat", suma: baza.text, tare: true)
                 if termen.fel == .d301 { RandSuma(titlu: "TVA de plătit, \(Praguri.cotaTVA)%", suma: "\(baza.procent(Praguri.cotaTVA).rotunjitLaLeu.text) lei", tare: true) }
-            } header: { Text("Sumele tale, orientativ") } footer: { Text("Calculate din ce ai plătit. În declarație treci suma de pe factură, la cursul BNR din ziua facturii, aceeași în D301 și în D390.") }
+            } header: { Text(termen.fel == .d301 ? "Valorile pentru D301" : "Valorile pentru D390") } footer: { Text("Calculate din ce ai plătit. În declarație treci suma de pe factură, la cursul BNR din ziua facturii, aceeași în D301 și în D390.") }
         case .inventar:
-            Section { NavigationLink("Completează și fă PDF-ul") { InventarView(an: anVenit) } } footer: { Text("Durează câteva minute. Ai nevoie de extrasul de cont din 31 decembrie.") }
+            Section { NavigationLink { InventarView(an: anVenit) } label: { Rand("Completează și fă PDF-ul", simbol: "square.and.pencil") }.accessibilityIdentifier("Completează și fă PDF-ul") } footer: { Text("Durează câteva minute. Ai nevoie de extrasul de cont din 31 decembrie.") }
         case .evidentaFiscala:
             Section {
                 ForEach(Array(e.randuriEvidentaFiscala(an: anVenit).enumerated()), id: \.offset) { _, r in RandSuma(titlu: r.text, suma: r.valoare.text, tare: r.total) }
@@ -83,7 +79,8 @@ struct GhidTermen: View {
     }
 
     // MARK: Pași
-    private func pasi(_ e: Evidenta) -> [String] {
+    static func pasi(_ termen: Termen, _ e: Evidenta) -> [String] {
+        let anVenit = termen.fel == .inventar ? termen.data.an : termen.data.an - 1
         switch termen.fel {
         case .inventar: return [
             "Pe 31 decembrie sau imediat după, descarcă extrasul de cont al activității și notează soldul.",
@@ -162,6 +159,23 @@ extension Termen.Fel {
     }
 }
 
+/// Pașii unui termen, cu bifă la fiecare. Bifele stau în evidență, deci se văd și pe calculator.
+struct PasiBifati: View {
+    let cheie: String, pasi: [String]
+    @Binding var eroare: String?
+    @Environment(Depozit.self) private var depozit
+    var body: some View {
+        let e = depozit.evidenta, facuti = pasi.indices.filter { e?.pasGata("\(cheie)#\($0)") == true }.count
+        Section {
+            ForEach(Array(pasi.enumerated()), id: \.offset) { i, p in
+                let k = "\(cheie)#\(i)", gata = e?.pasGata(k) == true
+                Bifa(titlu: p, ales: gata) { bifeaza(k, !gata) }.accessibilityIdentifier("pas-\(i)")
+            }
+        } header: { CapSectiune("Bifezi pe rând") { Chip("\(facuti) din \(pasi.count)", .pal) } }
+    }
+    private func bifeaza(_ k: String, _ g: Bool) { do { try depozit.modifica { $0.bifeazaPas(k, gata: g) } } catch { eroare = error.localizedDescription } }
+}
+
 struct InventarView: View {
     let an: Int
     @Environment(Depozit.self) private var depozit
@@ -171,32 +185,49 @@ struct InventarView: View {
     @State private var creante = ""
     @State private var datorii = ""
     @State private var pdf: URL?
+    @State private var vede: URL?
     @State private var eroare: String?
 
     var body: some View {
         Form {
             if let b = Binding($ciorna), let e = depozit.evidenta {
-                let sold = e.soldDinRegistru(pana: Zi(an, 12, 31))
-                Section { CampBani(titlu: "Sold în bancă, lei", text: $banca); CampBani(titlu: "Numerar, lei", text: $numerar) } header: { Text("Bani la 31 decembrie \(String(an))") }
-                    footer: { Text("Din registru ies \(sold.banca.text) lei în bancă și \(sold.numerar.text) lei numerar. Scrie suma din extras. Dacă diferă, lipsește o operațiune din registru, de exemplu o retragere personală.") }
-                Section { CampBani(titlu: "De încasat, lei", text: $creante); CampBani(titlu: "De plătit, lei", text: $datorii) } header: { Text("Facturi nerezolvate") } footer: { Text("De încasat: emise și neplătite de clienți. De plătit: primite și neachitate de tine.") }
-                Section {
-                    ForEach(b.bunuri) { x in BunCampuri(bun: x) }.onDelete { b.wrappedValue.bunuri.remove(atOffsets: $0) }
-                    Button("Adaugă un bun", systemImage: "plus") { b.wrappedValue.bunuri.append(.init(id: (b.wrappedValue.bunuri.map(\.id).max() ?? 0) + 1, nume: "", valoare: .zero)) }
-                } header: { Text("Bunuri folosite în activitate") } footer: { Text("Cele de peste 5.000 lei, trecute la Echipament, apar singure în document.") }
-                Section {
-                    Button("Salvează și fă PDF-ul", systemImage: "doc.badge.gearshape") { salveaza() }
-                    if let pdf { ShareLink("Trimite sau printează", item: pdf) }
-                }
+                Group {
+                    bani(e)
+                    bunuri(b, e)
+                    if let pdf { Section { Button { vede = pdf } label: { Rand("Vezi documentul", simbol: "doc.richtext", sageata: true) }; ShareLink(item: pdf) { Label("Trimite sau printează", systemImage: "square.and.arrow.up") } } }
+                }.listRowBackground(Color.card)
             }
         }
-        .navigationTitle("Inventar \(String(an))").navigationBarTitleDisplayMode(.inline)
-        .alertaEroare($eroare)
-        .onAppear {
-            guard ciorna == nil, let i = depozit.evidenta?.inventar(an: an) else { return }
-            func t(_ x: Bani) -> String { x > .zero ? x.text : "" }
-            ciorna = i; banca = t(i.banca); numerar = t(i.numerar); creante = t(i.creante); datorii = t(i.datorii)
-        }
+        .fondulListei().scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Inventar \(String(an))").navigationSubtitle("Confirmi sumele, documentul se face singur").navigationBarTitleDisplayMode(.inline)
+        .baraJos { ButonPlin("Salvează și fă PDF-ul", "doc.richtext") { salveaza() } }
+        .quickLookPreview($vede).alertaEroare($eroare)
+        .onAppear(perform: porneste)
+    }
+    private func bani(_ e: Evidenta) -> some View {
+        let sold = e.soldDinRegistru(pana: Zi(an, 12, 31)), b = Bani(text: banca) ?? .zero, n = Bani(text: numerar) ?? .zero
+        let seIntalnesc = b == sold.banca && n == sold.numerar, gol = banca.isEmpty && numerar.isEmpty
+        return Section {
+            Pereche { CampBani(titlu: "Bancă, lei", text: $banca); CampBani(titlu: "Numerar, lei", text: $numerar) }
+            Pereche { CampBani(titlu: "De încasat, lei", text: $creante); CampBani(titlu: "De plătit, lei", text: $datorii) }
+            if seIntalnesc { Label("Se potrivește cu registrul", systemImage: "checkmark.circle").font(.body.weight(.semibold)).foregroundStyle(Color.verde).listRowBackground(Color.verdePal) }
+            else if !gol { Label("Nu se potrivește cu registrul: acolo ies \(sold.banca.text) lei în bancă și \(sold.numerar.text) lei numerar.", systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Color.atentie).listRowBackground(Color.atentiePal) }
+        } header: { Text("La 31 decembrie") } footer: { Text("Din registru ies \(sold.banca.text) lei în bancă și \(sold.numerar.text) lei numerar. Scrie suma din extras. Dacă diferă, lipsește o operațiune din registru, de exemplu o retragere personală. De încasat: facturi emise și neplătite de clienți. De plătit: primite și neachitate de tine.") }
+    }
+    private func bunuri(_ b: Binding<Inventar>, _ e: Evidenta) -> some View {
+        Section {
+            ForEach(e.mijloaceFixe.filter { m in m.pusInFunctiune.an <= an && m.operatiune.map { !e.registru.esteStornata($0) } ?? true }, id: \.denumire) { m in
+                let trecute = min(m.luni, max(0, (an - m.pusInFunctiune.an) * 12 + 12 - m.pusInFunctiune.luna))
+                Rand(m.denumire, "\(m.pusInFunctiune.scurt(depozit.azi)), \(trecute) din \(m.luni) luni", suma: m.valoare.text)
+            }
+            ForEach(b.bunuri) { x in BunCampuri(bun: x) }.onDelete { b.wrappedValue.bunuri.remove(atOffsets: $0) }
+            Button("Adaugă un bun", systemImage: "plus") { b.wrappedValue.bunuri.append(.init(id: (b.wrappedValue.bunuri.map(\.id).max() ?? 0) + 1, nume: "", valoare: .zero)) }.fontWeight(.semibold)
+        } header: { Text("Bunuri folosite în activitate") } footer: { Text("Cele de peste 5.000 lei, trecute la Echipament, apar singure.") }
+    }
+    private func porneste() {
+        guard ciorna == nil, let i = depozit.evidenta?.inventar(an: an) else { return }
+        func t(_ x: Bani) -> String { x > .zero ? x.text : "" }
+        ciorna = i; banca = t(i.banca); numerar = t(i.numerar); creante = t(i.creante); datorii = t(i.datorii)
     }
     private func salveaza() {
         guard var i = ciorna else { return }
@@ -217,8 +248,8 @@ private struct BunCampuri: View {
     @Binding var bun: Inventar.Bun
     @State private var valoare = ""
     var body: some View {
-        VStack {
-            TextField("Ce este, de exemplu imprimantă", text: $bun.nume)
+        Pereche {
+            CampRand("Ce este", $bun.nume, indiciu: "imprimantă")
             CampBani(titlu: "Valoare, lei", text: $valoare)
         }
         .onAppear { if valoare.isEmpty, bun.valoare > .zero { valoare = bun.valoare.text } }
@@ -273,10 +304,9 @@ enum DocumentPDF {
     }
 
     private static func scrie(_ nume: String, lat: Bool = false, _ f: (Pagina) -> Void) -> URL? {
-        let u = URL.temporaryDirectory.appending(path: "\(nume).pdf")
         let a4 = lat ? CGRect(x: 0, y: 0, width: 842, height: 595) : CGRect(x: 0, y: 0, width: 595, height: 842)
         let d = UIGraphicsPDFRenderer(bounds: a4).pdfData { c in f(Pagina(c, a4)) }
-        do { try d.write(to: u, options: [.atomic, .completeFileProtection]); return u } catch { return nil }
+        return try? Temporare.scrie("\(nume).pdf", d)
     }
 
     private final class Pagina {

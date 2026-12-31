@@ -25,6 +25,9 @@ public struct FacturaOblio: Decodable, Sendable {
     let incasari: [Incasare]?
     let scadenta: Zi?, total: Bani?
     public let link: String?
+    /// Pentru capul facturii, în aplicație.
+    public var sumaTotala: Bani { total ?? .zero }
+    public var valuta: String { Self.lei.contains(moneda) ? "lei" : moneda }
     static let lei: Set<String> = ["RON", "LEI", ""]
     /// Deschidem doar adrese de la Oblio.
     static func linkBun(_ s: String) -> String? { s.hasPrefix("https://www.oblio.eu/") && !s.contains { $0.isWhitespace || $0 == "\"" || $0 == "<" } ? s : nil }

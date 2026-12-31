@@ -2,24 +2,174 @@ import SwiftUI
 import UniformTypeIdentifiers
 import EvidentaCore
 
+/// Setările, împărțite pe ecrane mici. Fiecare își salvează singur partea lui.
 struct SetariView: View {
     @Environment(Depozit.self) private var depozit
+    @Environment(Drum.self) private var drum
+    @Environment(Abonament.self) private var abonament
     @Environment(\.dismiss) private var inchide
     @AppStorage("tema") private var tema = ""
+    @State private var dispozitive: Int?
+    @State private var oferta = false
+    @State private var eroare: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let e = depozit.evidenta {
+                    Section { capul(e) }.listRowBackground(Color.cerneala)
+                    Group {
+                        activitatea(e)
+                        siguranta(e)
+                        Section { Picker("Tema", selection: $tema) { Text("Automată").tag(""); Text("Luminoasă").tag("luminoasa"); Text("Întunecată").tag("intunecata") }.pickerStyle(.segmented) } header: { Text("Tema") } footer: { Text("Automată înseamnă ca restul telefonului.") }
+                        unelte
+                    }.listRowBackground(Color.card)
+                }
+                SectiuneCont(inchideFoaia: { inchide() }).listRowBackground(Color.card)
+                Section { } footer: { Text("ȚinCont, versiunea \(Self.versiune)").accessibilityIdentifier("versiune") }
+            }
+            .fondulListei().navigationTitle("Setări").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide", role: .cancel) { inchide() } } }
+            .alertaEroare($eroare)
+            .sheet(isPresented: $oferta) { OfertaView() }
+        }
+        .task { if depozit.cont.pornit, !depozit.cont.previzualizare { dispozitive = try? await depozit.cont.dispozitive().count } }
+    }
+    private func capul(_ e: Evidenta) -> some View {
+        HStack(spacing: 14) {
+            Initiala(nume: e.nume, latura: 54)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(e.nume).font(.headline.weight(.bold)).foregroundStyle(.white)
+                if let s = depozit.cont.stare { Text(s.email).font(.subheadline).foregroundStyle(Color(hex: "#c9cdf0")) }
+            }
+            Spacer(minLength: 6)
+            if let s = depozit.cont.stare, s.admin != true { Chip(s.abonare == .activ ? s.anual ? "Anual" : "Lunar" : "Gratuit", .plin) }
+        }.padding(.vertical, 6).accessibilityElement(children: .combine)
+    }
+    private func activitatea(_ e: Evidenta) -> some View {
+        Section {
+            NavigationLink { ActivitateView() } label: { Rand("Activitatea", "\(e.profil.forma.nume), \(e.profil.regim == .real ? "sistem real" : "normă de venit")", simbol: "building.2") }.accessibilityIdentifier("Activitatea")
+            NavigationLink { SituatieView() } label: { Rand("Situația ta și salarii", situatia(e), simbol: "briefcase") }.accessibilityIdentifier("Situația ta")
+            if let s = depozit.cont.stare {
+                if s.admin == true { NavigationLink { AdminView() } label: { Rand("Administrare", "Clienții și abonamentele", simbol: "person.2.badge.gearshape") } }
+                else { NavigationLink { AbonamentContView() } label: { Rand("Abonament", s.abonare == .activ ? "Activ până pe \(ziua(s.accesPana))" : s.abonare == .proba ? "Gratuit până \(candva(s.seTaxeaza ?? 0))" : "Gratuit, \(ramas(s.accesPana))", simbol: "creditcard") }.accessibilityIdentifier("Abonament") }
+            } else if abonament.seVinde, !abonament.dinCont {
+                if abonament.activ { Link(destination: URL(string: "https://apps.apple.com/account/subscriptions")!) { Rand("Gestionează abonamentul", "ȚinCont Pro e activ", simbol: "creditcard") } }
+                else { Button { oferta = true } label: { Rand("Vezi ȚinCont Pro", simbol: "creditcard", sageata: true) } }
+            }
+        }
+    }
+    private func situatia(_ e: Evidenta) -> String {
+        let p = e.persoana, l = [e.salarii(an: depozit.an) > .zero ? "Angajat" : nil, p.pensionar ? "Pensionar" : nil, p.elevSauStudent ? "Student" : nil, p.sistemPropriuDePensii ? "Sistem propriu de pensii" : nil].compactMap { $0 }
+        return l.isEmpty ? "Doar activitatea aceasta" : l.joined(separator: ", ")
+    }
+    private func siguranta(_ e: Evidenta) -> some View {
+        Section {
+            if depozit.cont.stare != nil { NavigationLink { DispozitiveView() } label: { Rand("Dispozitive", dispozitive.map { $0 == 1 ? "Doar telefonul acesta" : "\($0) conectate" } ?? "Unde ești conectat", simbol: "iphone") }.accessibilityIdentifier("Dispozitive") }
+            Toggle(isOn: Binding(get: { e.blocare }, set: { v in do { try depozit.modifica { $0.blocare = v } } catch { eroare = error.localizedDescription } })) {
+                VStack(alignment: .leading, spacing: 2) { Text("Blochează cu Face ID").fontWeight(.semibold); Text("Sau cu amprenta ori codul telefonului, la fiecare deschidere").font(.subheadline).foregroundStyle(Color.stins) }
+            }.tint(Color.cobalt).accessibilityLabel("Blochează cu Face ID")
+        }
+    }
+    private var unelte: some View {
+        Section {
+            Button { drum.cuAcces(abonament, .oblio) } label: { Rand("Import din Oblio", "Încasările deja plătite", simbol: "square.and.arrow.down", sageata: true) }.buttonStyle(.plain)
+            NavigationLink { CopieView() } label: { Rand("Copie de siguranță", "Salvezi sau aduci înapoi", simbol: "clock.arrow.circlepath") }
+            NavigationLink { CumFacView() } label: { Rand("Cum fac?", "Răspunsuri pe scurt", simbol: "questionmark.circle") }
+        }
+    }
+    private static var versiune: String {
+        let i = Bundle.main.infoDictionary
+        return "\(i?["CFBundleShortVersionString"] as? String ?? "?"), build \(i?["CFBundleVersion"] as? String ?? "?")"
+    }
+}
+
+/// Un ecran cu o parte din evidență: se lucrează pe o copie, iar butonul de jos o scrie.
+private struct Salvare: ViewModifier {
+    let schimbat: Bool, salveaza: () -> Void
+    @Environment(\.dismiss) private var inapoi
+    @State private var renunta = false
+    func body(content: Content) -> some View {
+        content
+            .fondulListei().scrollDismissesKeyboard(.interactively).navigationBarTitleDisplayMode(.inline)
+            .baraJos { ButonPlin("Salvează", "checkmark", salveaza) }
+            .navigationBarBackButtonHidden(schimbat).interactiveDismissDisabled(schimbat)
+            .toolbar { if schimbat { ToolbarItem(placement: .cancellationAction) { Button("Renunță", role: .cancel) { renunta = true } } } }
+            .confirmationDialog("Renunți la modificări?", isPresented: $renunta, titleVisibility: .visible) { Button("Renunță la ele", role: .destructive) { inapoi() } } message: { Text("Ce ai completat nu se salvează.") }
+    }
+}
+
+// MARK: Activitatea
+
+struct ActivitateView: View {
+    @Environment(Depozit.self) private var depozit
+    @Environment(\.dismiss) private var inchide
     @State private var ciorna: Evidenta?
     @State private var norma = ""
-    @State private var salarii = ""
-    @State private var sumaPierdere = ""
-    @State private var anPierdere = 0
-    @State private var alegeFisier = false
-    @State private var oferta = false
-    @Environment(Abonament.self) private var abonament
-    @State private var deRestaurat: Evidenta?
-    @State private var eroare: String?
+    @State private var normaVeche = ""
     @State private var cui = ""
     @State private var cauta = false
     @State private var luate = false
+    @State private var sumaPierdere = ""
+    @State private var anPierdere = 0
+    @State private var eroare: String?
 
+    var body: some View {
+        Form {
+            if let b = Binding($ciorna) {
+                Group {
+                    date(b)
+                    if b.wrappedValue.profil.regim == .norma {
+                        Section { CampBani(titlu: "Norma pe \(String(depozit.an)), lei", text: $norma) } footer: { Text("Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate.") }
+                    } else { pierderi(b) }
+                }.listRowBackground(Color.card)
+                Section { Avertisment("Neplătitori de TVA, fără angajați.").listRowBackground(Color.clear) }
+            }
+        }
+        .modifier(Salvare(schimbat: schimbat, salveaza: salveaza))
+        .navigationTitle("Activitatea").alertaEroare($eroare).onAppear(perform: porneste)
+    }
+    private var schimbat: Bool {
+        guard let c = ciorna, let e = depozit.evidenta else { return false }
+        return luate || c.nume != e.nume || c.profil != e.profil || c.cota != e.cota || c.pierderi != e.pierderi || norma != normaVeche
+    }
+    private func date(_ b: Binding<Evidenta>) -> some View {
+        Section {
+            if depozit.cont.stare != nil {
+                Pereche {
+                    CampRand("CUI", $cui, .numberPad)
+                    Button { iaFirma(b) } label: { if cauta { ProgressView() } else { Label("De la ANAF", systemImage: "arrow.down.to.line") } }.buttonStyle(StilButon(.contur, intins: false)).disabled(cauta || cui.filter(\.isNumber).count < 2).accessibilityLabel("Ia datele de la ANAF")
+                }
+            }
+            CampRand("Nume", b.nume)
+            Picker("Forma", selection: Binding { b.wrappedValue.profil.forma } set: { f in
+                b.wrappedValue.profil.forma = f
+                if !f.poateNorma { b.wrappedValue.profil.regim = .real }
+            }) { ForEach(Forma.allCases, id: \.self) { Text($0.nume).tag($0) } }
+            if b.wrappedValue.profil.forma.seImparte { Stepper("Partea ta din venit: \(String(b.wrappedValue.cota))%", value: b.cota, in: 1...100) }
+            if b.wrappedValue.profil.forma.poateNorma { Picker("Impozitare", selection: b.profil.regim) { Text("Sistem real").tag(Regim.real); Text("Normă de venit").tag(Regim.norma) } }
+        } footer: { Text(luate ? "Datele sunt luate de la ANAF. Apasă Salvează." : b.wrappedValue.firma.flatMap { $0.cui == cui ? $0.adresa : nil } ?? "") }
+    }
+    private func pierderi(_ b: Binding<Evidenta>) -> some View {
+        Section {
+            ForEach(b.wrappedValue.pierderi, id: \.an) { p in
+                RandSuma(titlu: "Pierdere din \(p.an)", suma: p.suma.text)
+                    .swipeActions { Button("Șterge", role: .destructive) { b.wrappedValue.pierderi.removeAll { $0.an == p.an } } }
+            }
+            Picker("Anul", selection: $anPierdere) { ForEach(1...5, id: \.self) { Text(String(depozit.an - $0)).tag(depozit.an - $0) } }
+            CampBani(titlu: "Pierdere, lei", text: $sumaPierdere)
+            Button("Adaugă pierderea", systemImage: "plus") { adaugaPierdere(b) }.disabled((Bani(text: sumaPierdere) ?? .zero) <= .zero)
+        } header: { Text("Pierdere din anii trecuți") } footer: { Text("Din declarațiile unice depuse, ce nu ai folosit încă. Se scad 5 ani la rând, cel mult 70% din venitul net al anului.") }
+    }
+    private func adaugaPierdere(_ b: Binding<Evidenta>) {
+        guard let s = Bani(text: sumaPierdere), s > .zero else { return }
+        b.wrappedValue.pierderi.removeAll { $0.an == anPierdere }
+        b.wrappedValue.pierderi.append(Pierdere(an: anPierdere, suma: s)); sumaPierdere = ""
+    }
+    private func porneste() {
+        guard ciorna == nil, let e = depozit.evidenta else { return }
+        ciorna = e; anPierdere = depozit.an - 1; norma = e.norme[depozit.an]?.text ?? ""; normaVeche = norma; cui = e.firma?.cui ?? ""
+    }
     private func iaFirma(_ b: Binding<Evidenta>) {
         cauta = true
         Task {
@@ -31,134 +181,104 @@ struct SetariView: View {
             } catch { eroare = error.mesajCont }
         }
     }
+    private func salveaza() {
+        guard let c = ciorna else { return }
+        // Suma scrisă, dar neadăugată, nu se pierde pe tăcute.
+        guard sumaPierdere.isEmpty || c.profil.regim == .norma else { eroare = "Apasă Adaugă pierderea sau golește suma."; return }
+        guard !c.nume.trimmingCharacters(in: .whitespaces).isEmpty else { eroare = "Scrie numele activității."; return }
+        let n = Bani(text: norma), an = depozit.an
+        if c.profil.regim == .norma { guard let n, n > .zero else { eroare = "Scrie norma de venit, în lei."; return } }
+        do {
+            // Se scrie doar partea de aici, peste evidența de acum.
+            try depozit.modifica { e in
+                e.nume = c.nume; e.profil = c.profil; e.firma = c.firma; e.pierderi = c.pierderi
+                if c.profil.forma.seImparte { e.cota = c.cota }
+                if c.profil.regim == .norma, let n { e.norme[an] = n }
+            }
+            inchide()
+        } catch { eroare = error.localizedDescription }
+    }
+}
+
+// MARK: Situația ta
+
+struct SituatieView: View {
+    var cuInchide = false
+    @Environment(Depozit.self) private var depozit
+    @Environment(\.dismiss) private var inchide
+    @State private var ciorna: Evidenta?
+    @State private var salarii = ""
+    @State private var salariiVechi = ""
+    @State private var eroare: String?
+
     var body: some View {
-        NavigationStack {
-            Form {
-                SectiuneCont()
-                if let b = Binding($ciorna) {
-                    Section("Activitate") {
-                        TextField("Nume", text: b.nume)
-                        if depozit.cont.stare != nil {
-                            TextField("CUI", text: $cui).keyboardType(.numberPad).onAppear { if cui.isEmpty { cui = b.wrappedValue.firma?.cui ?? "" } }
-                            Button { iaFirma(b) } label: {
-                                VStack(alignment: .leading, spacing: 2) { Text("Ia datele de la ANAF"); Text(luate ? "Datele sunt luate. Apasă Salvează." : b.wrappedValue.firma.flatMap { $0.cui == cui ? $0.adresa : nil } ?? "Completează numele, forma și adresa").font(.footnote).foregroundStyle(.secondary) }
-                            }.disabled(cauta || cui.filter(\.isNumber).count < 2)
-                        }
-                        Picker("Formă", selection: Binding { b.wrappedValue.profil.forma } set: { f in
-                            b.wrappedValue.profil.forma = f
-                            if !f.poateNorma { b.wrappedValue.profil.regim = .real }
-                        }) { ForEach(Forma.allCases, id: \.self) { Text($0.nume).tag($0) } }
-                        if b.wrappedValue.profil.forma.seImparte { Stepper("Partea ta din venit: \(b.wrappedValue.cota)%", value: b.cota, in: 1...100) }
-                        if b.wrappedValue.profil.forma.poateNorma { Picker("Impozitare", selection: b.profil.regim) { Text("Sistem real").tag(Regim.real); Text("Normă de venit").tag(Regim.norma) } }
-                        if b.wrappedValue.profil.regim == .norma {
-                            CampBani(titlu: "Norma pe \(String(depozit.an)), lei", text: $norma)
-                            Text("Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate.").font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                    Section {
-                        Toggle("Pensionar", isOn: b.persoana.pensionar)
-                        Toggle("Elev sau student, sub 26 de ani", isOn: b.persoana.elevSauStudent)
-                        Toggle("Sistem propriu de pensii", isOn: b.persoana.sistemPropriuDePensii)
-                        Toggle("CASS plătit din chirii, dividende sau dobânzi", isOn: b.persoana.cassPasivLaMinim)
-                    } header: { Text("Situația ta") } footer: { Text("Ultima opțiune: pornește-o dacă plătești CASS și pentru venituri din chirii, dividende sau dobânzi de cel puțin 6 salarii minime pe an.") }
-                    salariu(b)
-                    if b.wrappedValue.profil.regim == .real { pierderi(b) }
-                    if abonament.seVinde, !abonament.dinCont {
-                        Section("Abonament") {
-                            if abonament.activ { LabeledContent("ȚinCont Pro", value: "Activ"); Link("Gestionează abonamentul", destination: URL(string: "https://apps.apple.com/account/subscriptions")!) }
-                            else { Button("Vezi ȚinCont Pro") { oferta = true } }
-                        }
-                    }
-                    Section { Picker("Tema", selection: $tema) { Text("Automată").tag(""); Text("Luminoasă").tag("luminoasa"); Text("Întunecată").tag("intunecata") }.pickerStyle(.segmented) } header: { Text("Cum arată") } footer: { Text("Automată înseamnă ca restul telefonului.") }
-                    Section("Siguranță") { Toggle("Blochează cu Face ID", isOn: b.blocare) }
-                    Section {
-                        if let e = depozit.evidenta { LinkExport("Exportă o copie", e, .copie(azi: depozit.azi)) }
-                        Button("Restaurează dintr-o copie") { alegeFisier = true }
-                    } header: { Text("Copie de siguranță") } footer: { Text("Copia conține registrul și setările, fără pozele bonurilor. Păstreaz-o într-un loc sigur, pentru că nu este criptată.") }
-                    Section {
-                        NavigationLink { StergeTotView() } label: { Text(depozit.cont.stare == nil ? "Șterge toate datele" : "Șterge contul și toate datele").foregroundStyle(.red) }
-                    } footer: { Text("ȚinCont, versiunea \(Self.versiune)").accessibilityIdentifier("versiune") }
-                }
+        Form {
+            if let b = Binding($ciorna) {
+                Group { salariu(b); persoana(b) }.listRowBackground(Color.card)
             }
-            .navigationTitle("Setări").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Renunță", role: .cancel) { inchide() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Salvează") { salveaza() } }
-            }
-            .fileImporter(isPresented: $alegeFisier, allowedContentTypes: [.json]) { r in
-                do {
-                    let u = try r.get(); let acces = u.startAccessingSecurityScopedResource(); defer { if acces { u.stopAccessingSecurityScopedResource() } }
-                    deRestaurat = try JSONDecoder().decode(Evidenta.self, from: Data(contentsOf: u))
-                } catch { eroare = "Fișierul nu este o copie validă." }
-            }
-            .confirmationDialog("Înlocuiești evidența de pe telefon?", isPresented: Binding(get: { deRestaurat != nil }, set: { if !$0 { deRestaurat = nil } }), titleVisibility: .visible, presenting: deRestaurat) { e in
-                Button("Înlocuiește", role: .destructive) { do { try depozit.inlocuieste(e); inchide() } catch { eroare = error.localizedDescription } }
-            } message: { e in Text("Copia are \(e.registru.operatiuni.count) operațiuni. Evidența actuală are \(depozit.evidenta?.registru.operatiuni.count ?? 0) și se pierde dacă nu ai exportat-o.") }
-            .alertaEroare($eroare)
-            .sheet(isPresented: $oferta) { OfertaView() }
         }
-        .onAppear {
-            guard ciorna == nil, let e = depozit.evidenta else { return }
-            ciorna = e; anPierdere = depozit.an - 1; norma = e.norme[depozit.an]?.text ?? ""; let t = e.salarii(an: depozit.an); salarii = t > .zero ? t.text : ""
+        .modifier(Salvare(schimbat: schimbat, salveaza: salveaza))
+        .toolbar { if cuInchide, !schimbat { ToolbarItem(placement: .cancellationAction) { Button("Închide", role: .cancel) { inchide() } } } }
+        .navigationTitle("Situația ta").alertaEroare($eroare).onAppear(perform: porneste)
+    }
+    private var schimbat: Bool {
+        guard let c = ciorna, let e = depozit.evidenta else { return false }
+        return c.persoana != e.persoana || c.angajari != e.angajari || salarii != salariiVechi
+    }
+    private func persoana(_ b: Binding<Evidenta>) -> some View {
+        Section("Mai ești și…") {
+            comutator("Pensionar", "Nu plătești CAS", b.persoana.pensionar)
+            comutator("Elev sau student, sub 26 de ani", nil, b.persoana.elevSauStudent)
+            comutator("Sistem propriu de pensii", "De exemplu avocați", b.persoana.sistemPropriuDePensii)
+            comutator("CASS plătit din chirii, dividende sau dobânzi", "De cel puțin 6 salarii minime pe an", b.persoana.cassPasivLaMinim)
         }
     }
-    private static var versiune: String {
-        let i = Bundle.main.infoDictionary
-        return "\(i?["CFBundleShortVersionString"] as? String ?? "?"), build \(i?["CFBundleVersion"] as? String ?? "?")"
+    private func comutator(_ t: String, _ d: String?, _ v: Binding<Bool>) -> some View {
+        Toggle(isOn: v) { VStack(alignment: .leading, spacing: 2) { Text(t).fontWeight(.semibold).foregroundStyle(Color.scris); if let d { Text(d).font(.subheadline).foregroundStyle(Color.stins) } } }.tint(Color.cobalt).accessibilityLabel(t)
     }
-
-    private func pierderi(_ b: Binding<Evidenta>) -> some View {
-        Section {
-            ForEach(b.wrappedValue.pierderi, id: \.an) { p in
-                RandSuma(titlu: "Pierdere din \(p.an)", suma: p.suma.text)
-                    .swipeActions { Button("Șterge", role: .destructive) { b.wrappedValue.pierderi.removeAll { $0.an == p.an } } }
-            }
-            Picker("Anul", selection: $anPierdere) { ForEach(1...5, id: \.self) { Text(String(depozit.an - $0)).tag(depozit.an - $0) } }
-            CampBani(titlu: "Pierdere, lei", text: $sumaPierdere)
-            Button("Adaugă pierderea", systemImage: "plus") {
-                guard let s = Bani(text: sumaPierdere), s > .zero else { return }
-                b.wrappedValue.pierderi.removeAll { $0.an == anPierdere }
-                b.wrappedValue.pierderi.append(Pierdere(an: anPierdere, suma: s)); sumaPierdere = ""
-            }.disabled((Bani(text: sumaPierdere) ?? .zero) <= .zero)
-        } header: { Text("Pierderi din anii trecuți") } footer: { Text("Din declarațiile unice depuse, ce nu ai folosit încă. Se scad 5 ani la rând, cel mult 70% din venitul net al anului.") }
-    }
-
     @ViewBuilder private func salariu(_ b: Binding<Evidenta>) -> some View {
         let an = depozit.an, lista = b.wrappedValue.angajari
         ForEach(lista) { a in
-            Section {
+            Section(lista.count == 1 ? "Salariul tău" : "Salariul \(String((lista.firstIndex { $0.id == a.id } ?? 0) + 1))") {
                 AngajareCampuri(angajare: Binding(
                     get: { b.wrappedValue.angajari.first { $0.id == a.id } ?? a },
                     set: { n in if let i = b.wrappedValue.angajari.firstIndex(where: { $0.id == a.id }) { b.wrappedValue.angajari[i] = n } }), azi: depozit.azi)
                 Button("Șterge locul de muncă", role: .destructive) { b.wrappedValue.angajari.removeAll { $0.id == a.id } }
-            } header: { Text("Salariu") }
+            }
         }
         Section {
-            if lista.isEmpty { CampBani(titlu: "Salarii brute, lei", text: $salarii) }
+            if lista.isEmpty { CampBani(titlu: "Salarii brute în \(String(an)), lei", text: $salarii) }
             Button(lista.isEmpty ? "Calculează din salariul pe lună" : "Adaugă alt loc de muncă", systemImage: "plus") {
                 b.wrappedValue.angajari.append(Angajare(id: (lista.map(\.id).max() ?? 0) + 1, lunar: .zero, de: Zi(an, 1, 1), pana: min(depozit.azi, Zi(an, 12, 31))))
             }
-        } footer: { Text(rezumatSalariu(lista.isEmpty ? Bani(text: salarii) ?? .zero : b.wrappedValue.salarii(an: an), an)) }
+            rezumat(lista.isEmpty ? Bani(text: salarii) ?? .zero : b.wrappedValue.salarii(an: an), an)
+        } header: { if lista.isEmpty { Text("Salariul tău") } }
     }
-    private func rezumatSalariu(_ t: Bani, _ an: Int) -> String {
-        guard let prag = ReguliFiscale.pentru(an)?.salarii(6) else { return "" }
-        if t == .zero { return "Dacă în \(String(an)) ai avut salarii brute de cel puțin \(prag.lei) lei, nu plătești completarea până la CASS minimă pentru activitate." }
-        return "În \(String(an)): circa \(t.lei) lei. " + (t >= prag
-            ? "Ești peste pragul de \(prag.lei) lei, deci nu plătești completarea până la CASS minimă."
-            : "Ești sub pragul de \(prag.lei) lei, deci completarea până la CASS minimă rămâne. Verifică dacă ai trecut brutul.")
+    @ViewBuilder private func rezumat(_ t: Bani, _ an: Int) -> some View {
+        if let prag = ReguliFiscale.pentru(an)?.salarii(6) {
+            let bine = t >= prag
+            Text(t == .zero ? "Dacă în \(String(an)) ai avut salarii brute de cel puțin \(prag.lei) lei, nu plătești completarea până la CASS minimă pentru activitate."
+                 : "Circa \(t.lei) lei în \(String(an)). " + (bine ? "Ești peste pragul de \(prag.lei) lei, deci nu completezi la CASS minimă." : "Ești sub pragul de \(prag.lei) lei, deci completarea până la CASS minimă rămâne. Verifică dacă ai trecut brutul."))
+                .font(.subheadline).foregroundStyle(bine ? Color.verde : t == .zero ? Color.stins : Color.atentie).listRowBackground(bine ? Color.verdePal : t == .zero ? Color.card : Color.atentiePal)
+        }
     }
-
+    private func porneste() {
+        guard ciorna == nil, let e = depozit.evidenta else { return }
+        ciorna = e; let t = e.salarii(an: depozit.an); salarii = t > .zero ? t.text : ""; salariiVechi = salarii
+    }
     private func salveaza() {
-        guard var c = ciorna else { return }
+        guard let c = ciorna else { return }
         guard salarii.isEmpty || Bani(text: salarii) != nil else { eroare = "Suma salariilor nu este corectă."; return }
-        if c.angajari.isEmpty { c.puneSalarii(Bani(text: salarii) ?? .zero, an: depozit.an) }
         guard c.angajari.allSatisfy({ $0.lunar > .zero }) else { eroare = "Scrie salariul pe lună sau șterge locul de muncă."; return }
         guard c.angajari.allSatisfy({ ($0.pana ?? $0.de) >= $0.de }) else { eroare = "Ultima zi lucrată este înainte de angajare."; return }
-        if c.profil.regim == .norma {
-            guard let n = Bani(text: norma), n > .zero else { eroare = "Scrie norma de venit, în lei."; return }
-            c.norme[depozit.an] = n
-        }
-        do { try depozit.inlocuieste(c); inchide() } catch { eroare = error.localizedDescription }
+        let an = depozit.an, s = Bani(text: salarii) ?? .zero
+        do {
+            try depozit.modifica { e in
+                e.persoana = c.persoana; e.angajari = c.angajari
+                if c.angajari.isEmpty { e.puneSalarii(s, an: an) }
+            }
+            inchide()
+        } catch { eroare = error.localizedDescription }
     }
 }
 
@@ -170,41 +290,122 @@ private struct AngajareCampuri: View {
         CampBani(titlu: "Salariu pe lună, lei", text: $lunar)
             .onAppear { if lunar.isEmpty, angajare.lunar > .zero { lunar = angajare.lunar.text } }
             .onChange(of: lunar) { angajare.lunar = Bani(text: lunar) ?? .zero }
-        Text("Aproximativ, brut. Dacă știi doar cât primeai în mână, scrie suma aceea: brutul a fost și mai mare.").font(.footnote).foregroundStyle(.secondary)
+        Text("Aproximativ, brut. Dacă știi doar cât primeai în mână, scrie suma aceea: brutul a fost și mai mare.").font(.footnote).foregroundStyle(Color.stins)
         DatePicker("Angajat din", selection: Binding(get: { angajare.de.date }, set: { angajare.de = Zi($0) }), displayedComponents: .date)
-        Toggle("Încă lucrez acolo", isOn: Binding(get: { angajare.pana == nil }, set: { angajare.pana = $0 ? nil : azi }))
+        Toggle("Încă lucrez acolo", isOn: Binding(get: { angajare.pana == nil }, set: { angajare.pana = $0 ? nil : azi })).tint(Color.cobalt)
         if let p = angajare.pana {
             DatePicker("Ultima zi lucrată", selection: Binding(get: { p.date }, set: { angajare.pana = Zi($0) }), displayedComponents: .date)
         }
     }
 }
 
+// MARK: Dispozitive
+
+/// Unde e deschis contul. Dacă s-a pierdut un telefon, de aici se scoate.
+struct DispozitiveView: View {
+    @Environment(Depozit.self) private var depozit
+    @State private var lista: [Dispozitiv]?
+    @State private var intreaba = false
+    @State private var lucreaza = false
+    @State private var mesaj: String?
+    @State private var eroare: String?
+    var body: some View {
+        List {
+            Section {
+                if let l = lista { ForEach(Array(l.enumerated()), id: \.offset) { _, d in rand(d) } }
+                else if eroare == nil { ProgressView().frame(maxWidth: .infinity) }
+                else { Button("Încearcă din nou") { eroare = nil; Task { await ia() } } }
+            }.listRowBackground(Color.card)
+            Section {
+                ButonPlin("Ieși de pe celelalte", "rectangle.portrait.and.arrow.right", fel: .contur, merge: lucreaza) { intreaba = true }.disabled((lista?.count ?? 0) < 2)
+                    .listRowInsets(EdgeInsets())
+            } footer: { Text(mesaj ?? "Dacă ai pierdut un telefon, apasă mai sus. Aici rămâi conectat.") }.listRowBackground(Color.clear)
+        }
+        .fondulListei().navigationTitle("Dispozitive").navigationBarTitleDisplayMode(.inline)
+        .refreshable { await ia() }.task { await ia() }
+        .alerta("Nu a mers", $eroare)
+        .confirmationDialog("Ieși de pe celelalte?", isPresented: $intreaba, titleVisibility: .visible) { Button("Ieși de pe ele", role: .destructive) { iese() } } message: { Text("Pe celelalte telefoane și browsere se cere din nou intrarea în cont. Aici rămâi conectat.") }
+    }
+    private func rand(_ d: Dispozitiv) -> some View {
+        let n = d.nume ?? "Telefon", pc = ["Windows", "Mac", "Linux", "Chrome", "Firefox", "Edge", "Safari", "Browser"].contains { n.contains($0) } && !n.contains("iPhone") && !n.contains("Android")
+        return Rand(d.acesta ? "Telefonul acesta" : n, d.acesta ? "acum" : folosit(d.folosita), simbol: pc ? "laptopcomputer" : "iphone", nuanta: d.acesta ? .pal : .neutru) { if d.acesta { Chip("aici", .bine).padding(.top, 2) } }
+    }
+    private func folosit(_ s: Int64) -> String { let z = Zi(Date(timeIntervalSince1970: TimeInterval(s))); return z == depozit.azi ? "azi" : z == depozit.azi.plus(-1) ? "ieri" : z.text }
+    private func ia() async { do { lista = try await depozit.cont.dispozitive() } catch { if !(error is CancellationError) { eroare = error.mesajCont } } }
+    private func iese() {
+        lucreaza = true
+        Task {
+            defer { lucreaza = false }
+            do { let n = try await depozit.cont.iesiDePeCelelalte(); mesaj = n == 0 ? "Nu era conectat niciun alt dispozitiv." : n == 1 ? "Un dispozitiv a fost deconectat." : "\(n) dispozitive au fost deconectate."; await ia() } catch { eroare = error.mesajCont }
+        }
+    }
+}
+
+// MARK: Copia de siguranță
+
+struct CopieView: View {
+    @Environment(Depozit.self) private var depozit
+    @Environment(\.dismiss) private var inchide
+    @State private var alegeFisier = false
+    @State private var deRestaurat: Evidenta?
+    @State private var eroare: String?
+    var body: some View {
+        List {
+            Section { if let e = depozit.evidenta { LinkExport("Exportă o copie", e, .copie(azi: depozit.azi)) } } header: { Text("Salvezi") } footer: { Text("Copia conține registrul și setările, fără pozele bonurilor. Păstreaz-o într-un loc sigur, pentru că nu este criptată.") }.listRowBackground(Color.card)
+            Section { Button("Restaurează dintr-o copie", systemImage: "arrow.up.doc") { alegeFisier = true } } header: { Text("Aduci înapoi") } footer: { Text("Copia înlocuiește tot registrul de acum.") }.listRowBackground(Color.card)
+        }
+        .fondulListei().navigationTitle("Copie de siguranță").navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $alegeFisier, allowedContentTypes: [.json]) { r in
+            do {
+                let u = try r.get(); let acces = u.startAccessingSecurityScopedResource(); defer { if acces { u.stopAccessingSecurityScopedResource() } }
+                deRestaurat = try JSONDecoder().decode(Evidenta.self, from: Data(contentsOf: u))
+            } catch { eroare = "Fișierul nu este o copie validă." }
+        }
+        .confirmationDialog("Înlocuiești evidența de pe telefon?", isPresented: Binding(get: { deRestaurat != nil }, set: { if !$0 { deRestaurat = nil } }), titleVisibility: .visible, presenting: deRestaurat) { e in
+            Button("Înlocuiește", role: .destructive) { do { try depozit.inlocuieste(e); inchide() } catch { eroare = error.localizedDescription } }
+        } message: { e in Text("Copia are \(String(e.registru.operatiuni.count)) operațiuni. Evidența actuală are \(String(depozit.evidenta?.registru.operatiuni.count ?? 0)) și se pierde dacă nu ai exportat-o.") }
+        .alertaEroare($eroare)
+    }
+}
+
+// MARK: Ștergerea
+
 struct StergeTotView: View {
     @Environment(Depozit.self) private var depozit
+    @Environment(\.dismiss) private var inapoi
     @State private var inteles = false
     @State private var lucreaza = false
     @State private var eroare: String?
     private func sterge() {
         lucreaza = true
-        Task { defer { lucreaza = false }; do { try await depozit.cont.stergeCont(); try depozit.stergeTot() } catch { eroare = "Ștergerea nu s-a terminat. \(error.mesajCont)" } }
+        Task { defer { lucreaza = false }; do { try await depozit.cont.stergeCont { try depozit.stergeTot() } } catch { eroare = "Ștergerea nu s-a terminat. \(error.mesajCont)" } }
     }
     var body: some View {
-        Form {
-            Section(depozit.cont.stare == nil ? "Se șterg de pe telefon" : "Se șterg de pe telefon și din cont") {
-                Label("Registrul, cu \(depozit.evidenta?.registru.operatiuni.count ?? 0) operațiuni", systemImage: "list.bullet")
-                Label("Documentele și pozele atașate", systemImage: "paperclip")
-                if depozit.facturare?.gata == true { Label("Facturile făcute aici, clienții și produsele. Salvează întâi PDF-urile.", systemImage: "doc.text") }
-                Label("Contul Oblio salvat în aplicație", systemImage: "key")
-                Label("Profilul, setările și notificările", systemImage: "gearshape")
-                if let s = depozit.cont.stare { Label("Contul \(s.email), iar abonamentul se oprește", systemImage: "person.crop.circle") }
-            }
-            Section { if let e = depozit.evidenta { LinkExport("Exportă întâi o copie", e, .copie(azi: depozit.azi)) } } footer: { Text("Copia are registrul și setările, fără documentele atașate. Actele contabile trebuie păstrate mai mulți ani, chiar dacă nu mai folosești aplicația.") }
+        let cuCont = depozit.cont.stare != nil
+        List {
             Section {
-                Toggle("Am înțeles că nu se mai pot recupera", isOn: $inteles)
-                Button("Șterge tot", role: .destructive) { sterge() }.disabled(!inteles || lucreaza)
-            } footer: { Text("Facturile din contul tău Oblio nu sunt atinse.") }
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(cuCont ? "Se șterg definitiv, de peste tot" : "Se șterg definitiv de pe telefon").font(.title2.weight(.heavy)).foregroundStyle(Color.scris).accessibilityAddTraits(.isHeader)
+                    ce("registrul, cu \(depozit.evidenta?.registru.operatiuni.count ?? 0) operațiuni", "list.bullet")
+                    ce("documentele și pozele atașate", "paperclip")
+                    if depozit.facturare?.gata == true { ce("facturile făcute aici, clienții și produsele. Salvează întâi PDF-urile.", "doc.text") }
+                    ce("contul Oblio salvat în aplicație; facturile din Oblio nu sunt atinse", "key")
+                    ce("setările și notificările", "gearshape")
+                    if let s = depozit.cont.stare { ce("contul \(s.email), iar abonamentul se oprește pe loc", "creditcard") }
+                }.padding(.vertical, 4)
+            }.listRowBackground(Color.clear)
+            Section {
+                VStack(alignment: .leading, spacing: 4) { Text("Actele contabile se păstrează 5 ani.").fontWeight(.bold); Text("Descarcă întâi o copie. Are registrul și setările, fără documentele atașate.") }.foregroundStyle(Color.atentie).padding(.vertical, 4)
+            }.listRowBackground(Color.atentiePal)
+            Section { if let e = depozit.evidenta { LinkExport("Exportă întâi o copie", e, .copie(azi: depozit.azi)) } }.listRowBackground(Color.card)
+            Section { Toggle("Am înțeles că nu se mai pot recupera", isOn: $inteles).tint(Color.cobalt) }.listRowBackground(Color.card)
         }
-        .navigationTitle("Șterge toate datele").navigationBarTitleDisplayMode(.inline)
-        .alert("Nu s-a șters tot", isPresented: Binding(get: { eroare != nil }, set: { if !$0 { eroare = nil } })) { Button("OK", role: .cancel) {} } message: { Text(eroare ?? "") }
+        .fondulListei().navigationTitle(cuCont ? "Șterge contul" : "Șterge toate datele").navigationBarTitleDisplayMode(.inline)
+        .baraJos {
+            ButonPlin("Renunță", fel: .contur) { inapoi() }
+            ButonPlin("Șterge tot", "trash", fel: .rosu, merge: lucreaza) { sterge() }.disabled(!inteles)
+        }
+        .alerta("Nu s-a șters tot", $eroare)
     }
+    private func ce(_ t: String, _ s: String) -> some View { Label { Text(t).foregroundStyle(Color.scris) } icon: { Image(systemName: s).foregroundStyle(Color.rosu) } }
 }

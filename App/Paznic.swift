@@ -65,14 +65,18 @@ final class Paznic {
 struct Blocat: View {
     let paznic: Paznic
     var body: some View {
-        VStack(spacing: 16) {
-            Image("Logo").resizable().frame(width: 88, height: 88).clipShape(.rect(cornerRadius: 20)).accessibilityHidden(true)
+        VStack(spacing: 14) {
+            Spacer()
+            Image("Logo").resizable().frame(width: 92, height: 92).clipShape(.rect(cornerRadius: 22)).accessibilityHidden(true)
             if paznic.blocat {
-                Text("Evidența este blocată").font(.title2.bold())
-                if let m = paznic.mesaj { Text(m).foregroundStyle(.secondary).multilineTextAlignment(.center) }
-                Button("Deblochează") { Task { await paznic.cere() } }.buttonStyle(.borderedProminent).disabled(paznic.lucreaza)
+                Text("Datele tale sunt încuiate").font(.title.weight(.heavy)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                Text(paznic.mesaj ?? "Se deschid cu fața, amprenta sau codul telefonului.").multilineTextAlignment(.center)
+            }
+            Spacer()
+            if paznic.blocat {
+                Button { Task { await paznic.cere() } } label: { Label("Deblochează", systemImage: "lock") }.buttonStyle(StilButon(.alb)).disabled(paznic.lucreaza).accessibilityLabel("Deblochează")
             }
         }
-        .padding(30).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(.systemBackground)).tint(.accentColor)
+        .foregroundStyle(.white).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.cobalt.ignoresSafeArea())
     }
 }
