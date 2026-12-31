@@ -35,7 +35,7 @@ private val citire = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 @Serializable data class SerieFacturare(val serie: String, val tip: String, val urmator: Int, val cifre: Int, val implicita: Boolean = false, val inchisa: Boolean = false, val text: String = "")
 @Serializable data class NumeCheie(val cheie: String, val nume: String)
 /** Legătura cu e-Factura. disponibil: serverul o are pornită pentru contul acesta. */
-@Serializable data class LegaturaAnaf(val disponibil: Boolean = false, val legat: Boolean = false, val expirat: Boolean = false, val pana: Long? = null,
+@Serializable data class LegaturaAnaf(val disponibil: Boolean = false, /** Se poate trimite din browser, cu semnătura, fără legătură. */ val direct: Boolean = false, val legat: Boolean = false, val expirat: Boolean = false, val pana: Long? = null,
     /** CUI-ul pentru care s-a făcut legătura. */ val cui: String? = null)
 @Serializable data class Facturare(
     val gata: Boolean = false, val emitent: ParteFactura = ParteFactura(), val model: String = "clasic", val culoare: String = "#2337e0", val mentiuni: String = "", val scadentaZile: Int = 10, val stoc: Boolean = false, val um: String = "buc",
@@ -108,11 +108,13 @@ data class DocumentNou(
 }
 
 @Serializable data class TrimisFactura(val la: Long, val catre: String)
+/** Trimisă de om cu semnătura lui. index: numărul dat de ANAF; lipsește până e lipit răspunsul. stare: ok după validare. */
+@Serializable data class TrimisaDirect(val la: Long, val index: String? = null, val stare: String? = null)
 @Serializable data class DocumentFactura(
     val id: String, val tip: String, val serie: String, val numar: String, val document: String, val emisa: String, val scadenta: String? = null, val client: String, val total: Long, val moneda: String = "RON", val rest: Long = 0, val stare: String, val trimisa: TrimisFactura? = null,
     /** A ajuns la ANAF; null dacă documentul nu merge în e-Factura. */ val spv: Boolean? = null,
     /** Drumul prin aplicație: detrimis, trimite, prelucrare, nesigur, ok, nok. */ val anaf: String? = null, val anafEroare: String? = null,
-    /** Nu mai avem de unde afla răspunsul: omul se uită în SPV și bifează singur. */ val anafManual: Boolean = false,
+    /** Nu mai avem de unde afla răspunsul: omul se uită în SPV și bifează singur. */ val anafManual: Boolean = false, val direct: TrimisaDirect? = null,
 ) {
     val numeTip get() = NUME[tip] ?: tip
     val suma get() = Bani(total).text + if (moneda == "RON") " lei" else " $moneda"

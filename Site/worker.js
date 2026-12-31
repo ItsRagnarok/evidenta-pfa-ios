@@ -123,7 +123,7 @@ async function oblio(cerere, env, u, cale, token) {
 /** Amprenta publică a semnăturii aplicației Android: dovada că legăturile site-ului îi aparțin. */
 const SEMNATURA = "C2:1C:61:D7:21:06:AD:BE:14:4C:82:4A:A8:70:CD:F1:86:2D:B0:52:D6:A6:99:76:F7:62:03:66:C6:3C:C5:AD";
 const STRICT = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-const APLICATIE = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' data: https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const APLICATIE = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' data: https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; worker-src 'self' blob:; base-uri 'none'; form-action https://webserviceapl.anaf.ro; frame-ancestors 'none'";
 /** Google trimite aici biletul de intrare, iar pagina îl dă aplicației de iPhone care l-a cerut. Nimic nu se păstrează. */
 async function dinGoogle(cerere) {
   let b = ""; try { b = String((await cerere.formData()).get("id_token") ?? ""); } catch {}

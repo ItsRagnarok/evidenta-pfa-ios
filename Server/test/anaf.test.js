@@ -166,3 +166,21 @@ test("stornată cât ANAF era dezlegat: după legare pleacă întâi factura, ap
   await fire(); const a = await om(), f = await cu({ incarcare: () => new Response("", { status: 429 }) }, async () => (await a.cere("POST", "/facturi", fac())).j); await a.cere("DELETE", "/spv"); const s = (await a.cere("POST", `/facturi/${f.id}/storno`, {})).j, n = A.incarcate.length; await leaga(a); await trec(3); assert.equal(A.incarcate.length, n + 2); assert.equal((await vezi(a, s)).anaf, "ok");
   const g = await cu({ incarcare: () => new Response("", { status: 429 }) }, async () => (await a.cere("POST", "/facturi", fac())).j); await a.cere("DELETE", "/spv"); await a.cere("POST", `/facturi/${g.id}/spv`, { da: true }); await a.cere("POST", `/facturi/${g.id}/spv`, { da: false }); await leaga(a); await trec(2); assert.equal((await vezi(a, g)).anaf, "ok");
 });
+
+test("direct cu semnătura: adresa și fișierul, răspunsul lipit, validarea și respingerea", async () => {
+  const a = await om(undefined, false), f = (await a.cere("POST", "/facturi", fac())).j; assert.equal((await a.cere("POST", `/facturi/${f.id}/direct`)).cod, 503); env.SPV_DIRECT = "da";
+  try {
+    const lipeste = (x, t) => a.cere("POST", `/facturi/${x.id}/raspuns`, { text: t }), acum = (d = 0) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Bucharest", dateStyle: "short", timeStyle: "short" }).format(new Date(Date.now() + d * 1000)).replace(/\D/g, ""), primit = (i, d) => `This XML file does not appear to have any style information.\n<header xmlns="mfp:anaf:dgti:spv:respUploadFisier:v1" dateResponse="${acum(d)}" ExecutionStatus="0" index_incarcare="${i}"/>`;
+    assert.equal((await a.cere("GET", "/facturare")).j.anaf.direct, true); assert.equal((await lipeste(f, primit(71))).cod, 409);
+    const d = await a.cere("POST", `/facturi/${f.id}/direct`); assert.equal(d.cod, 200); assert.equal(d.j.adresa, "https://webserviceapl.anaf.ro/prod/FCTEL/rest/upload?standard=UBL&cif=12345674"); assert.match(d.j.xml, /^<\?xml version="1.0"/); assert.match(d.j.xml, /PayableAmount currencyID="RON">2400\.00/); let v = await vezi(a, f); assert.equal(v.spv, false); assert.ok(v.direct.la);
+    assert.equal((await lipeste(f, "bună ziua")).cod, 400); assert.equal((await lipeste(f, primit(71, -7200))).cod, 409); assert.equal((await lipeste(f, '<header stare="ok" id_descarcare="1"/>')).cod, 409); assert.equal((await vezi(a, f)).spv, false);
+    v = await lipeste(f, '<header ExecutionStatus="1"><Errors errorMessage="Nu aveti drept pentru CIF"/></header>'); assert.equal(v.cod, 422); assert.match(JSON.stringify(v.j), /Nu aveti drept pentru CIF/); assert.equal((await vezi(a, f)).direct, null);
+    await a.cere("POST", `/facturi/${f.id}/direct`); v = await lipeste(f, primit(72)); assert.equal(v.cod, 200); assert.equal(v.j.spv, true); assert.equal(v.j.direct.index, "72"); assert.equal((await a.cere("POST", `/facturi/${f.id}/direct`)).cod, 409); assert.equal((await lipeste(f, primit(73))).cod, 409); assert.equal((await lipeste(f, '<header stare="in prelucrare"/>')).cod, 409);
+    v = await lipeste(f, '<header xmlns="x" stare="ok" id_descarcare="972"/>'); assert.equal(v.j.direct.stare, "ok"); assert.equal(v.j.spv, true); assert.deepEqual((await a.cere("GET", "/facturi/lista")).j.netrimise, []);
+    // Persoana fizică merge pe drumul ei; factura respinsă se poate trimite din nou
+    const g = (await a.cere("POST", "/facturi", fac({ client: { ...client, nume: "Ioana Dobre", cui: "" } }))).j; assert.match((await a.cere("POST", `/facturi/${g.id}/direct`)).j.adresa, /\/uploadb2c\?/); await lipeste(g, primit(74)); v = await lipeste(g, '<header stare="nok" id_descarcare="974"/>'); assert.equal(v.j.spv, false); assert.equal(v.j.anaf, "nok"); assert.equal(v.j.direct, null); assert.equal((await a.cere("POST", `/facturi/${g.id}/direct`)).cod, 200);
+    // Bifa scoasă uită răspunsul; proba e doar a administratorului; cine are legătura nu trimite și de mână
+    v = await a.cere("POST", `/facturi/${f.id}/spv`, { da: false }); assert.equal(v.j.direct, null); assert.equal(v.j.spv, false); assert.notEqual((await a.cere("POST", "/spv/proba-directa")).cod, 200);
+    const b = await om(), h = (await b.cere("POST", "/facturi", fac())).j; assert.equal((await b.cere("POST", `/facturi/${h.id}/direct`)).cod, 409);
+  } finally { delete env.SPV_DIRECT; }
+});

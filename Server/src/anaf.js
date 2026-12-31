@@ -4,7 +4,7 @@
 import { lipsaXml, xmlFactura } from "./efactura.js";
 import { EMAILURI } from "./emailuri.js";
 
-const OAUTH = "https://logincert.anaf.ro/anaf-oauth2/v1", API = "https://api.anaf.ro", PUBLIC = "https://webservicesp.anaf.ro/prod/FCTEL/rest/validare/FACT1";
+const OAUTH = "https://logincert.anaf.ro/anaf-oauth2/v1", API = "https://api.anaf.ro", PUBLIC = "https://webservicesp.anaf.ro/prod/FCTEL/rest/validare/FACT1", DIRECT = "https://webserviceapl.anaf.ro";
 const ZI = 86400, PRELUNGIRE = 15 * ZI, LAG = 1200, SIGUR = ZI;
 /** Fazele în care factura a plecat și încă nu știm răspunsul. */
 export const IN_DRUM = ["trimite", "prelucrare", "nesigur"];
@@ -21,6 +21,18 @@ export const manual = (r, s, legat, t) => IN_DRUM.includes(r.anaf) && (!legat ||
 const b2c = (d) => { const c = String(d.client.cui ?? "").trim(); return !c || /^\d{13}$/.test(c); };
 const simplu = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, "&");
 const atribut = (x, n) => { const m = new RegExp(`\\b${n}\\s*=\\s*"([^"]*)"`, "i").exec(x); return m && simplu(m[1]); };
+/** Trimiterea direct din browserul omului: ANAF îi cere semnătura pe loc, fără aplicație aprobată. Până e probată pe viu, o vede doar administratorul. */
+export const direct = (env, admin) => !!(admin || env.SPV_DIRECT);
+export const adresaDirecta = (d, test = false) => `${DIRECT}/${test ? "test" : "prod"}/FCTEL/rest/${b2c(d) ? "uploadb2c" : "upload"}?standard=UBL&cif=${String(d.furnizor.cui).replace(/\D/g, "")}`;
+/** Ce a scris ANAF în filă, copiat de om. null dacă textul nu e un răspuns de la ANAF. */
+export function citesteRaspuns(x) {
+  const t = String(x ?? ""), index = atribut(t, "index_incarcare"), stare = atribut(t, "stare"), gresit = erori(t);
+  if (index && /^\d{1,20}$/.test(index) && atribut(t, "ExecutionStatus") !== "1") return { fel: "primita", index, ora: atribut(t, "dateResponse") };
+  if (stare === "ok" || stare === "nok") return { fel: stare }; if (/prelucrare/i.test(stare ?? "")) return { fel: "prelucrare" };
+  return gresit || atribut(t, "ExecutionStatus") === "1" ? { fel: "refuzata", eroare: gresit } : null;
+}
+/** O factură fictivă, pentru serverul de test al ANAF. */
+export const documentProba = (emitent) => { const azi = new Date().toISOString().slice(0, 10); return { tip: "factura", serie: "PROBA", numar: String(Math.floor(Date.now() / 1000)), emisa: azi, scadenta: azi, moneda: "RON", furnizor: emitent, client: { ...emitent, nume: emitent.denumire }, linii: [{ nume: "Factura de proba", um: "buc", cant: 1000, pret: 100, valoare: 100 }], total: 100, temei: "Neplătitor de TVA, scutit conform art. 310 din Codul fiscal." }; };
 const erori = (x) => [...new Set([...x.matchAll(/\berrorMessage\s*=\s*"([^"]*)"/gi)].map((m) => simplu(m[1]).replace(/\s+/g, " ").trim()))].filter(Boolean).slice(0, 4).join(" ").slice(0, 600);
 
 /** Fișierele dintr-un ZIP mic, cum trimite ANAF: factura sau erorile, plus sigiliul. */
@@ -68,7 +80,7 @@ export function anaf(env, id, k) {
   }
   /** Facturile care așteptau rămân așteptând: pleacă după ce leagă din nou. */
   async function dezleaga() { await env.DB.batch([sql("DELETE FROM anaf WHERE cont = ?", id), sql("DELETE FROM anaf_stari WHERE cont = ?", id)]); }
-  const vedere = async (admin) => { const r = await rand(); return { cui: r ? (await scoate(r.date)).cui : null, disponibil: disponibil(env, admin), legat: r?.stare === "bun", expirat: r?.stare === "expirat", pana: r?.pana ?? null }; };
+  const vedere = async (admin) => { const r = await rand(); return { cui: r ? (await scoate(r.date)).cui : null, disponibil: disponibil(env, admin), direct: direct(env, admin), legat: r?.stare === "bun", expirat: r?.stare === "expirat", pana: r?.pana ?? null }; };
 
   /**
    * Cheia de acces, prelungită din timp. ANAF dă și o cheie nouă de reînnoire la fiecare prelungire, deci o face un singur
@@ -180,7 +192,7 @@ export function anaf(env, id, k) {
   async function mesaje(a, de, pana, filtru, pagina) { const r = await cere(a.acces, `/prod/FCTEL/rest/listaMesajePaginatieFactura?startTime=${de * 1000}&endTime=${pana * 1000}&cif=${a.cui}&pagina=${pagina}&filtru=${filtru}`); let j; try { j = r.status === 200 ? JSON.parse(await r.text()) : null; } catch {} return !j ? null : j.eroare && !/nu exista mesaje/i.test(j.eroare) ? { eroare: String(j.eroare).slice(0, 200), lista: [], pagini: 0 } : { lista: j.mesaje ?? [], pagini: Number(j.numar_total_pagini) || 1 }; }
   /** O factură de probă pe serverul de test al ANAF. Nu ajunge la nimeni și nu are valoare. */
   async function proba(emitent) {
-    const a = await acces(), azi = new Date().toISOString().slice(0, 10), linie = { nume: "Factura de proba", um: "buc", cant: 1000, pret: 100, valoare: 100 }, x = xmlFactura({ tip: "factura", serie: "PROBA", numar: String(acum()), emisa: azi, scadenta: azi, moneda: "RON", furnizor: emitent, client: { ...emitent, nume: emitent.denumire }, linii: [linie], total: 100, temei: "Neplătitor de TVA, scutit conform art. 310 din Codul fiscal." });
+    const a = await acces(), x = xmlFactura(documentProba(emitent));
     const r = await cere(a.acces, `/test/FCTEL/rest/upload?standard=UBL&cif=${a.cui}`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: x }), t = await r.text(), i = atribut(t, "index_incarcare"); if (r.status !== 200 || !i) nu(`Serverul de test ANAF a răspuns ${r.status}. ${erori(t)}`.trim(), 502);
     for (let n = 0; n < 8; n++) { await new Promise((g) => setTimeout(g, k.pauza ?? 2500)); const y = await (await cere(a.acces, `/test/FCTEL/rest/stareMesaj?id_incarcare=${encodeURIComponent(i)}`)).text(), s = atribut(y, "stare"); if (s === "ok") return "ANAF a primit și a validat factura de probă. Legătura merge."; if (s === "nok") { let e = ""; try { const z = await cere(a.acces, `/test/FCTEL/rest/descarcare?id=${atribut(y, "id_descarcare")}`); e = erori(Object.values(await dezarhiveaza(new Uint8Array(await z.arrayBuffer()))).join("\n")); } catch {} return `ANAF a primit factura de probă, dar a respins-o. ${e}`.trim(); } }
     return `ANAF a primit factura de probă (index ${i}), dar încă o prelucrează. Legătura merge.`;
