@@ -40,6 +40,14 @@ const cu = async (mod, f) => { A.mod = mod; try { return await f(); } finally { 
 const trec = async (ore) => { for (let i = 0; i < ore; i++) { dupa(3600); await ora(); } }, vezi = async (a, f) => (await a.cere("GET", `/facturi/${f.id}`)).j, fire = () => env.DB.prepare("UPDATE facturi SET anaf = NULL WHERE anaf IS NOT NULL").run();
 
 test("arhiva ANAF se deschide, comprimată sau nu; una stricată dă eroare", async () => { assert.deepEqual(await dezarhiveaza(zip([["1.xml", "<a>ăîș</a>"], ["semnatura_1.xml", "<b/>", true]])), { "1.xml": "<a>ăîș</a>", "semnatura_1.xml": "<b/>" }); await assert.rejects(dezarhiveaza(new Uint8Array(50))); });
+test("variantele cererii: doar administratorul, iar starea rămâne obligatorie la întoarcere", async () => {
+  const p = (x) => new URL(x.j.adresa).searchParams, o = await om(undefined, false), n = await o.cere("POST", "/spv/leaga", { varianta: 2 }); assert.ok(p(n).get("state")); assert.equal(n.j.stare, undefined);
+  const vechi = env.ADMIN; env.ADMIN = "sef.spv@exemplu.ro"; try {
+    const s = await om("sef.spv@exemplu.ro", false), v = []; for (const x of [1, 2, 3, 4]) v.push(await s.cere("POST", "/spv/leaga", { varianta: x }));
+    assert.deepEqual(v.map((x) => [p(x).get("scope"), !!p(x).get("state")]), [["clientappid info issuer role serial", true], [null, false], ["clientappid info issuer role serial", false], [null, false]]);
+    assert.match(v[3].j.adresa, /redirect_uri=https:\/\/site\.ro\/api\/spv\/gata&/); assert.ok(!v[0].j.adresa.includes("+")); assert.equal((await s.cere("POST", "/spv/gata", { cod: "bun", stare: "-" })).cod, 400); assert.equal((await s.cere("POST", "/spv/gata", { cod: "bun", stare: v[3].j.stare })).j.anaf.legat, true);
+  } finally { env.ADMIN = vechi; }
+});
 test("legarea: adresa ANAF corectă, întoarcerea în browser, cheile stau criptate", async () => {
   const a = await om(undefined, false), r = await a.cere("POST", "/spv/leaga"), u = new URL(r.j.adresa); assert.equal(u.origin + u.pathname, "https://logincert.anaf.ro/anaf-oauth2/v1/authorize"); assert.deepEqual([...u.searchParams].slice(0, 4), [["response_type", "code"], ["client_id", "client-1"], ["redirect_uri", "https://site.ro/api/spv/gata"], ["token_content_type", "jwt"]]);
   const i = await cere("GET", "/spv/gata?code=a%2Fb&state=xy"); assert.equal(i.cod, 302); assert.equal(i.h.get("location"), "https://site.ro/app/#/spv/a%2Fb/xy"); assert.match((await cere("GET", "/spv/gata?error=access_denied&state=x")).h.get("location"), /#\/spv\/refuzat\/access_denied$/); assert.match((await cere("GET", "/spv/gata")).h.get("location"), /#\/spv\/refuzat\/-$/); assert.match((await cere("GET", "/spv/gata?error=%0d%0aSet-Cookie:x/../a")).h.get("location"), /#\/spv\/refuzat\/[\w.-]+$/);

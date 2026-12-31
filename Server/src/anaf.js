@@ -48,10 +48,12 @@ export function anaf(env, id, k) {
   const cere = async (acces, cale, o = {}) => fetch(API + cale, { ...o, signal: AbortSignal.timeout(25_000), headers: { Authorization: `Bearer ${acces}`, ...(o.headers ?? {}) } });
 
   // ---- legarea
-  async function leaga(origine) {
+  /** Variantele le poate încerca doar administratorul: 1 cere drepturile pe nume, 2 nu trimite stare, 3 le are pe amândouă, 4 are și adresa necodificată. */
+  async function leaga(origine, varianta = 0) {
     const s = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, "0")).join("");
     await env.DB.batch([sql("DELETE FROM anaf_stari WHERE cont = ? OR expira < ?", id, acum()), sql("INSERT INTO anaf_stari (amprenta, cont, expira) VALUES (?, ?, ?)", await sha(s), id, acum() + 1800)]);
-    return `${OAUTH}/authorize?` + new URLSearchParams({ response_type: "code", client_id: env.ANAF_CLIENT.trim(), redirect_uri: intors(origine), token_content_type: "jwt", state: s });
+    const q = new URLSearchParams({ response_type: "code", client_id: env.ANAF_CLIENT.trim(), redirect_uri: intors(origine), token_content_type: "jwt", ...(varianta < 2 ? { state: s } : {}), ...(varianta % 2 ? { scope: "clientappid info issuer role serial" } : {}) }).toString().replaceAll("+", "%20");
+    return { adresa: `${OAUTH}/authorize?${varianta === 4 ? q.replace(encodeURIComponent(intors(origine)), intors(origine)) : q}`, stare: s };
   }
   /** Codul de la ANAF se acceptă doar în contul care a pornit legarea. Altfel cineva și-ar putea lega firma altuia. */
   async function gata({ cod, stare }, origine, cui) {

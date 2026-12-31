@@ -102,7 +102,7 @@ export async function facturare(cerere, env, u, c, k) {
   if (p[0] === "spv") {
     if (ruta === "DELETE /spv") { await spv.dezleaga(); return json(await vedere()); }
     if (!disponibil(env, admin)) nu("Legătura cu SPV nu este pornită încă.", 503); const set = await setari();
-    if (ruta === "POST /spv/leaga") { if (!set.gata) nu("Completează întâi datele tale de pe factură.", 409, { cereDate: true }); await limiteaza(env, `spv:${id}`, 20, 3600); return json({ adresa: await spv.leaga(u.origin) }); }
+    if (ruta === "POST /spv/leaga") { if (!set.gata) nu("Completează întâi datele tale de pe factură.", 409, { cereDate: true }); await limiteaza(env, `spv:${id}`, 20, 3600); const v = admin ? Number((await cerere.json().catch(() => null))?.varianta) : 0, l = await spv.leaga(u.origin, [1, 2, 3, 4].includes(v) ? v : 0); return json(v ? l : { adresa: l.adresa }); }
     if (ruta === "POST /spv/gata") { if (!set.gata) nu("Completează întâi datele tale de pe factură.", 409, { cereDate: true }); await spv.gata(await corp(cerere), u.origin, set.emitent.cui); return json(await vedere()); }
     if (ruta === "POST /spv/proba" && admin) { await limiteaza(env, `spvproba:${id}`, 20, 3600); return json({ mesaj: await spv.proba(set.emitent) }); }
     nu("Adresa nu există.", 404);
