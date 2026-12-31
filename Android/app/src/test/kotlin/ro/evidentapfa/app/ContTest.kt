@@ -77,6 +77,13 @@ class ContTest {
     }
     @Test fun registrulDinainteaConturilorUrcaInCont() { val a = Telefon(); a.d.dinCont(Demo.evidenta); a.intra("vechi@exemplu.ro"); assertEquals(Cont.Sincron.salvat, a.d.cont.sincron); val b = Telefon(); b.intra("vechi@exemplu.ro"); assertEquals(Demo.evidenta, b.d.evidenta) }
     @Test fun stergereaContului() { val a = Telefon(); a.intra("sterge@exemplu.ro"); a.d.inlocuieste(gol); a.sincron(); runBlocking { a.d.stergeTot(null) }; assertFalse(a.d.cont.conectat); a.reporneste(); assertNull(a.d.evidenta); val b = Telefon(); b.intra("sterge@exemplu.ro"); assertNull(b.d.evidenta) }
+    /** Pe serverul adevărat: un cont șters de pe alt telefon și făcut din nou cu aceeași adresă nu primește singur registrul vechi. */
+    @Test fun contulRefacutNuPrimesteRegistrulVechi() {
+        fun vechi(mail: String): Telefon { val a = Telefon(); a.intra(mail); a.d.inlocuieste(gol); a.venit("VECHI"); a.sincron(); val b = Telefon(); b.intra(mail); assertEquals(listOf("VECHI"), b.documente); runBlocking { b.d.stergeTot(null) }
+            a.sincron(); assertFalse(a.d.cont.conectat); a.reporneste(); a.intra(mail); assertNotNull(a.d.cont.deAles); assertTrue(a.d.cont.deAles!!.acelasiEmail); assertEquals(listOf("VECHI"), a.documente); val c = Telefon(); c.intra(mail); assertNull("nimic nu a plecat singur", c.d.evidenta); return a }
+        val a = vechi("refacut1@exemplu.ro"); a.d.cont.alegeRegistrul(true) { }; assertEquals(Cont.Sincron.salvat, a.sincron()); val c = Telefon(); c.intra("refacut1@exemplu.ro"); assertEquals(listOf("VECHI"), c.documente)
+        val x = vechi("refacut2@exemplu.ro"); x.d.cont.alegeRegistrul(false) { x.d.golesteTelefonul(null) }; assertEquals(Cont.Sincron.salvat, x.sincron()); assertNull(x.d.evidenta); val y = Telefon(); y.intra("refacut2@exemplu.ro"); assertNull(y.d.evidenta)
+    }
     @Test fun administrarea() = runBlocking {
         val x = Telefon(); x.intra("client.adm@exemplu.ro"); assertFalse(x.d.cont.stare!!.admin); assertThrows(EroareCuMesaj::class.java) { runBlocking { x.d.cont.administrare("", "", 0) } }
         val s = Telefon(); s.intra("sef@exemplu.ro"); assertTrue(s.d.cont.stare!!.admin); assertTrue(s.d.cont.acces); s.reporneste(); assertTrue("rămâne și după repornire", s.d.cont.stare!!.admin)

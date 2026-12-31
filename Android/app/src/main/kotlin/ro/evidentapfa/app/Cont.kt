@@ -161,7 +161,8 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
             sincron = Sincron.seSalveaza
             sincron = try {
                 val c = cere("GET", "/cont")
-                stare = citesteStare(c).also { if (it.id != null) scrieProprietar(it.email, it.id) }; tineMinte()
+                val acum = citesteStare(c); if (d.evidenta != null && acum.id != null && idProprietar != null && acum.id != idProprietar) throw AltContul()   // și când serverul nu verifică singur
+                stare = acum; if (acum.id != null) scrieProprietar(acum.email, acum.id); tineMinte()
                 if (!evidenta(d, c.getInt("revizie"))) Sincron.conflict
                 else { documente(d); if (murdar || documenteDeTrimis.isNotEmpty() && !documenteOprite) if (acces) Sincron.oprit else Sincron.faraAcces else Sincron.salvat }
             } catch (e: kotlinx.coroutines.CancellationException) { sincron = Sincron.oprit; throw e } catch (_: RaspunsTarziu) { Sincron.seSalveaza } catch (_: AltContul) { try { reiaContul(d) } catch (_: java.io.IOException) { }; Sincron.oprit } catch (e: Refuz) {
