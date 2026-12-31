@@ -50,7 +50,15 @@ private val luminos = lightColorScheme(primary = Cobalt, onPrimary = Color.White
 private val intunecat = darkColorScheme(primary = Color(0xFF99A3FF), onPrimary = Color(0xFF00137A), primaryContainer = Color(0xFF2B3ACB), onPrimaryContainer = Color.White, secondary = Color(0xFFB9C3FF), secondaryContainer = Color(0xFF353B63), onSecondaryContainer = Color.White, tertiary = Color(0xFFFFB787),
     background = Color(0xFF1C1C1E), surface = Color(0xFF1C1C1E), onSurface = Color.White, onSurfaceVariant = Color(0xFFA5A5AD), surfaceVariant = Color(0xFF3F3F42), outlineVariant = Color(0xFF414144), error = Color(0xFFFF6961), surfaceContainer = Color(0xFF2C2C2E), surfaceContainerLow = Color(0xFF2C2C2E), surfaceContainerHigh = Color(0xFF353538), surfaceContainerHighest = Color(0xFF3F3F42))
 
-@Composable fun Tema(inchis: Boolean = isSystemInDarkTheme(), continut: @Composable () -> Unit) = MaterialTheme(if (inchis) intunecat else luminos, content = continut)
+/** Tema aleasă pe telefonul acesta: "" urmează telefonul. */
+object Aspect {
+    var tema by mutableStateOf(""); private set
+    private fun p(c: android.content.Context) = c.getSharedPreferences("aspect", android.content.Context.MODE_PRIVATE)
+    fun citeste(c: android.content.Context) { tema = p(c).getString("tema", "").orEmpty() }
+    fun alege(c: android.content.Context, t: String) { tema = t; p(c).edit().putString("tema", t).apply() }
+}
+@Composable fun eIntunecat() = when (Aspect.tema) { "intunecata" -> true; "luminoasa" -> false; else -> isSystemInDarkTheme() }
+@Composable fun Tema(inchis: Boolean = eIntunecat(), continut: @Composable () -> Unit) = MaterialTheme(if (inchis) intunecat else luminos, content = continut)
 
 /** Cifre de aceeași lățime, ca sumele să stea aliniate. */
 @Composable fun stilSuma(gros: Boolean = false) = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum", fontWeight = if (gros) FontWeight.Bold else FontWeight.SemiBold)
@@ -226,7 +234,7 @@ class Erori {
 /** Pe ecranele cu albastru sus, ceasul și bateria se scriu cu alb. */
 @Composable fun BaraDeSusAlba() {
     val v = androidx.compose.ui.platform.LocalView.current
-    val inchis = isSystemInDarkTheme()
+    val inchis by rememberUpdatedState(eIntunecat())
     DisposableEffect(v) {
         val b = v.context.activitate()?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, v) }
         b?.isAppearanceLightStatusBars = false

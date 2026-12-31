@@ -14,4 +14,10 @@ class PrimiteTest {
         r = r.adauga(Zi(2026, 12, 20), "F 1", "Client", Bani(121_000), Mod.banca, FelOperatiune.Venit).first
         assertEquals(listOf(aproape, departe), a.platiPotrivite(r) { it == cuAct }.map { it.id }); assertTrue(a.copy(moneda = "EUR").platiPotrivite(r) { false }.isEmpty()); assertTrue(a.copy(tip = "credit").platiPotrivite(r) { false }.isEmpty())
     }
+    @Test fun stieCeEDejaTrecut() {
+        val a = l.facturi[0].copy(dePlata = 81_000); fun cu(doc: String, bani: Long, nume: String) = Registru().adauga(Zi(2026, 12, 22), doc, nume, Bani(bani), Mod.banca, FelOperatiune.Cheltuiala(Deducere.Integral)).first
+        for ((r, da) in listOf(cu("hx-4471", 81_000, "X") to true, cu("HX 4471", 121_000, "X") to true, cu("HX4471", 5_000, "HÂRTIE  SRL") to true, cu("HX 4471", 5_000, "X") to false, cu("HX 447", 81_000, "Hârtie SRL") to false)) assertEquals(da, a.inRegistru(r) != null)
+        assertEquals(1, a.platiPotrivite(cu("Extras", 81_000, "X")) { false }.size); assertTrue(a.platiPotrivite(cu("Extras", 121_000, "X")) { false }.isEmpty()); assertEquals("La cheltuieli", a.eticheta(Zi(2027, 1, 1), true))
+        for (t in listOf("autofactura", "necitita", "credit")) { val x = a.copy(tip = t); assertFalse(x.seCheltuie); assertNotNull(x.lamurire); assertNull(x.inRegistru(cu("HX 4471", 81_000, "X"))) }; assertNull(a.lamurire); assertEquals(Bani(121_000), l.facturi[0].plata)
+    }
 }

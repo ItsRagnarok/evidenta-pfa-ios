@@ -253,11 +253,15 @@ public struct EroareCont: LocalizedError, Sendable {
         return true
     }
 
+    private var documenteInCont: Set<Int>?
+    /// Plata are document în cont, chiar dacă încă nu a coborât pe telefon? Până nu știm, zicem că da, ca să nu îl înlocuim.
+    public func areDocument(_ id: Int) -> Bool { documenteInCont?.contains(id) ?? true }
     private struct Lista: Decodable { struct Doc: Decodable { let id: Int, amprenta: String }; let documente: [Doc] }
     private func documente(_ d: any RegistruLocal) async throws {
         guard let ids = d.evidenta.map({ Set($0.registru.operatiuni.map(\.id)) }) else { return }
         let l: Lista = try await cere("GET", "/documente")
         let inCont = Dictionary(l.documente.map { ($0.id, $0.amprenta) }) { a, _ in a }
+        documenteInCont = Set(inCont.keys)
         for id in ids where inCont[id] == nil && d.document(id) != nil { meta.deTrimis.insert(id) }
         for id in meta.deTrimis.sorted() {
             if ids.contains(id), let b = d.document(id) {

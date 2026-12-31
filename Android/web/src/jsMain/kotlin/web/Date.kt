@@ -50,9 +50,9 @@ object S {
     var revizie = 0
     /** Operațiunile care au document în cont. */
     var documente = emptySet<Int>()
-    /** Factura primită pe care omul o trece la cheltuieli, cu PDF-ul ei. O ia ecranul de adăugare, o singură dată. */
+    /** Factura primită pe care omul o trece la cheltuieli, cu PDF-ul ei și numărul plății (0 la una nouă). O ia ecranul plății aceleia, o singură dată. */
     var laPrimite = false
-    var dinPrimita: Pair<FacturaPrimita, Blob>? = null
+    var dinPrimita: Triple<FacturaPrimita, Blob, Int>? = null
     var azi = Zi.azi()
     var an = azi.an
     var lucreaza = false
@@ -92,7 +92,7 @@ object S {
     private var alCatelea = 0
     fun spune(t: String) { mesaj = t; val n = ++alCatelea; deseneaza(); lucru.launch { delay(3_500); if (n == alCatelea) { mesaj = null; deseneaza() } } }
 
-    fun iesit() { cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
+    fun iesit() { dinPrimita = null; laPrimite = false; cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
     fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true) }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */

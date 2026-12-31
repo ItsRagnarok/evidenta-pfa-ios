@@ -14,4 +14,11 @@ final class PrimiteTests: XCTestCase {
         _ = try r.adauga(data: Zi(2026, 12, 20), document: "F 1", explicatie: "Client", suma: Bani(121_000), mod: .banca, fel: .venit)
         XCTAssertEqual(a.platiPotrivite(r) { $0 == cuAct }.map(\.id), [aproape, departe]); XCTAssertTrue(try lista { $0.replacingOccurrences(of: "RON", with: "EUR") }.primite[0].platiPotrivite(r) { _ in false }.isEmpty)
     }
+    func testStieCeEDejaTrecut() throws {
+        func a(_ tip: String = "factura") throws -> FacturaPrimita { try lista { $0.replacingOccurrences(of: #""tip":"factura""#, with: #""tip":"\#(tip)","dePlata":81000"#) }.primite[0] }
+        func cu(_ doc: String, _ b: Int64, _ n: String) throws -> Registru { var r = Registru(); _ = try r.adauga(data: Zi(2026, 12, 22), document: doc, explicatie: n, suma: Bani(b), mod: .banca, fel: .cheltuiala(.integral)); return r }
+        for (r, da) in [(try cu("hx-4471", 81_000, "X"), true), (try cu("HX 4471", 121_000, "X"), true), (try cu("HX4471", 5_000, "HÂRTIE  SRL"), true), (try cu("HX 4471", 5_000, "X"), false), (try cu("HX 447", 81_000, "Hârtie SRL"), false)] { XCTAssertEqual(try a().inRegistru(r) != nil, da) }
+        XCTAssertEqual(try a().platiPotrivite(cu("Extras", 81_000, "X")) { _ in false }.count, 1); XCTAssertTrue(try a().platiPotrivite(cu("Extras", 121_000, "X")) { _ in false }.isEmpty); XCTAssertEqual(try a().eticheta(Zi(2027, 1, 1), eInRegistru: true), "La cheltuieli")
+        for t in ["autofactura", "necitita", "credit"] { let x = try a(t); XCTAssertFalse(x.seCheltuie); XCTAssertNotNil(x.lamurire); XCTAssertNil(x.inRegistru(try cu("HX 4471", 81_000, "X"))) }; XCTAssertNil(try a().lamurire); XCTAssertEqual(try lista().primite[0].plata, Bani(121_000))
+    }
 }

@@ -5,6 +5,7 @@ import EvidentaCore
 struct SetariView: View {
     @Environment(Depozit.self) private var depozit
     @Environment(\.dismiss) private var inchide
+    @AppStorage("tema") private var tema = ""
     @State private var ciorna: Evidenta?
     @State private var norma = ""
     @State private var salarii = ""
@@ -68,6 +69,7 @@ struct SetariView: View {
                             else { Button("Vezi ȚinCont Pro") { oferta = true } }
                         }
                     }
+                    Section { Picker("Tema", selection: $tema) { Text("Automată").tag(""); Text("Luminoasă").tag("luminoasa"); Text("Întunecată").tag("intunecata") }.pickerStyle(.segmented) } header: { Text("Cum arată") } footer: { Text("Automată înseamnă ca restul telefonului.") }
                     Section("Siguranță") { Toggle("Blochează cu Face ID", isOn: b.blocare) }
                     Section {
                         if let e = depozit.evidenta { LinkExport("Exportă o copie", e, .copie(azi: depozit.azi)) }

@@ -166,11 +166,14 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     }
 
     private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+    private var inCont0: Set<Int>? = null
+    /** Plata are document în cont, chiar dacă încă nu a coborât pe telefon? Până nu știm, zicem că da, ca să nu îl înlocuim. */
+    fun areDocument(id: Int) = inCont0?.let { id in it } ?: true
     private suspend fun documente(d: Depozit) {
         val ids = d.evidenta?.registru?.operatiuni?.map { it.id }?.toSet() ?: return
         val l = cere("GET", "/documente").getJSONArray("documente")
         val inCont = (0 until l.length()).associate { i -> l.getJSONObject(i).let { it.getInt("id") to it.getString("amprenta") } }
-        documenteOprite = false
+        documenteOprite = false; inCont0 = inCont.keys
         try {
             for (id in ids - inCont.keys) if (d.document(id) != null) documenteDeTrimis += id
             for (id in documenteDeTrimis.toList()) {
@@ -207,5 +210,5 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     suspend fun improspateaza() { stare = citesteStare(cere("GET", "/cont")); tineMinte() }
     suspend fun iesi() { try { cere("POST", "/iesire") } catch (_: java.io.IOException) { } ; uita() }
     suspend fun stergeCont() { if (pornit && token != null) { cere("DELETE", "/cont"); uita() } }
-    fun uita() { token = null; stare = null; baza = 0; murdar = false; documenteDeTrimis.clear(); documenteStiute.clear(); conflict = null; seif?.sterge(); meta?.delete(); fisierProprietar?.delete(); proprietar = null; sincron = Sincron.seSalveaza }
+    fun uita() { inCont0 = null; token = null; stare = null; baza = 0; murdar = false; documenteDeTrimis.clear(); documenteStiute.clear(); conflict = null; seif?.sterge(); meta?.delete(); fisierProprietar?.delete(); proprietar = null; sincron = Sincron.seSalveaza }
 }

@@ -107,10 +107,11 @@ internal class Formular {
                 f.autoExclusiv = f.categorie == Categorie.auto && x == Deducere.Integral
                 f.luni = e.mijloaceFixe.firstOrNull { it.operatiune == veche.id }?.luni ?: 36
             }
-        } else if (d.dinPrimita == null) d.primit?.let { d.primit = null; f.plata = true; proceseaza(it) }
-        d.dinPrimita?.let { (x, b) ->
-            d.dinPrimita = null; f.primita = x; f.plata = true; f.poza = b; f.citit = true; f.document = x.numar; f.documentAuto = x.numar; f.explicatie = x.nume; f.explicatieAuto = x.nume
-            if (veche == null) { if (x.moneda == "RON") { f.suma = Bani(x.total).text; f.sumaAuto = f.suma } else { f.valuta = Bani(x.total) to x.moneda; converteste() } }
+        } else if (d.dinPrimita?.third != id) d.primit?.let { d.primit = null; f.plata = true; proceseaza(it) }
+        val dinPrimita = d.dinPrimita?.takeIf { it.third == id }; d.dinPrimita = null
+        dinPrimita?.let { (x, b) ->
+            f.primita = x; f.plata = true; f.poza = b; f.citit = true; f.document = x.numar; f.documentAuto = x.numar; f.explicatie = x.nume; f.explicatieAuto = x.nume
+            if (veche == null) { if (x.moneda == "RON") { f.suma = x.plata.text; f.sumaAuto = f.suma } else { f.valuta = x.plata to x.moneda; converteste() } }
         }
     }
 

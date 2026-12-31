@@ -35,5 +35,5 @@ CREATE TABLE IF NOT EXISTS anaf_stari (amprenta TEXT PRIMARY KEY, cont TEXT NOT 
 CREATE TABLE IF NOT EXISTS sigilii (factura TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, date BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS facturi_anaf ON facturi(anaf) WHERE anaf IS NOT NULL;
 -- Facturile primite de la furnizori, 12 luni. id e numărul mesajului de la ANAF; arhiva stă în bucati, cu același id.
-CREATE TABLE IF NOT EXISTS primite (cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, id INTEGER NOT NULL, emisa TEXT NOT NULL, creat INTEGER NOT NULL, stare TEXT NOT NULL, incercari INTEGER NOT NULL DEFAULT 0, date BLOB NOT NULL, PRIMARY KEY (cont, id));
+CREATE TABLE IF NOT EXISTS primite (cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, id INTEGER NOT NULL, emisa TEXT NOT NULL, creat INTEGER NOT NULL, stare TEXT NOT NULL, incercari INTEGER NOT NULL DEFAULT 0, marime INTEGER NOT NULL DEFAULT 0, date BLOB NOT NULL, PRIMARY KEY (cont, id));
 CREATE INDEX IF NOT EXISTS primite_creat ON primite(creat);

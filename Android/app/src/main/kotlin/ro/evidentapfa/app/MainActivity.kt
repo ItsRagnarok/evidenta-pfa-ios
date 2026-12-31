@@ -65,11 +65,13 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        enableEdgeToEdge()
+        enableEdgeToEdge(); Aspect.citeste(this)
         blocat = depozit.evidenta?.blocare == true
         if (s == null) primeste(intent)
         setContent {
-            Tema {
+            val inchis = eIntunecat()
+            LaunchedEffect(inchis) { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).run { isAppearanceLightStatusBars = !inchis; isAppearanceLightNavigationBars = !inchis } }
+            Tema(inchis) {
                 CompositionLocalProvider(LocalDepozit provides depozit, LocalIesire provides { iesirePermisa = SystemClock.elapsedRealtime() + 180_000 }) {
                     val blocare = depozit.evidenta?.blocare == true
                     LaunchedEffect(blocare) { ascundeInLista(blocare) }

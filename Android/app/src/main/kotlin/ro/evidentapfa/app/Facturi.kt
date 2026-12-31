@@ -50,6 +50,9 @@ class Lucru(val erori: Erori, private val porneste: (suspend () -> Unit) -> Unit
     }
     suspend fun ia() { d.iaFacturare(); d.reiaProprii(); documentele(); if (oblio) d.reiaFacturi() }
     LaunchedEffect(Unit) { l.fa { if (d.cont.areFacturare) { d.iaFacturare(); d.reiaProprii(); documentele() } else d.facturare = Facturare(); if (oblio && d.facturi == null) d.reiaFacturi() } }
+    // Lista se ia când se termină ce era în lucru; o singură încercare pentru fiecare filă, ca o eroare să nu se repete la nesfârșit.
+    var luata by remember { mutableStateOf(tip) }
+    LaunchedEffect(tip, l.merge) { if (tip != luata && !l.merge) { luata = tip; l.fa { documentele() } } }
     val f = d.facturare; val gata = f?.gata == true; val context = LocalContext.current
     Ecran("Facturi", { if (!l.merge) nav.inapoi() }, actiuni = { if (gata) IconButton({ nav.du("facturare") }) { Icon(Icons.Outlined.Settings, "Setările facturilor") }; if (gata || oblio) IconButton({ l.fa { ia() } }, enabled = !l.merge) { Icon(Icons.Outlined.Refresh, "Actualizează") } }) {
         if (f == null || oblio && !gata && d.facturi == null) {
@@ -67,7 +70,7 @@ class Lucru(val erori: Erori, private val porneste: (suspend () -> Unit) -> Unit
         if (x.isNotEmpty()) grup { val z = x.count { it.intarziere(d.azi) > 0 }; RandSuma("De încasat", "${FacturaDeIncasat.totalLei(x).text} lei", (if (x.size == 1) "O factură neplătită" else "${x.size} facturi neplătite") + if (z == 0) "" else if (z == 1) ", una întârziată" else ", $z întârziate", tare = true) }
         if (gata) {
             item { ButonMare("Factură nouă") { nav.du(if (d.cont.acces) "docnou/0" else "abonament") } }
-            item { Segmente(tip, listOf("factura" to "Facturi", "proforma" to "Proforme", "chitanta" to "Chitanțe") + if (f?.anaf?.disponibil == true) listOf("primite" to "Primite") else emptyList()) { tip = it; documente = null; primite = null; l.fa { documentele() } } }
+            item { Segmente(tip, listOf("factura" to "Facturi", "proforma" to "Proforme", "chitanta" to "Chitanțe") + if (f?.anaf?.disponibil == true) listOf("primite" to "Primite") else emptyList()) { tip = it; documente = null; primite = null } }
             if (tip == "primite") primitele(nav, d, l, primite, dupa, ascunse, { ascunse = it }, { l.fa { documentele(true) } }) { l.fa { val y = FacturaPrimita.lista(d.cont.api("POST", "/primite")); primite = y.facturi; dupa = y.dupa; context.spune(if (y.noi == 0) "Nimic nou" else if (y.noi == 1) "A venit o factură" else "Au venit ${y.noi} facturi") } }
             val y = documente
             if (y != null && y.isEmpty()) item { Gol(Icons.Outlined.Inbox, if (tip == "factura") "Nicio factură încă" else if (tip == "proforma") "Nicio proformă încă" else "Nicio chitanță încă", if (tip == "chitanta") "Chitanța se face din factura plătită în numerar." else "Apasă Factură nouă. Durează sub un minut.") }
@@ -94,7 +97,7 @@ private fun LazyListScope.primitele(nav: NavHostController, d: Depozit, l: Lucru
     val v = if (ascunse) lista else lista.filter { it.stare != "ascunsa" }
     if (v.isEmpty()) item { Gol(Icons.Outlined.Inbox, "Nicio factură primită încă", "Le căutăm singuri de câteva ori pe zi. ANAF le arată la câteva minute după ce le trimite furnizorul.") }
     grup(null, "Le păstrăm 12 luni. Cele trecute la cheltuieli rămân în registru și după aceea.") {
-        for (x in v) RandFactura(x.nume, x.numar + (Zi.iso(x.emisa)?.let { ", " + scurta(it, d.azi) } ?: ""), Bani(x.total).text + if (x.moneda == "RON") "" else " ${x.moneda}", x.eticheta(d.azi), x.stare == "noua" && !x.eStorno) { nav.du("primita/${x.id}") }
+        for (x in v) { val trecuta = d.evidenta?.registru?.let(x::inRegistru) != null; RandFactura(x.nume, x.numar + (Zi.iso(x.emisa)?.let { ", " + scurta(it, d.azi) } ?: ""), Bani(x.total).text + if (x.moneda == "RON") "" else " ${x.moneda}", x.eticheta(d.azi, trecuta), x.stare == "noua" && x.seCheltuie && !trecuta) { nav.du("primita/${x.id}") } }
         if (dupa != null) RandText("Arată mai multe", Icons.Outlined.Add, activ = !l.merge, apasa = maiMulte)
         if (legat) RandText("Caută acum la ANAF", Icons.Outlined.Refresh, activ = !l.merge, apasa = cauta)
         if (lista.any { it.stare == "ascunsa" }) Comutator("Arată și cele ascunse", ascunse, arata)

@@ -63,29 +63,36 @@ private suspend fun Depozit.clientii() = Json.parseToJsonElement(cont.api("GET",
     fun trece(x: FacturaPrimita, o: Operatiune?) { if (!d.cont.acces) nav.du("abonament") else l.fa {
         val b = d.cont.fisier("GET", "/primite/$id/pdf")
         // Într-o lună închisă registrul nu se mai schimbă; factura se poate atașa oricum.
-        if (o != null && d.evidenta?.registru?.sePoateModifica(o.id) != true) { d.salveazaDocument(b, o.id); pune("folosita"); context.spune("Factura e atașată plății") } else { d.dinPrimita = x to b; nav.navigate("adauga/${o?.id ?: 0}") }
+        if (o != null && d.evidenta?.registru?.sePoateModifica(o.id) != true) { d.salveazaDocument(b, o.id); pune("folosita"); context.spune("Factura e atașată plății") } else { d.dinPrimita = Triple(x, b, o?.id ?: 0); nav.navigate("adauga/${o?.id ?: 0}") }
     } }
-    LaunchedEffect(id) { l.fa { f = FacturaPrimita.dinJson(d.cont.api("GET", "/primite/$id")) } }
+    // Plata poate fi salvată fără ca semnul să fi ajuns la server; atunci îl punem acum.
+    LaunchedEffect(id) { l.fa { val y = FacturaPrimita.dinJson(d.cont.api("GET", "/primite/$id")); f = y; if (y.stare == "noua" && d.evidenta?.registru?.let(y::inRegistru) != null) pune("folosita") } }
     Ecran("Factură primită", { if (!l.merge) nav.inapoi() }) {
         val x = f ?: run { item { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { if (l.merge) CircularProgressIndicator() } }; return@Ecran }
-        item { Total(x.suma, x.nume + (x.eticheta(d.azi)?.let { ". $it" } ?: "")) }
+        val r = d.evidenta?.registru; val trecuta = r?.let(x::inRegistru)
+        item { Total(x.suma, "${x.nume}. ${x.eticheta(d.azi, trecuta != null)}") }
         grup {
             RandSuma("Număr", x.numar); Fir("Emisă", ziuaDin(x.emisa)); x.scadenta?.let { Fir("De plătit până la", ziuaDin(it)) }
+            if (x.seCheltuie && x.plata.valoare != x.total) RandSuma("De plătit acum", x.plata.text, "Fără avansul plătit deja", tare = true)
             if (x.furnizor.cui.isNotEmpty()) Fir("CUI", x.furnizor.cui); if (x.furnizor.adresa.isNotEmpty()) Fir("Adresa", x.furnizor.adresa)
         }
-        if (x.stare == "noua" && !x.eStorno) {
-            val p = d.evidenta?.registru?.let { r -> x.platiPotrivite(r) { d.document(it) != null } }.orEmpty()
+        if (trecuta != null) grup("E la cheltuieli", "Dacă o plătești în rate, treci și plata următoare.") {
+            RandText(trecuta.explicatie, Icons.Outlined.CheckCircle, "${trecuta.data.text}, ${trecuta.suma.text} lei", sageata = r.sePoateModifica(trecuta.id)) { if (r.sePoateModifica(trecuta.id)) nav.du("adauga/${trecuta.id}") }
+            RandText("Trece încă o plată", Icons.Outlined.Add, activ = !l.merge) { trece(x, null) }
+        } else if (x.stare == "noua" && x.seCheltuie) {
+            val p = r?.let { x.platiPotrivite(it) { y -> d.document(y) != null || d.cont.areDocument(y) } }.orEmpty()
             if (p.isNotEmpty()) grup("Ai plătit-o deja?", "Au aceeași sumă și nu au factură. Alege plata și factura se atașează la ea.") { for (o in p) RandText(o.explicatie, Icons.Outlined.AttachFile, "${o.data.text}, ${o.suma.text} lei", activ = !l.merge) { trece(x, o) } }
             item { ButonMare(if (p.isEmpty()) "Trece la cheltuieli" else "Trece ca plată nouă") { trece(x, null) } }
             item { Text("Devine cheltuială în ziua în care o plătești, nu când o primești.", Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         }
-        if (x.eStorno) item { Text("Furnizorul a anulat o factură sau îți dă bani înapoi. Dacă factura ei e deja la cheltuieli, micșorează plata din Registru.", Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        x.lamurire?.let { t -> item { Text(t, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) } }
         if (x.linii.isNotEmpty()) grup("Ce ai cumpărat", if (x.tva != 0L) "Din total, TVA ${Bani(x.tva).text}. Nu îl deduci, deci intră tot la cheltuieli." else null) { for (y in x.linii) RandSuma(y.nume.ifEmpty { "Fără denumire" }, Bani(y.valoare ?: 0).text, "${Cantitate.text(y.cant)} ${y.um} × ${Bani(y.pret).text}".replace("  ", " ")) }
         grup("Documentul", x.pana?.let { "Se păstrează până pe ${ziuaDin(it)}." }) {
-            RandText("Vezi sau trimite PDF-ul", Icons.Outlined.PictureAsPdf, activ = !l.merge) { l.fa { Export.deschide(context, fisier(context, "Primita-$id.pdf", d.cont.fisier("GET", "/primite/$id/pdf"))) } }
-            RandText("Originalul cu sigiliul ANAF", Icons.Outlined.VerifiedUser, activ = !l.merge) { l.fa { Export.trimite(context, fisier(context, "Primita-$id-ANAF.zip", d.cont.fisier("GET", "/primite/$id/arhiva"))) } }
+            if (x.tip != "necitita") RandText("Vezi sau trimite PDF-ul", Icons.Outlined.PictureAsPdf, activ = !l.merge) { l.fa { Export.deschide(context, fisier(context, "Primita-$id.pdf", d.cont.fisier("GET", "/primite/$id/pdf"))) } }
+            if (!x.original) RandText("Originalul e prea mare ca să îl păstrăm. Îl iei din SPV, în primele 60 de zile.", Icons.Outlined.Info)
+            else RandText("Originalul cu sigiliul ANAF", Icons.Outlined.VerifiedUser, activ = !l.merge) { l.fa { Export.trimite(context, fisier(context, "Primita-$id-ANAF.zip", d.cont.fisier("GET", "/primite/$id/arhiva"))) } }
         }
-        grup {
+        if (trecuta == null) grup {
             if (x.stare == "folosita") RandText("Nu e la cheltuieli, pune-o la noi", Icons.AutoMirrored.Outlined.Undo, activ = !l.merge) { l.fa { pune("noua") } }
             else if (x.stare == "ascunsa") RandText("Arată din nou în listă", Icons.Outlined.Visibility, activ = !l.merge) { l.fa { pune("noua") } }
             else RandText("Ascunde din listă", Icons.Outlined.VisibilityOff, "Dacă nu e pentru activitatea ta", activ = !l.merge) { l.fa { pune("ascunsa") } }

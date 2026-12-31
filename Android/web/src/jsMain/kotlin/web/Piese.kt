@@ -70,7 +70,14 @@ fun <T> Fel.segmente(ales: T, optiuni: List<Pair<T, String>>, nume: String, schi
 fun Fel.nota(text: String) = e("p", "nota") { simbol("info", "s mic"); t("span", null, text) }
 fun Fel.pasi(l: List<String>) = e("ol", "pasi") { for (x in l) t("li", null, x) }
 fun Fel.gol(simbol: String, titlu: String, text: String) = div("gol") { simbol(simbol); t("h2", null, titlu); t("p", null, text) }
-fun Fel.butonMare(text: String, activ: Boolean = true, apasa: () -> Unit) = e("button", "mare", "type" to "button", "disabled" to if (activ && !S.lucreaza) null else "") { +(if (S.lucreaza) "Lucrez…" else text); apasa(apasa) }
+/** Cum arată aplicația pe calculatorul sau telefonul acesta: "" urmează sistemul. */
+object Tema {
+    val ACUM get() = document.documentElement.asDynamic().dataset.tema as? String ?: ""
+    val eIntunecata get() = ACUM == "intunecata" || ACUM.isEmpty() && window.matchMedia("(prefers-color-scheme: dark)").matches
+    fun alege(t: String) { val h = document.documentElement!!; if (t.isEmpty()) h.removeAttribute("data-tema") else h.setAttribute("data-tema", t); try { if (t.isEmpty()) window.localStorage.removeItem("tema") else window.localStorage.setItem("tema", t) } catch (_: Throwable) { }; deseneaza() }
+}
+/** telefon: pe calculator același buton e sus, lângă titlu. */
+fun Fel.butonMare(text: String, activ: Boolean = true, telefon: Boolean = false, apasa: () -> Unit) = e("button", if (telefon) "mare doar-telefon" else "mare", "type" to "button", "disabled" to if (activ && !S.lucreaza) null else "") { +(if (S.lucreaza) "Lucrez…" else text); apasa(apasa) }
 fun Fel.buton(text: String, simbol: String? = null, activ: Boolean = true, plin: Boolean = false, apasa: () -> Unit) = e("button", if (plin) "buton plin" else "buton", "type" to "button", "disabled" to if (activ && !S.lucreaza) null else "") { if (simbol != null) simbol(simbol); t("span", null, text); apasa(apasa) }
 fun Fel.linkuri(l: List<LinkGhid>) { for (x in l) e("a", "rand", "href" to x.adresa, "target" to "_blank", "rel" to "noopener noreferrer") { simbol("open_in_new"); t("span", "text", x.titlu) } }
 fun Fel.sumaMare(b: Bani, clasa: String) = e("b", "sumamare $clasa") { val (l, z) = b.text.split(','); +l; t("i", null, ",$z lei") }

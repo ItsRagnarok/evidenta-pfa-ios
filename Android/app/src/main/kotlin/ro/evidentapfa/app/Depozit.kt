@@ -20,7 +20,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Document trimis din altă aplicație, care așteaptă să fie adăugat ca plată. */
     var primit by mutableStateOf<ByteArray?>(null)
     /** Factura primită pe care omul o trece la cheltuieli, cu PDF-ul ei. O ia ecranul de adăugare, o singură dată. */
-    var dinPrimita: Pair<FacturaPrimita, ByteArray>? = null
+    var dinPrimita: Triple<FacturaPrimita, ByteArray, Int>? = null
     /** Ecranul cerut de butonul dintr-un email. */
     var ecranCerut by mutableStateOf<String?>(null)
 

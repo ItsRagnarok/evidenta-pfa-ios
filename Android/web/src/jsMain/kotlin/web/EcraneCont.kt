@@ -304,6 +304,7 @@ class SetariEcran : Ecran() {
                     val b = Bani.citeste(pierdere)?.takeIf { it > Bani.zero }
                     randText("Adaugă pierderea", "add", activ = b != null) { x = x.copy(pierderi = x.pierderi.filter { it.an != anPierdere } + Pierdere(anPierdere, b!!)); pierdere = "" }
                 }
+                grup("Cum arată", "Automată înseamnă ca restul calculatorului sau al telefonului.") { div("camp") { segmente(Tema.ACUM, listOf("" to "Automată", "luminoasa" to "Luminoasă", "intunecata" to "Întunecată"), "Tema") { Tema.alege(it) } } }
                 grup("Copie de siguranță", "Copia conține registrul și setările, fără documentele atașate. Păstreaz-o într-un loc sigur, pentru că nu este criptată. Merge și în aplicațiile de telefon.") {
                     randText("Descarcă o copie", "download") { Export.copie(S.evidenta!!) }
                     alegeFisier("Restaurează dintr-o copie", "restore", ".json,application/json") { f -> S.fa {

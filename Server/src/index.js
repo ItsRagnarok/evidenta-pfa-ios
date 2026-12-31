@@ -481,7 +481,9 @@ export default {
   },
   /** Din cinci în cinci minute: facturile spre ANAF. Din oră în oră: amintirile de plată, codurile și limitele expirate, sesiunile nefolosite de 180 de zile. */
   async scheduled(cand, env) {
-    const k = { Eroare, acum, sha, cripteaza, decripteaza, anunta, depozit }; if (cand?.cron === "*/5 * * * *") { const n = await anafDes(env, k); if (!n) await primiteDes(env, k, (id) => anaf(env, id, k)); return; }
+    const k = { Eroare, acum, sha, cripteaza, decripteaza, anunta, depozit }; if (cand?.cron === "*/5 * * * *") return anafDes(env, k);
+    // Facturile primite au ora lor, ca o factură trimisă care așteaptă răspuns să nu le țină pe loc.
+    if (cand?.cron === "2-59/10 * * * *") return primiteDes(env, k, (id) => anaf(env, id, k));
     const t = acum();
     await env.DB.batch([env.DB.prepare("DELETE FROM coduri WHERE expira < ?").bind(t), env.DB.prepare("DELETE FROM limite WHERE pana < ?").bind(t), env.DB.prepare("DELETE FROM sesiuni WHERE folosita < ?").bind(t - 180 * ZI)]);
     await fotografiaZilei(env, { acum, stareCont });

@@ -104,6 +104,7 @@ import ro.evidentapfa.core.*
             val s = Bani.citeste(pierdere)?.takeIf { it > Bani.zero }
             RandText("Adaugă pierderea", Icons.Outlined.Add, activ = s != null) { x = x.copy(pierderi = x.pierderi.filter { it.an != anPierdere } + Pierdere(anPierdere, s!!)); pierdere = "" }
         }
+        grup("Cum arată", "Automată înseamnă ca restul telefonului.") { Box(Modifier.padding(16.dp, 10.dp)) { Segmente(Aspect.tema, listOf("" to "Automată", "luminoasa" to "Luminoasă", "intunecata" to "Întunecată")) { Aspect.alege(c, it) } } }
         grup("Siguranță", "Cere amprenta, fața sau codul telefonului la fiecare deschidere.") { Comutator("Blochează aplicația", x.blocare) { x = x.copy(blocare = it) } }
         grup("Copie de siguranță", "Copia conține registrul și setările, fără documentele atașate. Păstreaz-o într-un loc sigur, pentru că nu este criptată. Merge și în aplicația de iPhone.") {
             RandText("Exportă o copie", Icons.Outlined.Upload) { erori.incearca { Export.trimite(c, Export.copie(c, e, d.azi)) } }

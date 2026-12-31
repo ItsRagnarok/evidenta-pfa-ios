@@ -90,6 +90,8 @@ class RegistruEcran(luna: Int?) : Ecran() {
     override fun Fel.actiuni() {
         val e = S.evidenta!!
         val ops = e.registru.cronologic(an, l)
+        e("a", "buton doar-pc", "href" to if (S.acces) "#/extras" else "#/abonament") { simbol("account_balance"); t("span", null, "Extras bancar") }
+        if (ops.isNotEmpty()) e("button", "buton doar-pc", "type" to "button") { simbol("picture_as_pdf"); t("span", null, "PDF"); apasa { Export.registru(e, an, l) } }
         meniu("Acțiuni") {
             e("a", null, "href" to if (S.acces) "#/extras" else "#/abonament") { simbol("account_balance"); +"Importă extrasul bancar" }
             e("a", null, "href" to if (S.acces) "#/oblio" else "#/abonament") { simbol("download"); +"Importă din Oblio" }
@@ -148,7 +150,7 @@ val ORIGINI = listOf(Origine.romania to "România", Origine.ue to "UE", Origine.
 
 class AdaugaEcran(private val id: Int) : Ecran() {
     override val cuRenunta get() = true
-    private val primita = S.dinPrimita.also { S.dinPrimita = null }
+    private val primita = S.dinPrimita?.takeIf { it.third == id }.also { S.dinPrimita = null }
     private val veche = if (id > 0) S.evidenta?.registru?.cu(id)?.takeIf { S.evidenta!!.registru.sePoateModifica(id) } else null
     private var plata = veche?.fel?.esteIncasare == false
     private var suma = veche?.suma?.text ?: ""
@@ -178,7 +180,7 @@ class AdaugaEcran(private val id: Int) : Ecran() {
     override val schimbat get() = fisier != null || if (veche == null) suma.isNotEmpty() else bani != veche.suma || document != veche.document || explicatie != veche.explicatie || data != veche.data
     init { primita?.let { (f, b) ->
         plata = true; fisier = b; citit = true; document = f.numar; explicatie = f.nume; documentAuto = document; explicatieAuto = explicatie
-        if (veche == null) { if (f.moneda == "RON") { suma = Bani(f.total).text; sumaAuto = suma } else { valuta = Bani(f.total) to f.moneda; S.lucru.launch { converteste() } } }
+        if (veche == null) { if (f.moneda == "RON") { suma = f.plata.text; sumaAuto = suma } else { valuta = f.plata to f.moneda; S.lucru.launch { converteste() } } }
     } }
     private val gata get() = bani > Bani.zero && document.isNotBlank() && explicatie.isNotBlank() && !citeste
     override fun Fel.actiuni() { buton("Salvează", activ = gata, plin = true) { salveaza() } }
@@ -232,7 +234,7 @@ class AdaugaEcran(private val id: Int) : Ecran() {
         var bun = true
         val f = fisier
         if (plata && f != null) try { S.trimiteDocument(nou, f) } catch (e: Throwable) { if (e is Refuz && e.cod == 401) throw e; bun = false; S.eroare = "Plata a fost salvată în registru, dar documentul nu. ${e.mesaj} Îl poți atașa din nou din Registru." }
-        if (bun && plata) primita?.let { (f) -> try { Server.cere("POST", "/primite/${f.id}", corp("stare" to "folosita")) } catch (_: Refuz) { } }
+        if (bun && plata) primita?.let { (f) -> try { Server.cere("POST", "/primite/${f.id}", corp("stare" to "folosita")) } catch (_: Throwable) { /* Plata e salvată; semnul se pune la următoarea deschidere a facturii. */ } }
         if (bun) S.spune("Salvat în cont")
         gataEcran("registru/${data.an * 12 + data.luna - 1}")
     }
@@ -278,7 +280,7 @@ class AdaugaEcran(private val id: Int) : Ecran() {
                     }
                     grup(subsol = if (origine == Origine.romania) null else "Pentru servicii din străinătate depui D301${if (origine == Origine.ue) " și D390, iar codul special de TVA îl ceri înainte de achiziție" else ""} până pe 25 a lunii următoare.") { alegere("Furnizor din", origine, ORIGINI) { origine = it } }
                 } else grup(subsol = "Oprește pentru bani puși de tine sau împrumuturi. Intră în registru, dar nu se impozitează.") { comutator("Este venit din activitate", esteVenit) { esteVenit = it } }
-                butonMare("Salvează", gata) { salveaza() }
+                butonMare("Salvează", gata, telefon = true) { salveaza() }
                 if (veche != null) grup(subsol = "După ce închizi luna, corectezi doar prin stornare.") { randText("Șterge operațiunea", "delete", rosu = true) { confirma("Ștergi operațiunea?", "Se șterge și documentul atașat. Nu se poate recupera.", "Șterge") { S.fa { S.sterge(veche.id); gataEcran(inapoiLa) } } } }
             }
         }

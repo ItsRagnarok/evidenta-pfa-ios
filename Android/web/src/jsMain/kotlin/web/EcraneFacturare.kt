@@ -39,7 +39,7 @@ class FacturiEcran : Ecran() {
         if (tip == "primite") { val x = FacturaPrimita.lista(text("GET", "/primite" + if (maiMult) "?dupa=${encodeURIComponent(dupa!!)}" else "")); primite = if (maiMult) primite.orEmpty() + x.facturi else x.facturi; dupa = x.dupa; return }
         val (l, d) = DocumentFactura.lista(text("GET", "/facturi?tip=$tip" + if (maiMult) "&dupa=${encodeURIComponent(dupa!!)}" else "")); documente = if (maiMult) documente.orEmpty() + l else l; dupa = d
     }
-    override fun Fel.actiuni() { if (S.facturare?.gata == true) e("a", "rotund", "href" to "#/facturare", "aria-label" to "Setările facturilor", "title" to "Setările facturilor") { simbol("settings") } }
+    override fun Fel.actiuni() { if (S.facturare?.gata == true) { e("a", "buton plin doar-pc", "href" to if (S.acces) "#/docnou" else "#/abonament") { simbol("add"); t("span", null, "Factură nouă") }; e("a", "rotund", "href" to "#/facturare", "aria-label" to "Setările facturilor", "title" to "Setările facturilor") { simbol("settings") } } }
     override fun Fel.continut() {
         if (!pornit) { pornit = true; S.laDeschidere { ia() } }
         val f = S.facturare; val oblio = S.firmaOblio != null
@@ -53,7 +53,7 @@ class FacturiEcran : Ecran() {
         val l = S.deIncasat
         if (l.isNotEmpty()) div("card oferta") { t("h2", null, "${FacturaDeIncasat.totalLei(l).text} lei de încasat"); e("p") { val z = l.count { it.intarziere(S.azi) > 0 }; t("span", null, (if (l.size == 1) "O factură neplătită" else "${l.size} facturi neplătite") + if (z == 0) "" else if (z == 1) ", una întârziată" else ", $z întârziate") } }
         if (f.gata) {
-            butonMare("Factură nouă") { du(if (S.acces) "docnou" else "abonament") }
+            butonMare("Factură nouă", telefon = true) { du(if (S.acces) "docnou" else "abonament") }
             segmente(tip, listOf("factura" to "Facturi", "proforma" to "Proforme", "chitanta" to "Chitanțe") + if (f.anaf.disponibil) listOf("primite" to "Primite") else emptyList(), "Ce documente") { tip = it; S.laPrimite = it == "primite"; documente = null; primite = null; S.fa { ia() } }
             if (tip == "primite") primitele(f)
             val d = documente
@@ -83,7 +83,8 @@ class FacturiEcran : Ecran() {
         if (v.isEmpty()) gol("inbox", "Nicio factură primită încă", "Le căutăm singuri de câteva ori pe zi. ANAF le arată la câteva minute după ce le trimite furnizorul.")
         grup(null, "Le păstrăm 12 luni. Cele trecute la cheltuieli rămân în registru și după aceea.") {
             for (x in v) e("a", "rand", "href" to "#/primita/${x.id}", cheie = x.id) {
-                div("text") { t("span", null, x.nume); t("small", null, x.numar + (Zi.iso(x.emisa)?.let { ", ${scurta(it)}" } ?: "")); x.eticheta(S.azi)?.let { t("span", if (x.stare == "noua" && !x.eStorno) "eticheta" else "eticheta pal", it) } }
+                val trecuta = S.evidenta?.registru?.let(x::inRegistru) != null
+                div("text") { t("span", null, x.nume); t("small", null, x.numar + (Zi.iso(x.emisa)?.let { ", ${scurta(it)}" } ?: "")); t("span", if (x.stare == "noua" && x.seCheltuie && !trecuta) "eticheta" else "eticheta pal", x.eticheta(S.azi, trecuta)) }
                 t("span", "suma", Bani(x.total).text + if (x.moneda == "RON") "" else " ${x.moneda}")
             }
             if (dupa != null) randText("Arată mai multe", "add", activ = !S.lucreaza) { S.fa { ia(true) } }
@@ -109,37 +110,47 @@ class PrimitaEcran(private val id: String) : Ecran() {
         val b = blob("GET", "/primite/$id/pdf")
         // Într-o lună închisă registrul nu se mai schimbă; factura se poate atașa oricum.
         if (o != null && !S.evidenta!!.registru.sePoateModifica(o.id)) { S.trimiteDocument(o.id, b); f = FacturaPrimita.dinJson(text("POST", "/primite/$id", corp("stare" to "folosita").toString())); S.spune("Factura e atașată plății") }
-        else { S.dinPrimita = x to b; du("adauga/${o?.id ?: 0}") }
+        else { if (window.location.hash == "#/primita/$id") { S.dinPrimita = Triple(x, b, o?.id ?: 0); du("adauga/${o?.id ?: 0}") } }
     }
     private fun pune(stare: String) = S.fa { f = FacturaPrimita.dinJson(text("POST", "/primite/$id", corp("stare" to stare).toString())) }
     override fun Fel.continut() {
-        if (!pornit) { pornit = true; S.laDeschidere { f = FacturaPrimita.dinJson(text("GET", "/primite/$id")) } }
-        val x = f ?: return
-        div("card oferta") { t("h2", null, x.suma); e("p") { t("span", null, x.nume + (x.eticheta(S.azi)?.let { ". $it" } ?: "")) } }
+        if (!pornit) { pornit = true; S.laDeschidere {
+            var y = FacturaPrimita.dinJson(text("GET", "/primite/$id"))
+            // Plata a fost salvată, dar semnul nu a ajuns atunci la server.
+            if (y.stare == "noua" && S.evidenta?.registru?.let(y::inRegistru) != null) y = FacturaPrimita.dinJson(text("POST", "/primite/$id", corp("stare" to "folosita").toString()))
+            f = y
+        } }
+        val x = f ?: return; val r = S.evidenta?.registru; val trecuta = r?.let(x::inRegistru)
+        div("card oferta") { t("h2", null, x.suma); e("p") { t("span", null, "${x.nume}. ${x.eticheta(S.azi, trecuta != null)}") } }
         div("coloane") {
             div {
                 grup {
                     randSuma("Număr", x.numar); fir("Emisă", ziuaDin(x.emisa)); x.scadenta?.let { fir("De plătit până la", ziuaDin(it)) }
+                    if (x.seCheltuie && x.plata.valoare != x.total) randSuma("De plătit acum", x.plata.text, "Fără avansul plătit deja", tare = true)
                     if (x.furnizor.cui.isNotEmpty()) fir("CUI", x.furnizor.cui); if (x.furnizor.adresa.isNotEmpty()) fir("Adresa", x.furnizor.adresa)
                 }
                 if (x.linii.isNotEmpty()) grup("Ce ai cumpărat", if (x.tva != 0L) "Din total, TVA ${Bani(x.tva).text}. Nu îl deduci, deci intră tot la cheltuieli." else null) { for (l in x.linii) randSuma(l.nume.ifEmpty { "Fără denumire" }, Bani(l.valoare ?: 0).text, "${Cantitate.text(l.cant)} ${l.um} × ${Bani(l.pret).text}".replace("  ", " ")) }
             }
             div {
-                if (x.stare == "noua" && !x.eStorno) {
-                    val p = S.evidenta?.registru?.let { r -> x.platiPotrivite(r) { it in S.documente } }.orEmpty()
+                if (trecuta != null) grup("E la cheltuieli", "Dacă o plătești în rate, treci și plata următoare.") {
+                    randText(trecuta.explicatie, "check_circle", "${trecuta.data.text}, ${trecuta.suma.text} lei", sageata = r.sePoateModifica(trecuta.id)) { if (r.sePoateModifica(trecuta.id)) du("adauga/${trecuta.id}") }
+                    randText("Trece încă o plată", "add", activ = !S.lucreaza) { if (S.acces) trece(x, null) else du("abonament") }
+                } else if (x.stare == "noua" && x.seCheltuie) {
+                    val p = r?.let { x.platiPotrivite(it) { y -> y in S.documente } }.orEmpty()
                     if (p.isNotEmpty()) grup("Ai plătit-o deja?", "Au aceeași sumă și nu au factură. Alege plata și factura se atașează la ea.") { for (o in p) randText(o.explicatie, "attach_file", "${o.data.text}, ${o.suma.text} lei", activ = !S.lucreaza) { if (S.acces) trece(x, o) else du("abonament") } }
                     butonMare(if (p.isEmpty()) "Trece la cheltuieli" else "Trece ca plată nouă") { if (S.acces) trece(x, null) else du("abonament") }
                     nota("Devine cheltuială în ziua în care o plătești, nu când o primești.")
                 }
-                if (x.eStorno) nota("Furnizorul a anulat o factură sau îți dă bani înapoi. Dacă factura ei e deja la cheltuieli, micșorează plata din Registru.")
+                x.lamurire?.let { nota(it) }
                 grup("Documentul", x.pana?.let { "Se păstrează până pe ${ziuaDin(it)}." }) {
-                    randText("Deschide PDF", "picture_as_pdf", activ = !S.lucreaza) { deschidePdf { blob("GET", "/primite/$id/pdf") } }
-                    randText("Descarcă originalul cu sigiliul ANAF", "verified_user", activ = !S.lucreaza) { S.fa { descarca("Primita-${x.numar.replace(Regex("[^A-Za-z0-9.-]+"), "-")}-ANAF.zip", blob("GET", "/primite/$id/arhiva", tip = "application/zip")) } }
+                    if (x.tip != "necitita") randText("Deschide PDF", "picture_as_pdf", activ = !S.lucreaza) { deschidePdf { blob("GET", "/primite/$id/pdf") } }
+                    if (!x.original) randText("Originalul e prea mare ca să îl păstrăm. Îl iei din SPV, în primele 60 de zile.", "info")
+                    else randText("Descarcă originalul cu sigiliul ANAF", "verified_user", activ = !S.lucreaza) { S.fa { descarca("Primita-${x.numar.replace(Regex("[^A-Za-z0-9.-]+"), "-")}-ANAF.zip", blob("GET", "/primite/$id/arhiva", tip = "application/zip")) } }
                 }
-                grup {
-                    if (x.stare == "folosita") randText("Nu e la cheltuieli, pune-o la noi", "undo", activ = !S.lucreaza) { pune("noua") }
+                if (trecuta == null) grup {
+                    if (x.stare == "folosita" && trecuta == null) randText("Nu e la cheltuieli, pune-o la noi", "undo", activ = !S.lucreaza) { pune("noua") }
                     else if (x.stare == "ascunsa") randText("Arată din nou în listă", "visibility", activ = !S.lucreaza) { pune("noua") }
-                    else randText("Ascunde din listă", "visibility_off", "Dacă nu e pentru activitatea ta", activ = !S.lucreaza) { pune("ascunsa") }
+                    else if (trecuta == null) randText("Ascunde din listă", "visibility_off", "Dacă nu e pentru activitatea ta", activ = !S.lucreaza) { pune("ascunsa") }
                 }
             }
         }
@@ -264,7 +275,7 @@ class DocumentNouEcran(private val dinProforma: String?) : Ecran() {
     private fun Fel.linie(i: Int, l: LinieScrisa) = grup(if (linii.size == 1) "Ce facturezi" else "Rândul ${i + 1}") {
         campText("Produs sau serviciu", l.nume) { l.nume = it; l.produs = null }
         val c = l.nume.trim().simplificat; if (l.produs == null) for (p in produse.filter { (c.length >= 2 && c in it.nume.simplificat || c.isEmpty() && produse.size <= 5) && it.nume != l.nume }.take(4)) randText(p.nume, "shopping_cart", "${Bani(p.pret).text} lei" + if (p.stoc && S.facturare!!.stoc) ", în stoc ${Cantitate.text(p.cantitate)} ${p.um}" else "") { l.nume = p.nume; l.um = p.um; l.pret = pretScris(p.pret); l.produs = p.id }
-        campText("Bucăți sau ore", l.cant, "text", "inputmode" to "decimal") { l.cant = it }; campText("Unitatea", l.um, "text", "maxlength" to "10") { l.um = it }; campBani("Preț, ${if (moneda == "RON") "lei" else moneda}", l.pret) { l.pret = it }
+        div("trei") { campText("Bucăți sau ore", l.cant, "text", "inputmode" to "decimal") { l.cant = it }; campText("Unitatea", l.um, "text", "maxlength" to "10") { l.um = it }; campBani("Preț, ${if (moneda == "RON") "lei" else moneda}", l.pret) { l.pret = it } }
         if (linii.size > 1) { randSuma("Valoare", l.linie.suma.text); randText("Șterge rândul", "delete", rosu = true) { linii.removeAt(i) } }
     }
     private fun emite(n: DocumentNou): Unit = S.fa {

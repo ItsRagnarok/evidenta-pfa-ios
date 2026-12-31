@@ -150,7 +150,7 @@ struct AdaugaView: View {
     private func dinFactura(_ f: FacturaPrimita) {
         plata = true; poza = primit; citit = true; document = f.numar; documentAuto = f.numar; explicatie = f.nume; explicatieAuto = f.nume
         guard veche == nil else { return }
-        if f.moneda == "RON" { suma = Bani(f.total).text; sumaAuto = suma } else { valuta = ValutaCitita(suma: Bani(f.total), moneda: f.moneda); Task { await converteste() } }
+        if f.moneda == "RON" { suma = f.plata.text; sumaAuto = suma } else { valuta = ValutaCitita(suma: f.plata, moneda: f.moneda); Task { await converteste() } }
     }
     private func proceseaza(_ d: Data) {
         poza = d

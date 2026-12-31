@@ -5,13 +5,15 @@ import EvidentaCore
 struct EvidentaApp: App {
     @State private var depozit = Depozit.laPornire()
     @State private var abonament = Abonament()
+    /// Tema aleasă pe telefonul acesta; gol urmează telefonul.
+    @AppStorage("tema") private var tema = ""
     var body: some Scene {
-        WindowGroup { Radacina().environment(depozit).environment(abonament).onAppear { abonament.cont = depozit.cont }.task { await abonament.porneste() }.preferredColorScheme(Self.aspectTest) }
+        WindowGroup { Radacina().environment(depozit).environment(abonament).onAppear { abonament.cont = depozit.cont }.task { await abonament.porneste() }.preferredColorScheme(Self.aspectTest ?? (tema == "intunecata" ? .dark : tema == "luminoasa" ? .light : nil)) }
     }
 }
 
 extension EvidentaApp {
-    /// Doar pentru capturi; altfel aplicația urmează setarea telefonului.
+    /// Doar pentru capturi; altfel contează ce a ales omul sau telefonul.
     static var aspectTest: ColorScheme? {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-intunecat") ? .dark : nil

@@ -153,3 +153,8 @@ test("adresa corectată pe factură rămâne la clientul ales, nu face altul; ju
   const pr = (await a.cere("GET", "/facturare/produse")).j.produse[0]; assert.equal((await a.cere("POST", "/facturi", fac({ client: (await dan())[0], linii: [{ ...linie, produs: pr.id }] }))).cod, 200, "client și produs din listă");
   await a.cere("POST", "/facturi", fac({ client: { ...(await dan())[0], oras: "Beiuș" } })); assert.equal((await dan()).length, 1); assert.equal((await dan())[0].oras, "Beiuș"); for (const j of ["Caras Severin", "Satu-Mare", "Dimbovita", "Judet Cluj", "bistrita nasaud"]) assert.equal((await a.cere("POST", "/facturi", fac({ client: { ...client, judet: j } }))).cod, 200, j);
 });
+
+test("stornată cât ANAF era dezlegat: după legare pleacă întâi factura, apoi și storno-ul; bifa greșită pe una care aștepta se ia înapoi", async () => {
+  await fire(); const a = await om(), f = await cu({ incarcare: () => new Response("", { status: 429 }) }, async () => (await a.cere("POST", "/facturi", fac())).j); await a.cere("DELETE", "/spv"); const s = (await a.cere("POST", `/facturi/${f.id}/storno`, {})).j, n = A.incarcate.length; await leaga(a); await trec(3); assert.equal(A.incarcate.length, n + 2); assert.equal((await vezi(a, s)).anaf, "ok");
+  const g = await cu({ incarcare: () => new Response("", { status: 429 }) }, async () => (await a.cere("POST", "/facturi", fac())).j); await a.cere("DELETE", "/spv"); await a.cere("POST", `/facturi/${g.id}/spv`, { da: true }); await a.cere("POST", `/facturi/${g.id}/spv`, { da: false }); await leaga(a); await trec(2); assert.equal((await vezi(a, g)).anaf, "ok");
+});

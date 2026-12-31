@@ -9,6 +9,11 @@ import ro.evidentapfa.core.*
 private class Fila(val ruta: String, val nume: String, val simbol: String)
 private val file = listOf(Fila("acasa", "Acasă", "home"), Fila("registru", "Registru", "list"), Fila("taxe", "Taxe", "percent"), Fila("termene", "Termene", "calendar_month"))
 
+/** Pe calculator încap și facturile în meniu; pe telefon se deschid de pe Acasă. */
+private val facturi = Fila("facturi", "Facturi", "description")
+private val filePC = file.take(2) + facturi + file.drop(2)
+private val deFacturi = setOf("doc", "docnou", "primita", "factura", "facturanoua", "facturare", "clienti", "clientf", "produse", "produs", "spv")
+
 private var ruta = ""
 private var ecran: Ecran? = null
 private var plecarePermisa = false
@@ -21,7 +26,7 @@ fun gataEcran(r: String) { plecarePermisa = true; if (r == ruta) { plecarePermis
 fun uitaEcranul() { ecran = null; plecarePermisa = false }
 
 private fun ecranul(r: String): Ecran {
-    val p = r.split("/")
+    val p = r.split("/"); if (p[0] != "adauga") S.dinPrimita = null
     val id = p.getOrNull(1)
     // Administratorul fără evidență proprie vede doar conturile clienților.
     if (S.cont?.admin == true) { if (p[0] == "client") return ClientEcran(id.orEmpty()); if (p[0] == "admin" || S.evidenta == null) return AdminEcran() }
@@ -92,11 +97,12 @@ private fun Fel.principal() {
         e("nav", "lateral", "aria-label" to "Meniu") {
             e("a", "marca", "href" to "#/acasa") { logo(); t("span", null, "ȚinCont") }
             if (S.evidenta != null) e("a", "adauga", "href" to if (S.acces) "#/adauga/0" else "#/abonament") { simbol("add"); t("span", null, "Adaugă") }
-            if (S.evidenta != null) div("file") { for (f in file) e("a", null, "href" to "#/${f.ruta}", "aria-current" to if (ruta.substringBefore("/") == f.ruta) "page" else null) { simbol(f.simbol); t("span", null, f.nume) } }
+            if (S.evidenta != null) div("file") { for (f in filePC) e("a", if (f in file) null else "doar-pc", "href" to "#/${f.ruta}", "aria-current" to if (ruta.substringBefore("/").let { r -> r == f.ruta || f == facturi && r in deFacturi }) "page" else null) { simbol(f.simbol); t("span", null, f.nume) } }
             div("jos") {
                 if (S.cont!!.admin) e("a", null, "href" to "#/admin", "aria-current" to if (e is AdminEcran || e is ClientEcran) "page" else null) { simbol("shield"); t("span", null, "Administrare") }
                 if (S.evidenta != null) e("a", null, "href" to "#/cumfac", "aria-current" to if (ruta == "cumfac") "page" else null) { simbol("help_outline"); t("span", null, "Cum fac?") }
                 if (S.evidenta != null) e("a", null, "href" to "#/setari", "aria-current" to if (ruta == "setari") "page" else null) { simbol("settings"); t("span", null, "Setări") }
+                e("button", null, "type" to "button") { simbol(if (Tema.eIntunecata) "light_mode" else "dark_mode"); t("span", null, if (Tema.eIntunecata) "Tema luminoasă" else "Tema întunecată"); apasa { Tema.alege(if (Tema.eIntunecata) "luminoasa" else "intunecata") } }
                 t("small", null, S.cont!!.email)
             }
         }
