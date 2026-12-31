@@ -96,6 +96,7 @@ struct ToateFacturile: View {
         List {
             if let f, f.gata || oblio {
                 deIncasat
+                sprePlati
                 if f.gata { proprii }
                 if oblio { dinOblio(f.gata) }
             } else if f != nil {
@@ -104,6 +105,7 @@ struct ToateFacturile: View {
                     NavigationLink { FacturareSetari() } label: { Text("Pornește facturarea").fontWeight(.semibold).foregroundStyle(Color.accentColor) }
                 }
                 Section { Button("Folosesc Oblio", systemImage: "link") { leaga = true } } footer: { Text("Dacă facturezi deja în Oblio și vrei să rămâi acolo, legi contul și le vezi aici.") }
+                sprePlati
             } else if l.merge { HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear) }
             else { Section { Button("Încearcă din nou") { l.fa { try await ia() } } } footer: { Text("Facturile nu au venit.") } }
         }
@@ -129,6 +131,7 @@ struct ToateFacturile: View {
         let r: DocumentFactura.Lista = try await depozit.cont.api("GET", "/facturi?tip=\(tip)\(d)")
         documente = maiMult ? (documente ?? []) + r.facturi : r.facturi; dupa = r.dupa
     }
+    private var sprePlati: some View { Section { NavigationLink { PlatiView() } label: { Label { VStack(alignment: .leading) { Text("Facturi și plăți"); Text("Ce e plătit, ce nu și ce nu are factură").font(.footnote).foregroundStyle(.secondary) } } icon: { Image(systemName: "arrow.left.arrow.right") } }.accessibilityIdentifier("spre-plati") } }
     @ViewBuilder private var deIncasat: some View {
         let x = depozit.deIncasat, z = x.filter { $0.intarziere(depozit.azi) > 0 }.count
         if !x.isEmpty { CardTotal(titlu: "\(FacturaDeIncasat.totalLei(x).text) lei de încasat", detaliu: (x.count == 1 ? "O factură neplătită" : "\(x.count) facturi neplătite") + (z == 0 ? "" : z == 1 ? ", una întârziată" : ", \(z) întârziate")) }
@@ -171,6 +174,73 @@ struct ToateFacturile: View {
         }
     }
 }
+/// Facturile și banii, față în față: ce ai de primit, ce ai de plătit și ce s-a mișcat prin bancă fără factură.
+struct PlatiView: View {
+    @Environment(Depozit.self) private var depozit
+    @State private var l = Lucru()
+    @State private var primite: [FacturaPrimita]?
+    @State private var toate: Set<String> = []
+    @Environment(Abonament.self) private var abonament
+    @State private var operatiune: Operatiune?
+    @State private var extras = false
+
+    var body: some View {
+        List {
+            if let p = primite, let e = depozit.evidenta {
+                let x = FacturiSiPlati(registru: e.registru, facturi: depozit.deIncasat, primite: p, azi: depozit.azi) { depozit.pozaBon($0) != nil || depozit.cont.areDocument($0) }
+                if x.totulSePotriveste {
+                    Section { VStack(spacing: 10) { Image(systemName: "checkmark.circle").font(.system(size: 44)).foregroundStyle(.secondary); Text("Totul se potrivește").font(.headline); Text("Nicio factură neplătită și nicio mișcare fără factură în ultimele 12 luni.").multilineTextAlignment(.center).foregroundStyle(.secondary) }.frame(maxWidth: .infinity).padding(.vertical, 12) }
+                }
+                parte("De primit de la clienți", x.totalDePrimit, x.dePrimit, "Când apar banii în extras, factura se marchează plătită.") { f in
+                    let z = f.intarziere(depozit.azi)
+                    NavigationLink { if f.id.hasPrefix("tc-") { DocumentView(id: String(f.id.dropFirst(3))) } else { FacturaView(id: f.id) } } label: { rand(f.client, f.document + (f.scadenta.map { ", scadentă pe \($0.text)" } ?? ""), f.rest.text + (f.inLei ? "" : " \(f.moneda)"), z > 0 ? "Întârziată \(zile(z))" : nil, true) }
+                }
+                parte("De plătit la furnizori", x.totalDePlatit, x.dePlatit, "Vin din SPV. După ce plătești, apasă factura și trece-o la cheltuieli.") { f in
+                    let par = x.parPlatite.contains(f.id), t = f.eticheta(depozit.azi)
+                    NavigationLink { PrimitaView(id: f.id) } label: { rand(f.nume, f.numar + (f.scadenta.map { ", scadentă pe " + ziuaDin($0) } ?? ""), f.plata.text + (f.moneda == "RON" ? "" : " \(f.moneda)"), par ? "Pare plătită deja" : t == "Nouă" ? nil : t, !par) }
+                }
+                parte("Bani intrați fără factură", x.totalIncasariFara, x.incasariFara, "Apasă încasarea și scrie numărul facturii sau al bonului. Dacă nu e venit din activitate, oprești asta tot acolo.") { o in miscare(o) }
+                parte("Plăți fără factură", x.totalPlatiFara, x.platiFara, "Apasă plata și atașează factura. Fără ea nu e cheltuială.") { o in miscare(o) }
+                Section { Button("Importă extrasul bancar", systemImage: "building.columns") { abonament.cuAcces { extras = true } } } footer: { Text("Lista se face din facturi și din extrasul bancar. Cu cât extrasul e mai nou, cu atât e mai exactă.") }
+            } else if l.merge { HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear) }
+            else { Section { Button("Încearcă din nou") { l.fa { try await ia() } } } footer: { Text("Facturile nu au venit.") } }
+        }
+        .navigationTitle("Facturi și plăți").navigationBarTitleDisplayMode(.inline)
+        .refreshable { do { try await ia() } catch { l.eroare = error.mesajCont } }
+        .sheet(item: $operatiune) { AdaugaView(modifica: $0) }
+        .sheet(isPresented: $extras) { ExtrasView() }
+        .modifier(Mesaje(l: l))
+        .onAppear { l.fa { try await ia() } }
+    }
+    private func ia() async throws {
+        try await depozit.iaFacturare(); try await depozit.reiaProprii(); var t: [FacturaPrimita] = [], dupa: String?
+        if depozit.facturare?.gata == true, depozit.facturare?.anaf?.disponibil == true {
+            repeat {
+                let r: FacturaPrimita.Lista = try await depozit.cont.api("GET", "/primite" + (dupa.map { "?dupa=" + ($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") } ?? ""))
+                t += r.primite; dupa = r.primite.isEmpty ? nil : r.dupa
+            } while dupa != nil && t.count < 1_000
+        }
+        primite = t
+    }
+    @ViewBuilder private func parte<T: Identifiable>(_ titlu: String, _ total: Bani, _ lista: [T], _ subsol: String, @ViewBuilder _ rand: @escaping (T) -> some View) -> some View {
+        if !lista.isEmpty {
+            let tot = toate.contains(titlu) || lista.count <= 9
+            Section { ForEach(tot ? lista : Array(lista.prefix(8))) { rand($0) }; if !tot { Button("Arată toate cele \(lista.count)", systemImage: "plus") { toate.insert(titlu) } } } header: { Text("\(titlu): \(total.text) lei") } footer: { Text(subsol) }
+        }
+    }
+    /// Din lunile închise se vede, dar nu se mai poate schimba.
+    private func miscare(_ o: Operatiune) -> some View {
+        let poate = depozit.evidenta?.registru.sePoateModifica(o.id) == true
+        return Button { operatiune = o } label: { rand(o.explicatie, o.data.text, o.suma.text, poate ? nil : "Lună închisă", false) }.buttonStyle(.plain).disabled(!poate).accessibilityIdentifier("miscare-\(o.id)")
+    }
+    private func rand(_ nume: String, _ detaliu: String, _ suma: String, _ eticheta: String?, _ tare: Bool) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) { Text(nume); Text(detaliu).font(.footnote).foregroundStyle(.secondary); if let e = eticheta { Chip(e, tare ? .portocaliu : .pal) } }
+            Spacer(minLength: 8); Text(suma).fontWeight(.semibold).monospacedDigit()
+        }.contentShape(.rect).accessibilityElement(children: .combine)
+    }
+}
+
 private struct RandDocument: View {
     let x: DocumentFactura, azi: Zi
     var body: some View {

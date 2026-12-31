@@ -12,7 +12,7 @@ private val file = listOf(Fila("acasa", "Acasă", "home"), Fila("registru", "Reg
 /** Pe calculator încap și facturile în meniu; pe telefon se deschid de pe Acasă. */
 private val facturi = Fila("facturi", "Facturi", "description")
 private val filePC = file.take(2) + facturi + file.drop(2)
-private val deFacturi = setOf("doc", "docnou", "primita", "factura", "facturanoua", "facturare", "clienti", "clientf", "produse", "produs", "spv")
+private val deFacturi = setOf("plati", "doc", "docnou", "primita", "factura", "facturanoua", "facturare", "clienti", "clientf", "produse", "produs", "spv")
 
 private var ruta = ""
 private var ecran: Ecran? = null
@@ -32,7 +32,7 @@ private fun ecranul(r: String): Ecran {
     if (S.cont?.admin == true) { if (p[0] == "client") return ClientEcran(id.orEmpty()); if (p[0] == "admin" || S.evidenta == null) return AdminEcran() }
     return when (p[0]) {
         "registru" -> RegistruEcran(id?.toIntOrNull()); "taxe" -> TaxeEcran(); "termene" -> TermeneEcran()
-        "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> SetariEcran(); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "facturi" -> FacturiEcran(); "factura" -> FacturaEcran(id.orEmpty()); "facturanoua" -> FacturaNouaEcran(); "doc" -> DocumentEcran(id.orEmpty()); "docnou" -> DocumentNouEcran(id); "facturare" -> FacturareEcran(); "primita" -> PrimitaEcran(id.orEmpty()); "spv" -> LegareAnafEcran(r.substringAfter("spv/").substringBeforeLast("/"), r.substringAfterLast("/")); "produse" -> ProduseEcran(); "produs" -> ProdusEcran(id.orEmpty()); "clienti" -> ClientiEcran(); "clientf" -> ClientFacturaEcran(id.orEmpty()); "abonament" -> AbonamentEcran()
+        "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> SetariEcran(); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "facturi" -> FacturiEcran(); "plati" -> PlatiEcran(); "factura" -> FacturaEcran(id.orEmpty()); "facturanoua" -> FacturaNouaEcran(); "doc" -> DocumentEcran(id.orEmpty()); "docnou" -> DocumentNouEcran(id); "facturare" -> FacturareEcran(); "primita" -> PrimitaEcran(id.orEmpty()); "spv" -> LegareAnafEcran(r.substringAfter("spv/").substringBeforeLast("/"), r.substringAfterLast("/")); "produse" -> ProduseEcran(); "produs" -> ProdusEcran(id.orEmpty()); "clienti" -> ClientiEcran(); "clientf" -> ClientFacturaEcran(id.orEmpty()); "abonament" -> AbonamentEcran()
         "termen" -> GhidTermen(id.orEmpty()); "inventar" -> InventarEcran(id?.toIntOrNull() ?: S.azi.an); "declaratie" -> DeclaratieEcran(id?.toIntOrNull() ?: S.an)
         "cumfac" -> CumFacEcran(); "subiect" -> SubiectEcran(id.orEmpty())
         else -> AcasaEcran()

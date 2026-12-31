@@ -64,10 +64,12 @@ class Lucru(val erori: Erori, private val porneste: (suspend () -> Unit) -> Unit
             item { Gol(Icons.Outlined.Description, "Fă facturile direct de aici", "Cu seriile, sigla și culoarea ta. Încasările ajung singure în registru, iar extrasul bancar își găsește factura.") }
             item { ButonMare("Pornește facturarea") { nav.du(if (d.cont.acces) "facturare" else "abonament") } }
             grup(null, "Dacă facturezi deja în Oblio și vrei să rămâi acolo, legi contul și le vezi aici.") { RandText("Folosesc Oblio", Icons.Outlined.Link, sageata = true) { nav.du("oblio") } }
+            grup { RandText("Facturi și plăți", Icons.Outlined.CompareArrows, "Ce e plătit, ce nu și ce nu are factură", sageata = true) { nav.du("plati") } }
             return@Ecran
         }
         val x = d.deIncasat
         if (x.isNotEmpty()) grup { val z = x.count { it.intarziere(d.azi) > 0 }; RandSuma("De încasat", "${FacturaDeIncasat.totalLei(x).text} lei", (if (x.size == 1) "O factură neplătită" else "${x.size} facturi neplătite") + if (z == 0) "" else if (z == 1) ", una întârziată" else ", $z întârziate", tare = true) }
+        grup { RandText("Facturi și plăți", Icons.Outlined.CompareArrows, "Ce e plătit, ce nu și ce nu are factură", sageata = true) { nav.du("plati") } }
         if (gata) {
             item { ButonMare("Factură nouă") { nav.du(if (d.cont.acces) "docnou/0" else "abonament") } }
             item { Segmente(tip, listOf("factura" to "Facturi", "proforma" to "Proforme", "chitanta" to "Chitanțe") + if (f?.anaf?.disponibil == true) listOf("primite" to "Primite") else emptyList()) { tip = it; documente = null; primite = null } }
@@ -90,6 +92,41 @@ class Lucru(val erori: Erori, private val porneste: (suspend () -> Unit) -> Unit
         }
     }
 }
+/** Facturile și banii, față în față: ce ai de primit, ce ai de plătit și ce s-a mișcat prin bancă fără factură. */
+@Composable fun PlatiEcran(nav: NavHostController) {
+    val d = LocalDepozit.current; val l = rememberLucru(); val e = d.evidenta ?: return
+    var primite by remember { mutableStateOf<List<FacturaPrimita>?>(null) }; var toate by remember { mutableStateOf(setOf<String>()) }
+    suspend fun ia() {
+        val y = mutableListOf<FacturaPrimita>(); var dupa: String? = null
+        if (d.cont.areFacturare) {
+            d.iaFacturare(); d.reiaProprii()
+            if (d.facturare?.gata == true && d.facturare?.anaf?.disponibil == true) do { val x = FacturaPrimita.lista(d.cont.api("GET", "/primite" + (dupa?.let { "?dupa=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""))); y += x.facturi; dupa = x.dupa } while (dupa != null && x.facturi.isNotEmpty() && y.size < 1_000)
+        }
+        primite = y
+    }
+    LaunchedEffect(Unit) { l.fa { ia() } }
+    Ecran("Facturi și plăți", { if (!l.merge) nav.inapoi() }, actiuni = { IconButton({ l.fa { ia() } }, enabled = !l.merge) { Icon(Icons.Outlined.Refresh, "Actualizează") } }) {
+        val p = primite
+        if (p == null) { if (l.merge) item { Box(Modifier.fillMaxWidth().padding(48.dp), Alignment.Center) { CircularProgressIndicator() } } else item { Gol(Icons.Outlined.ErrorOutline, "Facturile nu au venit", "Apasă Actualizează ca să încerci din nou.") }; return@Ecran }
+        val x = FacturiSiPlati(e.registru, d.deIncasat, p, d.azi) { d.document(it) != null || d.cont.areDocument(it) }
+        if (x.totulSePotriveste) item { Gol(Icons.Outlined.CheckCircle, "Totul se potrivește", "Nicio factură neplătită și nicio mișcare fără factură în ultimele 12 luni.") }
+        fun <T> parte(titlu: String, total: Bani, lista: List<T>, subsol: String, rand: @Composable (T) -> Unit) {
+            if (lista.isEmpty()) return; val tot = titlu in toate || lista.size <= 9
+            grup("$titlu: ${total.text} lei", subsol) { for (y in if (tot) lista else lista.take(8)) rand(y); if (!tot) RandText("Arată toate cele ${lista.size}", Icons.Outlined.Add) { toate = toate + titlu } }
+        }
+        // Din lunile închise se vede, dar nu se mai poate schimba.
+        val miscare: @Composable (Operatiune) -> Unit = { o -> val poate = e.registru.sePoateModifica(o.id); RandFactura(o.explicatie, scurta(o.data, d.azi), o.suma.text, if (poate) null else "Lună închisă", false, poate) { nav.du("adauga/${o.id}") } }
+        parte("De primit de la clienți", x.totalDePrimit, x.dePrimit, "Când apar banii în extras, factura se marchează plătită.") { f ->
+            val z = f.intarziere(d.azi); RandFactura(f.client, f.document + (f.scadenta?.let { ", scadentă pe ${scurta(it, d.azi)}" } ?: ""), f.rest.text + if (f.inLei) "" else " ${f.moneda}", if (z > 0) "Întârziată ${zile(z)}" else null, true) { nav.du(if (f.id.startsWith("tc-")) "doc/${f.id.removePrefix("tc-")}" else "factura/${f.id}") }
+        }
+        parte("De plătit la furnizori", x.totalDePlatit, x.dePlatit, "Vin din SPV. După ce plătești, apasă factura și trece-o la cheltuieli.") { f ->
+            val par = f.id in x.parPlatite; RandFactura(f.nume, f.numar + (f.scadenta?.let(Zi::iso)?.let { ", scadentă pe ${scurta(it, d.azi)}" } ?: ""), f.plata.text + if (f.moneda == "RON") "" else " ${f.moneda}", if (par) "Pare plătită deja" else f.eticheta(d.azi).takeIf { it != "Nouă" }, !par) { nav.du("primita/${f.id}") }
+        }
+        parte("Bani intrați fără factură", x.totalIncasariFara, x.incasariFara, "Apasă încasarea și scrie numărul facturii sau al bonului. Dacă nu e venit din activitate, oprești asta tot acolo.") { o -> miscare(o) }
+        parte("Plăți fără factură", x.totalPlatiFara, x.platiFara, "Apasă plata și atașează factura. Fără ea nu e cheltuială.") { o -> miscare(o) }
+        grup(null, "Lista se face din facturi și din extrasul bancar. Cu cât extrasul e mai nou, cu atât e mai exactă.") { RandText("Importă extrasul bancar", Icons.Outlined.AccountBalance, sageata = true) { nav.du(if (d.cont.acces) "extras" else "abonament") } }
+    }
+}
 /** Facturile de la furnizori, venite din e-Factura. */
 private fun LazyListScope.primitele(nav: NavHostController, d: Depozit, l: Lucru, lista: List<FacturaPrimita>?, dupa: String?, ascunse: Boolean, arata: (Boolean) -> Unit, maiMulte: () -> Unit, cauta: () -> Unit) {
     val legat = d.facturare?.anaf?.legat == true; if (lista == null) return
@@ -104,7 +141,7 @@ private fun LazyListScope.primitele(nav: NavHostController, d: Depozit, l: Lucru
     }
 }
 fun scurta(z: Zi, azi: Zi) = "${z.zi} ${z.lunaScurta}" + if (z.an == azi.an) "" else " ${z.an}"
-@Composable private fun RandFactura(client: String, detaliu: String, suma: String, eticheta: String?, tare: Boolean, apasa: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = apasa).padding(18.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+@Composable private fun RandFactura(client: String, detaliu: String, suma: String, eticheta: String?, tare: Boolean, activ: Boolean = true, apasa: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(activ, onClick = apasa).padding(18.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) { Text(client, maxLines = 2); Text(detaliu, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall); if (eticheta != null) if (tare) Eticheta(eticheta) else Eticheta(eticheta, Pal) }
     Spacer(Modifier.width(8.dp)); Text(suma, style = stilSuma())
 }

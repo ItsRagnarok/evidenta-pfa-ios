@@ -108,7 +108,7 @@ fun Depozit.termeneViitoare(e: Evidenta) = (e.termene(azi.an - 1) + e.termene(az
                 (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", Icons.AutoMirrored.Outlined.Send, f.termen.numar - azi.numar <= 2, if (d.netrimise.size > 1) "facturi" else if (f.id.startsWith("tc-")) "doc/${f.id.removePrefix("tc-")}" else "factura/${f.id}")
         }
         if (tva) rand("tva", if (brut >= Praguri.tva) "Ai trecut de plafonul de TVA" else "Te apropii de plafonul de TVA", "${brut.lei} din ${Praguri.tva.lei} lei", Icons.Outlined.Speed, brut >= Praguri.tva)
-        if (faraFactura > 0) rand("cheltuieli", if (faraFactura == 1) "O plată nu are factură" else "Plăți fără factură: $faraFactura", "Atașeaz-o din Registru, altfel nu e cheltuială", Icons.AutoMirrored.Outlined.NoteAdd, false)
+        if (faraFactura > 0) rand("cheltuieli", if (faraFactura == 1) "O plată nu are factură" else "Plăți fără factură: $faraFactura", "Vezi care sunt. Fără factură nu sunt cheltuială.", Icons.AutoMirrored.Outlined.NoteAdd, false, "plati")
         if (luna != null) rand("lunar", "Închide luna ${Zi.luni[luna.second - 1]}", "După ce ai verificat-o, din Registru", Icons.Outlined.Lock, false)
     }
 }

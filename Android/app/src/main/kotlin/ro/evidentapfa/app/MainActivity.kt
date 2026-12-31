@@ -201,6 +201,7 @@ fun NavHostController.inapoi() { if (gata) popBackStack() }
             composable("oblio") { OblioEcran(nav) }
             composable("extras") { ExtrasEcran(nav) }
             composable("facturi") { FacturiEcran(nav) }
+            composable("plati") { PlatiEcran(nav) }
             composable("factura/{id}") { FacturaEcran(nav, it.arguments?.getString("id").orEmpty()) }
             composable("facturanoua") { FacturaNouaEcran(nav) }
             composable("primita/{id}") { PrimitaEcran(nav, it.arguments?.getString("id").orEmpty()) }

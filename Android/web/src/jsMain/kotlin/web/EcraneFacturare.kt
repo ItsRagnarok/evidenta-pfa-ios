@@ -44,14 +44,16 @@ class FacturiEcran : Ecran() {
         if (!pornit) { pornit = true; S.laDeschidere { ia() } }
         val f = S.facturare; val oblio = S.firmaOblio != null
         if (f == null) { if (!S.lucreaza) gol("error_outline", "Facturile nu au venit", "Verifică internetul și deschide din nou."); return }
+        fun Fel.spreplati() = grup { randText("Facturi și plăți", "compare_arrows", "Ce e plătit, ce nu și ce nu are factură", sageata = true) { du("plati") } }
         if (!f.gata && !oblio) {
             gol("description", "Fă facturile direct de aici", "Cu seriile, sigla și culoarea ta. Încasările ajung singure în registru, iar extrasul bancar își găsește factura.")
             butonMare("Pornește facturarea") { du(if (S.acces) "facturare" else "abonament") }
             grup(null, "Dacă facturezi deja în Oblio și vrei să rămâi acolo, legi contul și le vezi aici.") { randText("Folosesc Oblio", "link_off", sageata = true) { du("oblio") } }
-            return
+            spreplati(); return
         }
         val l = S.deIncasat
         if (l.isNotEmpty()) div("card oferta") { t("h2", null, "${FacturaDeIncasat.totalLei(l).text} lei de încasat"); e("p") { val z = l.count { it.intarziere(S.azi) > 0 }; t("span", null, (if (l.size == 1) "O factură neplătită" else "${l.size} facturi neplătite") + if (z == 0) "" else if (z == 1) ", una întârziată" else ", $z întârziate") } }
+        spreplati()
         if (f.gata) {
             butonMare("Factură nouă", telefon = true) { du(if (S.acces) "docnou" else "abonament") }
             segmente(tip, listOf("factura" to "Facturi", "proforma" to "Proforme", "chitanta" to "Chitanțe") + if (f.anaf.disponibil) listOf("primite" to "Primite") else emptyList(), "Ce documente") { tip = it; S.laPrimite = it == "primite"; documente = null; primite = null; S.fa { ia() } }
@@ -98,6 +100,43 @@ class FacturiEcran : Ecran() {
             x.eticheta(S.azi)?.let { t("span", if (x.stare == "intarziata" || x.spv == false && x.stare in setOf("neplatita", "emisa")) "eticheta" else "eticheta pal", it) }
         }
         t("span", "suma", Bani(x.total).text + if (x.moneda == "RON") "" else " ${x.moneda}")
+    }
+}
+
+/** Facturile și banii, față în față: ce ai de primit, ce ai de plătit și ce s-a mișcat prin bancă fără factură. */
+class PlatiEcran : Ecran() {
+    override val titlu = "Facturi și plăți"
+    override val inapoi = "facturi"
+    private var pornit = false; private var primite: List<FacturaPrimita>? = null; private val toate = mutableSetOf<String>()
+    private suspend fun ia() {
+        S.iaFacturare(); S.reiaProprii(); val l = mutableListOf<FacturaPrimita>(); var dupa: String? = null
+        if (S.facturare?.gata == true && S.facturare?.anaf?.disponibil == true) do { val x = FacturaPrimita.lista(text("GET", "/primite" + (dupa?.let { "?dupa=${encodeURIComponent(it)}" } ?: ""))); l += x.facturi; dupa = x.dupa } while (dupa != null && x.facturi.isNotEmpty() && l.size < 1_000)
+        primite = l
+    }
+    override fun Fel.continut() {
+        if (!pornit) { pornit = true; S.laDeschidere { ia() } }
+        val e = S.evidenta ?: return; val p = primite
+        if (p == null) { if (!S.lucreaza) { gol("error_outline", "Facturile nu au venit", "Verifică internetul și încearcă din nou."); butonMare("Încearcă din nou") { S.fa { ia() } } }; return }
+        val x = FacturiSiPlati(e.registru, S.deIncasat, p, S.azi) { it in S.documente }
+        if (x.totulSePotriveste) gol("check_circle", "Totul se potrivește", "Nicio factură neplătită și nicio mișcare fără factură în ultimele 12 luni.")
+        parte("De primit de la clienți", x.totalDePrimit, x.dePrimit, "Când apar banii în extras, factura se marchează plătită.") { f ->
+            val z = f.intarziere(S.azi); rand(if (f.id.startsWith("tc-")) "doc/${f.id.removePrefix("tc-")}" else "factura/${f.id}", f.client, f.document + (f.scadenta?.let { ", scadentă pe ${scurta(it)}" } ?: ""), if (z > 0) "Întârziată ${zile(z)}" else null, true, f.rest.text + if (f.inLei) "" else " ${f.moneda}")
+        }
+        parte("De plătit la furnizori", x.totalDePlatit, x.dePlatit, "Vin din SPV. După ce plătești, apasă factura și trece-o la cheltuieli.") { f ->
+            val par = f.id in x.parPlatite; rand("primita/${f.id}", f.nume, f.numar + (f.scadenta?.let(Zi::iso)?.let { ", scadentă pe ${scurta(it)}" } ?: ""), if (par) "Pare plătită deja" else f.eticheta(S.azi).takeIf { it != "Nouă" }, !par, f.plata.text + if (f.moneda == "RON") "" else " ${f.moneda}")
+        }
+        parte("Bani intrați fără factură", x.totalIncasariFara, x.incasariFara, "Apasă încasarea și scrie numărul facturii sau al bonului. Dacă nu e venit din activitate, oprești asta tot acolo.") { o -> miscare(o, e.registru) }
+        parte("Plăți fără factură", x.totalPlatiFara, x.platiFara, "Apasă plata și atașează factura. Fără ea nu e cheltuială.") { o -> miscare(o, e.registru) }
+        grup(null, "Lista se face din facturi și din extrasul bancar. Cu cât extrasul e mai nou, cu atât e mai exactă.") { randText("Importă extrasul bancar", "account_balance", sageata = true) { du(if (S.acces) "extras" else "abonament") } }
+    }
+    private fun <T> Fel.parte(titlu: String, total: Bani, l: List<T>, subsol: String, rand: Fel.(T) -> Unit) {
+        if (l.isEmpty()) return; val tot = titlu in toate || l.size <= 9
+        grup("$titlu: ${total.text} lei", subsol) { for (x in if (tot) l else l.take(8)) rand(x); if (!tot) randText("Arată toate cele ${l.size}", "add") { toate += titlu } }
+    }
+    /** Din lunile închise se vede, dar nu se mai poate schimba. */
+    private fun Fel.miscare(o: Operatiune, r: Registru) = rand(if (r.sePoateModifica(o.id)) "adauga/${o.id}" else null, o.explicatie, scurta(o.data), if (r.sePoateModifica(o.id)) null else "Lună închisă", false, o.suma.text)
+    private fun Fel.rand(ruta: String?, nume: String, detaliu: String, eticheta: String?, tare: Boolean, suma: String) = e(if (ruta == null) "div" else "a", "rand", "href" to ruta?.let { "#/$it" }) {
+        div("text") { t("span", null, nume); t("small", null, detaliu); if (eticheta != null) t("span", if (tare) "eticheta" else "eticheta pal", eticheta) }; t("span", "suma", suma)
     }
 }
 
