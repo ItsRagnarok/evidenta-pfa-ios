@@ -81,10 +81,12 @@ fun Fel.logo() = e("svg", "logo", "viewBox" to "0 0 1024 1024", "role" to "img",
     e("rect", null, "width" to "1024", "height" to "1024", "rx" to "230", "fill" to "#2337e0")
     e("path", null, "d" to "M272 190H752Q792 190 792 230V366H608V684L560 634L512 684L464 634L416 684V366H232V230Q232 190 272 190Z", "fill" to "#fff"); e("path", null, "d" to "M452 746H588L540 866H436Z", "fill" to "#ff9447")
 }
-private fun Fel.fereastra(d: Dialog, cheie: String, inchide: () -> Unit) = e("dialog", d.foaie ?: if (d.continut != null) "lat" else null, "aria-label" to d.titlu, "tabindex" to "-1", cheie = cheie) {
+private fun Fel.fereastra(d: Dialog, cheie: String, inchide: () -> Unit) = e("dialog", d.foaie ?: if (d.continut != null) "lat" else null, "aria-label" to (d.titlu ?: if (d.foaie != null) "Detalii" else null), "tabindex" to "-1", cheie = cheie) {
     // Pe telefon foaia nu pune singură degetul pe primul câmp: tastatura ar acoperi-o.
     nod.aparut = { if (!it.hasAttribute("open")) { it.asDynamic().showModal(); if (d.foaie != null) it.asDynamic().focus() } }
-    la("cancel") { it.preventDefault(); inchide() }; if (d.foaie != null) la("click") { if (it.target == it.currentTarget) inchide() }
+    // Renunțarea la cameră sau la fișiere trimite și ea „cancel”, dar de la câmpul ei. Atingerea în foaie, între rânduri, nu o închide.
+    la("cancel") { if (it.target == it.currentTarget) { it.preventDefault(); inchide() } }; if (d.foaie != null) la("click") { if (inAfara(it)) inchide() }
+    if (d.foaie != null && "plina" !in d.foaie) e("button", "inchide6", "type" to "button", "aria-label" to "Închide") { simbol("close"); apasa(inchide) }
     if (d.titlu != null) t("h2", null, d.titlu)
     if (d.text != null) t("p", null, d.text)
     d.continut?.invoke(this)
@@ -152,7 +154,7 @@ fun main() {
     Cautare.asculta(); var eraPc = pc; fun clasa() { document.documentElement!!.classList.toggle("pc", pc) }; clasa()
     window.addEventListener("resize", { if (pc != eraPc) { eraPc = pc; clasa()
         // Listele au altă așezare și alte date pe calculator: se deschid din nou, dacă nu e nimic nesalvat în ele.
-        if (ecran?.schimbat != true && ecran.let { it is FacturiEcran || it is ClientiEcran || it is ProduseEcran || it is CumFacEcran || it is AdminEcran || it is ProdusEcran || it is ClientFacturaEcran || it is PrimitaEcran || it is SubiectEcran || it is ClientEcran || it is SetariEcran || it is MeniuSetariEcran || it is MeniuFacturiEcran || it is FacturareEcran || it is RegistruEcran }) ecran = null
+        if (ecran?.schimbat != true && ecran.let { it is FacturiEcran || it is ClientiEcran || it is ProduseEcran || it is CumFacEcran || it is AdminEcran || it is ProdusEcran || it is ClientFacturaEcran || it is PrimitaEcran || it is SubiectEcran || it is ClientEcran || it is SetariEcran || it is MeniuSetariEcran || it is MeniuFacturiEcran || it is FacturareEcran }) ecran = null
         deseneaza() } })
     porneste(); deseneaza()
 }

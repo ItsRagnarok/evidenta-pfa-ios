@@ -170,10 +170,13 @@ class RegistruEcran(luna: Int?, private var ales: Int? = null) : Ecran() {
         val e = S.evidenta!!; val r = e.registru; val tt = r.totaluri(an, l); val ops = r.cronologic(an, l).reversed(); val pl = ops.filter { !it.fel.esteIncasare }; val dedus = pl.totalDe { it.dedusDirect }; val inchisa = r.esteInchisa(an, l)
         if (!deschisa) { deschisa = true; ops.firstOrNull { it.id == ales }?.let { arata(it.id) } }
         div("luna3") { ib("chevron_left", "Luna precedentă") { muta(-1) }; div { t("b", null, "${mareLa(Zi.luni[l - 1])} $an"); t("small", null, if (inchisa) "lună închisă" else "lună deschisă") }; ib("chevron_right", "Luna următoare") { muta(1) } }
-        div("doua4") { cifra("Încasări", tt.incasari.suma, ops.size.minus(pl.size).let { if (it == 1) "o operațiune" else "$it operațiuni" }, "albastru"); cifra("Plăți", tt.plati.suma, if (e.profil.regim == Regim.norma) "la normă nu se scad" else "se scad ${dedus.text}", "gri") }
+        div("doua4") { cifra("Încasări", tt.incasari.suma, numarat(ops.size - pl.size, "o operațiune", "operațiuni"), "albastru"); cifra("Plăți", tt.plati.suma, if (e.profil.regim == Regim.norma) "la normă nu se scad" else "se scad ${dedus.text}", "gri") }
         if (ops.isEmpty()) { cart { gol("inbox", "Nimic în această lună", "Adaugă o încasare sau o plată din butonul de jos ori pune extrasul bancar.") }; return }
         segmente(fel, listOf(0 to "Toate", 1 to "Încasări", 2 to "Plăți"), "Ce vezi") { fel = it }
-        for ((z, x) in (if (fel == 1) ops - pl.toSet() else if (fel == 2) pl else ops).groupBy { it.data }) e("section", "zi4", cheie = z.iso) {
+        if (ops.size > 12) cauta2("Caută în lună", cauta) { cauta = it }
+        val c = cauta.trim().simplificat; val lista = (if (fel == 1) ops - pl.toSet() else if (fel == 2) pl else ops).filter { c.isEmpty() || c in it.explicatie.simplificat || c in it.document.simplificat || c in it.suma.text }
+        if (lista.isEmpty()) cart { gol("search_off", "Nimic găsit", if (c.isEmpty()) "Nicio operațiune de felul acesta în lună." else "Încearcă alt nume, număr sau sumă.") }
+        for ((z, x) in lista.groupBy { it.data }) e("section", "zi4", cheie = z.iso) {
             t("h2", null, (if (z == S.azi) "Azi" else ziuaSaptamanii(z)) + ", ${z.zi} ${z.numeLuna}")
             cart { for (o in x) { val st = r.esteStornata(o.id); val plus = o.fel.esteIncasare == (o.suma > Bani.zero); val lipsa = o.cereFactura && !st && o.id !in S.documente; val strain = o.origine != Origine.romania && o.storneaza == null
                 rt(o.explicatie, listOf(o.document, detaliu(o)).filter { it.isNotEmpty() }.joinToString(", "), (if (plus) "+" else "−") + o.suma.abs.text, simbol = if (o.fel.esteIncasare) "download" else "payments", fel = if (o.fel.esteIncasare) "" else "n", plus = plus, cheie = "${o.id}",
@@ -219,6 +222,7 @@ class RegistruEcran(luna: Int?, private var ales: Int? = null) : Ecran() {
         }
     }
     override fun Fel.continutPc() {
+        deschisa = true   // la îngustarea ferestrei nu urcă singură foaia rândului ales aici
         val e = S.evidenta!!; val r = e.registru; val tt = r.totaluri(an, l); val ops = r.cronologic(an, l).reversed()
         val inc = ops.filter { it.fel.esteIncasare }; val pl = ops.filter { !it.fel.esteIncasare }; val dedus = pl.totalDe { it.dedusDirect }; fun cate(n: Int) = if (n == 1) "o operațiune" else "$n operațiuni"
         div("cifre2") { cifra("Încasări", tt.incasari.suma, cate(inc.size), "albastru"); cifra("Plăți", tt.plati.suma, cate(pl.size), "pal"); if (e.profil.regim == Regim.norma) cifra("Se scad la taxe", Bani.zero, "La normă, plățile nu schimbă taxele", "gri") else cifra("Se scad la taxe", dedus, (tt.plati.suma - dedus).let { if (it == Bani.zero) "Toate plățile, integral" else "${it.text} lei nu se scad acum" }, "gri") }

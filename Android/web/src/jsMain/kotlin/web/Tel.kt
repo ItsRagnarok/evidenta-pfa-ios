@@ -23,7 +23,11 @@ fun Fel.bFisier(text: String, simbol: String, fel: String, accept: String, camer
 /** O foaie care urcă de jos. Se închide atingând în afara ei sau când se schimbă ecranul. */
 fun foaie(titlu: String?, text: String? = null, clasa: String = "", f: Fel.() -> Unit) { S.dialog = Dialog(titlu, text, foaie = "foaie3 $clasa", continut = f) }
 fun inchideFoaia() { if (S.dialog?.foaie != null) S.dialog = null }
-fun Fel.campSuma(v: String, titlu: String = "Suma, lei", schimba: (String) -> Unit) = campBani(titlu, v, schimba).also { it.atribute["class"] = "camp suma4" }
+fun Fel.campSuma(v: String, titlu: String = "Suma, lei", schimba: (String) -> Unit) = campText(titlu, v, "text", "inputmode" to "decimal", "class" to "bani", "placeholder" to "0,00", schimba = schimba).also { it.atribute["class"] = "camp suma4" }
+/** Atingerea din afara ferestrei, nu cea din marginea ei. */
+fun inAfara(ev: org.w3c.dom.events.Event): Boolean { if (ev.target != ev.currentTarget) return false; val r = (ev.currentTarget as org.w3c.dom.Element).getBoundingClientRect(); val m = ev as org.w3c.dom.events.MouseEvent; return m.clientX < r.left || m.clientX > r.right || m.clientY < r.top || m.clientY > r.bottom }
+/** De la 20 în sus, numărul cere „de”. */
+fun numarat(n: Int, una: String, multe: String) = if (n == 1) una else if (n == 0 || n % 100 in 1..19) "$n $multe" else "$n de $multe"
 fun Fel.ziPatrat(z: Zi, urgent: Boolean) = e("span", "patrat zi3" + if (urgent) " o" else "") { t("b", null, "${z.zi}"); t("span", null, z.lunaScurta) }
 
 /** Butonul din mijlocul barei de jos. */

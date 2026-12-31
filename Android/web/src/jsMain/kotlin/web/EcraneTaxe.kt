@@ -104,6 +104,7 @@ class DeclaratieEcran(private val an: Int) : Ecran() {
         e("section", "bloc oranj total4") { div { t("b", null, "Total de plată"); t("span", null, "până pe ${Zi(an + 1, 5, 25).mutatInZiLucratoare.text}") }; sumaMare(t.total, "m34") }
         deCopiat(e, s, t); nota("Apasă pe o valoare ca să o copiezi. Denumirile pot fi altele în formularul pentru $an.")
         val p = termen?.pasi(e).orEmpty(); if (p.isNotEmpty()) cart("Ce faci", dreapta = { et("${pasiFacuti(termen!!.cheie, p.size)} din ${p.size}", "b") }) { pasiBifati(termen!!.cheie, p) }
+        if (termen == null) bt("Deschide SPV", "open_in_new", "s", CumFac.spv.adresa)
         bt("Plătește pe ghiseul.ro", "open_in_new", "s", "https://www.ghiseul.ro")
     }
 }

@@ -147,7 +147,7 @@ fun Fel.pornire() = div("alb") {
         }
         div("jos2") {
             if (pas > 0) e("button", "text2", "type" to "button") { +"Înapoi"; apasa { pas-- } }
-            val gata = if (!pc && pas == 1) true else when (pas) { 0 -> if (deMana) nume.isNotBlank() else gasita?.potrivit ?: (cui.count { it.isDigit() } >= 2); 1 -> regim == Regim.real || (Bani.citeste(norma) ?: Bani.zero) > Bani.zero; else -> true }
+            val gata = if (!pc && pas == 1) true else when (pas) { 0 -> if (deMana) nume.isNotBlank() else gasita?.potrivit ?: (cui.count { it.isDigit() } >= 2); else -> regim == Regim.real || (Bani.citeste(norma) ?: Bani.zero) > Bani.zero }
             // Pe telefon, căutarea are butonul ei lângă CUI.
             if (pc || pas > 0 || deMana || gasita != null) butonMare(if (pas == 0 && !deMana) (if (gasita == null) "Caută" else if (pc) "Da, continuă" else "Da, e activitatea mea") else if (pas < 2) "Continuă" else "Începe", gata) {
                 if (pas == 0 && !deMana && gasita == null) cautaCui()
@@ -274,7 +274,7 @@ class SetariEcran(private val parte: String? = null) : Ecran() {
         val ang = x.angajari.map { it.copy(lunar = Bani.citeste(lunare[it.id].orEmpty()) ?: Bani.zero) }
         if (ang.any { it.lunar <= Bani.zero }) throw EroareCuMesaj("Scrie salariul pe lună sau șterge locul de muncă.")
         if (ang.any { (it.pana ?: it.de) < it.de }) throw EroareCuMesaj("Ultima zi lucrată este înainte de angajare.")
-        val n = if (x.profil.regim == Regim.norma) Bani.citeste(norma)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie norma de venit, în lei.") else null
+        val n = if (x.profil.regim == Regim.norma && parte != "situatie") Bani.citeste(norma)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie norma de venit, în lei.") else null
         // Doar setările: registrul rămâne cel din cont, chiar dacă s-a schimbat pe telefon.
         S.schimba { v ->
             var r = v.copy(nume = nume, firma = x.firma, profil = x.profil, persoana = x.persoana, pierderi = x.pierderi, norme = if (n != null) v.norme + (an to n) else v.norme).cuAngajari(ang)
@@ -358,13 +358,15 @@ class SetariEcran(private val parte: String? = null) : Ecran() {
                         div("butoane2") { bt("Descarcă o copie", "download") { Export.copie(S.evidenta!!) }; e("label", "bt s fisier2") { simbol("restore"); t("span", null, "Restaurează"); e("input", null, "type" to "file", "accept" to ".json,application/json") { la("change") { ev -> val i = ev.target as HTMLInputElement; i.files?.item(0)?.let(::restaureaza); i.value = "" } } } } }
 
     // ---- pe telefon
-    override val areJos get() = parte == "activitate" || parte == "situatie"
+    override val areJos get() = parte == null || parte == "activitate" || parte == "situatie"
     override fun Fel.jos() { bt("Salvează", "check", "p lat", activ = schimbat) { salveaza() } }
     override fun Fel.continut() {
         when (parte) {
             "activitate" -> { activitatea(); if (x.profil.regim == Regim.real) cart("Pierderi din anii trecuți") { pierderile() }; nota("Pentru neplătitori de TVA, fără angajați.") }
             "situatie" -> { cart("Salariul tău") { salariile() }; situatia() }
             "copie" -> copia()
+            // Fereastra îngustată cu setări nesalvate: rămân toate, cu butonul de salvare.
+            null -> { activitatea(); cart("Salarii și pierderi") { salariile(); pierderile() }; situatia() }
             else -> { cereDispozitivele()
                 cart { val l = dispozitive; if (l == null) t("p", "liniste", if (cerute && !S.previzualizare) "Se caută dispozitivele…" else "Aici apar telefoanele și browserele tale.") else for (d in l) { val eu = d.text("acesta") == "true"; val n = d.text("nume"); rt(n, if (eu) "acum" else ziua(d.text("folosita").toLong()), simbol = if (Regex("iPhone|Android|telefon", RegexOption.IGNORE_CASE).containsMatchIn(n)) "phone_android" else "computer", fel = if (eu) "" else "n", dreapta = if (eu) ({ et("aici", "v") }) else null) } }
                 bt("Ieși de pe celelalte", "logout") { iesiDePeste() }; nota("Dacă ai pierdut un telefon, apasă mai sus. Aici rămâi conectat.") }
@@ -451,7 +453,7 @@ class OblioEcran : Ecran() {
 
     // ---- pe telefon
     override val areJos get() = S.firmaOblio != null && rezultat?.propuneri?.isEmpty() != true
-    override fun Fel.jos() { val r = rezultat; if (r == null) bt("Caută încasările din ${S.an}", "search", "p lat") { cautaIncasari() } else bt(if (alese.size == 1) "Importă o încasare" else "Importă ${alese.size} încasări", "check", "p lat", activ = alese.isNotEmpty()) { importa(r) } }
+    override fun Fel.jos() { val r = rezultat; if (r == null) bt("Caută încasările din ${S.an}", "search", "p lat") { cautaIncasari() } else bt("Importă ${numarat(alese.size, "o încasare", "încasări")}", "check", "p lat", activ = alese.isNotEmpty()) { importa(r) } }
     override fun Fel.continut() {
         if (!cautata) { cautata = true; if (S.firmaOblio == null) S.fa { S.iaFirmaOblio() } }
         val x = S.firmaOblio; val r = rezultat
@@ -540,7 +542,7 @@ class ExtrasEcran : Ecran() {
     // ---- pe telefon
     override val subTel get() = if (propuneri.isEmpty()) null else propuneri.map { it.linie.data }.let { "$fisier, ${scurta(it.min())} – ${scurta(it.max())}" }
     override val areJos get() = propuneri.isNotEmpty()
-    override fun Fel.jos() { bt(if (alese.size == 1) "Importă o mișcare" else "Importă ${alese.size} mișcări", "check", "p lat", activ = alese.isNotEmpty()) { importa() } }
+    override fun Fel.jos() { bt("Importă ${numarat(alese.size, "o mișcare", "mișcări")}", "check", "p lat", activ = alese.isNotEmpty()) { importa() } }
     override fun Fel.continut() {
         if (propuneri.isEmpty()) {
             cart { gol("account_balance", "Alege extrasul bancar", "CSV, CAMT.053 (XML) sau MT940. Le descarci din internet banking, de la Extrase sau Export."); div("mijloc") { bFisier("Alege fișierul", "upload_file", "o", "", f = ::citeste) } }
