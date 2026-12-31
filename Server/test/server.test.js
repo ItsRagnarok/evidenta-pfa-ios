@@ -139,6 +139,14 @@ test("două telefoane care scriu în același timp: unul singur câștigă", asy
   const r = await Promise.all(["a", "b", "c"].map((n) => cere("PUT", "/evidenta", { token, corp: { baza: 0, date: evidenta(n) } })));
   assert.deepEqual(r.map((x) => x.cod).sort(), [200, 409, 409]);
 });
+test("un document nu se șterge dacă evidența s-a schimbat între timp", async () => {
+  const { token } = await cont("doc@exemplu.ro"), poza = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(50, 4)]), sterge = async (q) => (await cere("DELETE", "/documente/9" + q, { token })).cod, are = async () => (await cere("GET", "/documente/9", { token })).cod === 200;
+  await cere("PUT", "/evidenta", { token, corp: { baza: 0, date: evidenta("A") } }); await cere("PUT", "/documente/9", { token, brut: poza });
+  assert.equal(await sterge("?baza=0"), 409); assert.equal(await sterge("?baza=x"), 400); assert.ok(await are());
+  await cere("PUT", "/evidenta", { token, corp: { baza: 1, date: evidenta("B") } }); assert.equal(await sterge("?baza=1"), 409); assert.ok(await are());
+  assert.equal(await sterge("?baza=2"), 200); assert.ok(!await are()); assert.equal(await sterge("?baza=2"), 200, "a doua oară nu e o greșeală");
+  await cere("PUT", "/documente/9", { token, brut: poza }); assert.equal(await sterge(""), 200, "versiunile vechi, fără bază"); assert.ok(!await are());
+});
 test("un cont nu vede nimic din altul", async () => {
   const a = await cont("a1@exemplu.ro"), b = await cont("b1@exemplu.ro");
   const poza = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(50, 3)]);

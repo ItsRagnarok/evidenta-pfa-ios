@@ -261,8 +261,13 @@ async function documente(cerere, env, c, id) {
     return new Response(await decripteaza(env, c.id, o), { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
   }
   if (cerere.method === "DELETE") {
+    // baza: evidența pe care o știe telefonul. Dacă între timp s-a schimbat, documentul poate fi al unei operațiuni noi și rămâne.
+    const baza = new URL(cerere.url).searchParams.get("baza");
+    if (baza !== null && !/^\d{1,9}$/.test(baza)) throw new Eroare(400, "Cerere greșită.");
+    const r = await (baza === null ? env.DB.prepare("DELETE FROM documente WHERE cont = ? AND id = ?").bind(c.id, id)
+      : env.DB.prepare("DELETE FROM documente WHERE cont = ?1 AND id = ?2 AND COALESCE((SELECT revizie FROM evidente WHERE cont = ?1), 0) = ?3").bind(c.id, id, Number(baza))).run();
+    if (baza !== null && !r.meta.changes && await env.DB.prepare("SELECT 1 FROM documente WHERE cont = ? AND id = ?").bind(c.id, id).first()) throw new Eroare(409, "Evidența s-a schimbat între timp.");
     await d.sterge(c.id, id);
-    await env.DB.prepare("DELETE FROM documente WHERE cont = ? AND id = ?").bind(c.id, id).run();
     return json({ ok: true });
   }
   if (cerere.method !== "PUT") throw new Eroare(405, "Cerere greșită.");
