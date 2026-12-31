@@ -73,10 +73,11 @@ class TelefonTest {
     @Test fun aplicatiaDeLaZero() {
         val d = (c as Aplicatie).depozit
         ActivityScenario.launch(MainActivity::class.java).use {
-            poza("a1-start"); r.onNode(hasSetTextAction()).performTextInput("Ion Test PFA"); r.onNodeWithText("Continuă").performClick(); r.onNodeWithText("Continuă").performClick(); r.onNodeWithText("Începe").performClick()
-            r.waitUntil(5_000) { d.evidenta != null }; r.onNodeWithContentDescription("Adaugă").performClick()
-            r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("1500,75"); r.onNode(hasSetTextAction() and hasText("Factură sau bon, număr")).performTextInput("F-1"); r.onNode(hasSetTextAction() and hasText("Client")).performTextInput("Client SRL"); poza("a2-adauga")
-            r.onNodeWithText("Salvează").performClick(); r.waitUntil(5_000) { d.evidenta!!.registru.operatiuni.size == 1 }; poza("a3-acasa"); r.onNodeWithText("Registru").performClick(); poza("a4-registru")
+            fun jos(t: String) = r.onNodeWithText(t).performScrollTo().performClick()
+            poza("a1-start"); r.onNode(hasSetTextAction()).performTextInput("Ion Test PFA"); jos("Continuă"); r.waitForIdle(); jos("Începe")
+            r.waitUntil(5_000) { d.evidenta != null }; r.waitForIdle(); poza("a1b-prima-zi"); r.onNodeWithContentDescription("Adaugă").performClick(); r.waitUntil(5_000) { r.onAllNodesWithText("Ce adaugi?").fetchSemanticsNodes().isNotEmpty() }; poza("a2a-plus"); r.onNode(hasText("Încasare") and hasClickAction()).performClick()
+            r.waitUntil(5_000) { r.onAllNodesWithText("Încasare nouă").fetchSemanticsNodes().isNotEmpty() }; r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("1500,75"); r.onNode(hasSetTextAction() and hasText("Număr")).performTextInput("F-1"); r.onNode(hasSetTextAction() and hasText("Client")).performTextInput("Client SRL"); poza("a2-adauga")
+            r.onNodeWithText("Salvează încasarea").performClick(); r.waitUntil(5_000) { d.evidenta!!.registru.operatiuni.size == 1 }; poza("a3-acasa"); r.onNode(hasText("Registru") and hasClickAction()).performClick(); r.waitForIdle(); poza("a4-registru"); r.onNodeWithText("Client SRL").performClick(); r.waitForIdle(); poza("a5-fisa"); r.onNodeWithText("Venit din activitate").assertExists()
         }
         assertEquals(Bani(150_075), Depozit.dePeTelefon(c).evidenta!!.registru.operatiuni.single().suma)
     }

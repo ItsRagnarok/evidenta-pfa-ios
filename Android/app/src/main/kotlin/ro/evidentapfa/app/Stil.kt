@@ -211,7 +211,7 @@ fun LazyListScope.cart(titlu: String? = null, act: (@Composable RowScope.() -> U
     Row(m.heightIn(min = inalt).clip(RoundedCornerShape(if (inalt < 50.dp) 14.dp else 15.dp)).background(if (bun || !plin) f else cul.card2).then(if (fel in "sr") Modifier.border(1.dp, cul.linie, RoundedCornerShape(if (inalt < 50.dp) 14.dp else 15.dp)) else Modifier).clickable(bun, role = Role.Button, onClick = apasa).padding(margini, 6.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         val cc = if (bun) c else if (plin) cul.stins else c.copy(alpha = .45f)
         if (lucreaza) CircularProgressIndicator(Modifier.size(20.dp), if (plin) cul.stins else c, 2.5.dp) else if (simbol != null) Icon(simbol, null, Modifier.size(21.dp), cc)
-        T(text, Modifier.weight(1f, false), marime, 700, cc, rand = 1.2, aliniat = TextAlign.Center)
+        T(text, Modifier.weight(1f, false).cuvinteIntregi(), marime, 700, cc, rand = 1.2, aliniat = TextAlign.Center)
     }
 }
 /** Butonul lat din capul unei liste sau din mijlocul ecranului. */
@@ -222,9 +222,12 @@ fun LazyListScope.cart(titlu: String? = null, act: (@Composable RowScope.() -> U
 @Composable fun Leg(text: String, activ: Boolean = true, apasa: () -> Unit) = T(text, Modifier.clip(RoundedCornerShape(10.dp)).clickable(activ, role = Role.Button, onClick = apasa).padding(4.dp, 2.dp), 15, 700, if (activ) cul.prim else cul.stins)
 
 @Composable fun <X> Segmente(ales: X, optiuni: List<Pair<X, String>>, m: Modifier = Modifier.fillMaxWidth(), schimba: (X) -> Unit) = Row(m.clip(RoundedCornerShape(15.dp)).background(cul.card2).padding(4.dp).height(IntrinsicSize.Min).selectableGroup()) {
-    for ((v, t) in optiuni) Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp).then(if (v == ales) Modifier.umbraMica() else Modifier).clip(RoundedCornerShape(11.dp)).background(if (v == ales) cul.sel else Color.Transparent).selectable(v == ales, role = Role.RadioButton) { schimba(v) }.padding(4.dp), Alignment.Center) { T(t, marime = 14.5, gros = 700, c = if (v == ales) cul.text else cul.stins, rand = 1.15, aliniat = TextAlign.Center) }
+    for ((v, t) in optiuni) Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = 44.dp).then(if (v == ales) Modifier.umbraMica() else Modifier).clip(RoundedCornerShape(11.dp)).background(if (v == ales) cul.sel else Color.Transparent).selectable(v == ales, role = Role.RadioButton) { schimba(v) }.padding(4.dp), Alignment.Center) { T(t, Modifier.cuvinteIntregi(), marime = 14.5, gros = 700, c = if (v == ales) cul.text else cul.stins, rand = 1.15, aliniat = TextAlign.Center) }
 }
 private fun Modifier.umbraMica() = drawBehind { drawRoundRect(Color(0x140B0E2A), Offset(0f, 1.5.dp.toPx()), size, androidx.compose.ui.geometry.CornerRadius(11.dp.toPx())) }
+/** Un cuvânt nu se rupe în două: dacă nu încape, textul se micșorează cât trebuie. */
+private fun Modifier.cuvinteIntregi() = layout { m, c -> val w = m.minIntrinsicWidth(Constraints.Infinity); val x = if (w <= c.maxWidth) m.measure(c) else m.measure(Constraints(maxWidth = w)); val k = minOf(1f, c.maxWidth.toFloat() / maxOf(1, x.width))
+    layout((x.width * k).toInt(), (x.height * k).toInt()) { x.placeWithLayer(0, 0) { scaleX = k; scaleY = k; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) } } }
 /** Rândul care se trage iese din marginile listei, până la marginea ecranului. */
 private fun Modifier.panaLaMargine() = layout { m, c -> val p = 16.dp.roundToPx(); val x = m.measure(c.copy(minWidth = 0, maxWidth = c.maxWidth + 2 * p)); layout(c.maxWidth, x.height) { x.place(-p, 0) } }
 /** Filtre sau variante, pe un rând care se trage cu degetul. */

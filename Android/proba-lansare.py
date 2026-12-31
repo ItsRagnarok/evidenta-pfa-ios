@@ -27,7 +27,13 @@ def gaseste(t, exact=False, clasa="", s=25):
             if (n[0] == t or n[1] == t if exact else t in n[0] or t in n[1]) and clasa in n[2]: return n
         time.sleep(1)
     poza("esec"); print("PE ECRAN:", [n[0] or n[1] for n in ecran() if n[0] or n[1]]); print(adb("logcat", "-d", "-s", "EvidentaPFA")); print(adb("logcat", "-d", "-t", "60", "*:E")); sys.exit(f"Nu apare: {t}")
-def apasa(t, **k): n = gaseste(t, **k); adb("shell", "input", "tap", str(n[3]), str(n[4])); time.sleep(1.2)
+def apasa(t, sub=0, **k): n = gaseste(t, **k); adb("shell", "input", "tap", str(n[3]), str(n[4] + sub)); time.sleep(1.2)
+def jos(t):
+    """Butonul poate fi mai jos de marginea ecranului: derulează până apare."""
+    for _ in range(5):
+        if any(n[0] == t or n[1] == t for n in ecran()): break
+        adb("shell", "input", "swipe", "500", "1500", "500", "800", "300"); time.sleep(.8)
+    apasa(t, exact=True)
 def scrie(t): adb("shell", "input", "text", t.replace(" ", "%s")); time.sleep(.8)
 
 # Un bon fictiv, ca PDF
@@ -41,11 +47,12 @@ open("bon-proba.pdf", "w").write(p); adb("push", "bon-proba.pdf", "/sdcard/Downl
 
 adb("logcat", "-c"); adb("shell", "am", "start", "-W", "-n", f"{APP}/ro.evidentapfa.app.MainActivity")
 apasa("Numele activității"); scrie("Ion Test"); adb("shell", "input", "keyevent", "111"); poza("l1-start")
-apasa("Continuă"); apasa("Continuă"); apasa("Începe"); apasa("Adaugă", exact=True); apasa("Plată", exact=True)
-apasa("Alege un document"); poza("l2-alege"); apasa("bon-proba.pdf", exact=True); gaseste("Verifică datele de mai jos", s=60); gaseste("280,00"); gaseste("PETROL VEST"); poza("l3-citit")
-apasa("Factură sau bon, număr"); scrie("BON-7"); apasa("Salvează", exact=True); gaseste("cheltuieli deductibile")
+jos("Continuă"); jos("Începe"); gaseste("Bine ai venit"); apasa("Adaugă", exact=True); gaseste("Ce adaugi?"); poza("l1b-plus"); apasa("Plată", exact=True)
+apasa("Pune bonul sau factura"); apasa("Din fișiere"); poza("l2-alege"); apasa("bon-proba.pdf", exact=True); gaseste("Verifică datele de mai jos", s=60); gaseste("280,00"); gaseste("PETROL VEST"); poza("l3-citit")
+apasa("Număr", exact=True, sub=26); scrie("BON-7"); adb("shell", "input", "keyevent", "111"); time.sleep(1); apasa("Salvează plata", exact=True); gaseste("cheltuieli deductibile")
 # Oprită de tot și pornită din nou: datele sunt pe telefon.
 adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-W", "-n", f"{APP}/ro.evidentapfa.app.MainActivity"); apasa("Registru", exact=True); gaseste("PETROL VEST"); poza("l4-registru")
-apasa("Termene", exact=True); gaseste("Inventar la final de an"); apasa("Taxe", exact=True); gaseste("Taxe estimate")
+apasa("PETROL VEST"); gaseste("Se scade"); poza("l5-fisa"); adb("shell", "input", "keyevent", "4"); time.sleep(1)
+apasa("Taxe", exact=True); gaseste("Taxe estimate"); jos("Termene"); gaseste("Inventar la final de an")
 if "FATAL EXCEPTION" in adb("logcat", "-d", "*:E"): sys.exit("A căzut:\n" + adb("logcat", "-d", "*:E")[-4000:])
 print("LANSARE OK")

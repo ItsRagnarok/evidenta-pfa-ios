@@ -15,20 +15,20 @@ import org.robolectric.annotation.Config
 import ro.evidentapfa.core.*
 import java.io.File
 
-/** Aceleași ecrane cu literele telefonului mărite la 1,3. */
-class LitereMariTest : MachetaTest() { override val litere get() = 1.3f }
+/** Aceleași ecrane pe un telefon îngust, cu literele mărite la 1,3. */
+class LitereMariTest : MachetaTest() { override val litere get() = 1.3f; override val latime get() = 360 }
 
 /** Fiecare ecran din macheta aprobată, cu datele ei, pe luminos și pe întunecat: capturi de pus lângă desen. */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w390dp-h844dp-xhdpi")
 open class MachetaTest {
-    protected open val litere get() = 1f
+    protected open val litere get() = 1f; protected open val latime get() = 390
     @get:Rule val r = createAndroidComposeRule<ComponentActivity>()
     private val s = Macheta.server(); @After fun opreste() = s.opreste(); @Before fun desen() = Macheta.desenPDF()
     private var inchis by mutableStateOf(false)
     private fun poza(nume: String) { for ((x, i) in if (litere == 1f) listOf("" to false, "-intunecat" to true) else listOf("-mare" to false)) { inchis = i; r.waitForIdle()
         val f = File(System.getProperty("capturi")!!, "macheta/$nume$x.png"); f.parentFile!!.mkdirs(); f.outputStream().use { totul(r).compress(Bitmap.CompressFormat.PNG, 100, it) } }; inchis = false; r.waitForIdle() }
-    private fun arata(h: Int = 844, d: Depozit = depozit(), continut: @Composable () -> Unit = { Radacina() }): Depozit { if (h != 844 || litere != 1f) { RuntimeEnvironment.setQualifiers("w390dp-h${h}dp-xhdpi"); RuntimeEnvironment.setFontScale(litere); r.activityRule.scenario.recreate() }
+    private fun arata(h: Int = 844, d: Depozit = depozit(), continut: @Composable () -> Unit = { Radacina() }): Depozit { if (h != 844 || litere != 1f) { RuntimeEnvironment.setQualifiers("w${latime}dp-h${h}dp-xhdpi"); RuntimeEnvironment.setFontScale(litere); r.activityRule.scenario.recreate() }
         r.setContent { Tema(inchis) { CompositionLocalProvider(LocalDepozit provides d) { continut() } } }; r.waitForIdle(); return d }
     private fun depozit(e: Evidenta? = Macheta.evidenta) = Depozit(e, Macheta.azi, null, null, Macheta.cont(s)).also { runBlocking { it.iaFacturare(); it.reiaProprii(); it.iaEmise("factura"); it.iaPrimite() } }
     private fun astept(t: String) = r.waitUntil("nu apare: $t", 15_000) { r.onAllNodes(hasText(t, substring = true) or hasContentDescription(t, substring = true)).fetchSemanticsNodes().isNotEmpty() }
