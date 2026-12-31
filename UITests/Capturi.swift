@@ -382,8 +382,8 @@ final class Capturi: XCTestCase {
         // Factura după CUI
         try apasa("Factură nouă"); scrie("Nume sau CUI", "10000008"); try apasa("Ia datele de la ANAF"); try astept("EXEMPLU SRL"); scrie("Produs sau serviciu", "Creare site"); scrie("Preț, lei", "1250,50"); captura("53-noua"); try apasa("Emite factura"); try da("Emite"); try astept("1.250,50 lei"); try cer(a.navigationBars["Factură TC 0014"].waitForExistence(timeout: 20)); captura("54-emisa")
         try apasa("Vezi sau trimite PDF-ul"); sleep(4); captura("55-pdf"); let sub = a.buttons["Vezi sau trimite PDF-ul"].firstMatch
-        // Sub previzualizare e și butonul „Gata” al facturii; se apasă doar cel care chiar se vede.
-        for _ in 0..<8 where !sub.isHittable { if let x = a.buttons.matching(NSPredicate(format: "label IN {'Gata', 'Done', 'Închide', 'Close'}")).allElementsBoundByIndex.last(where: { $0.isHittable }) { x.tap() } else { a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }; sleep(3) }
+        // Previzualizarea e a sistemului și nu își spune mereu butoanele, deci X-ul se apasă după loc; dacă barele sunt ascunse, o atingere le aduce.
+        for n in 0..<10 where !sub.isHittable { a.coordinate(withNormalizedOffset: n % 2 == 0 ? CGVector(dx: 0.905, dy: 0.097) : CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(3) }
         try cer(sub.isHittable, "previzualizarea nu s-a închis")
         // Numerar, cu chitanță; apoi în registru
         let numerar = a.buttons["Numerar"].firstMatch; try cer(numerar.waitForExistence(timeout: 10) || text("A fost plătită").exists); la(numerar); numerar.tap(); try apasa("Trece încasarea"); try astept("Încasată"); la(text("Chitanța TCC 0001")); try cer(text("Chitanța TCC 0001").exists); captura("56-incasata"); a.navigationBars.buttons["Gata"].tap()
