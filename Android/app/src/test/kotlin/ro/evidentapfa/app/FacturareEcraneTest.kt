@@ -34,7 +34,13 @@ class FacturareEcraneTest {
     private fun la(m: SemanticsMatcher) { r.waitForIdle(); if (r.onAllNodes(m).fetchSemanticsNodes().isEmpty()) r.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(m) else runCatching { r.onAllNodes(m).onFirst().performScrollTo() } }
     private fun apasa(t: String) { val m = hasText(t) and hasClickAction() and isEnabled(); r.waitUntil(15_000) { runCatching { la(m) }.isSuccess }; r.onAllNodes(m).onFirst().performClick() }
     /** Cât se încarcă ceva, ecranul nu se închide: se apasă până pleacă. */
-    private fun inapoi() { r.waitForIdle(); r.waitUntil(15_000) { r.onAllNodes(hasText("Lucrez", substring = true)).fetchSemanticsNodes().isEmpty() }; r.onNodeWithContentDescription("Înapoi").performClick(); r.waitForIdle() }
+    private fun inapoi(spre: String) {
+        r.waitUntil(15_000) {
+            val gata = r.onAllNodes(hasText(spre, substring = true)).fetchSemanticsNodes().isNotEmpty()
+            if (!gata) { runCatching { r.onAllNodesWithContentDescription("Înapoi").onLast().performClick() }; r.waitForIdle() }
+            gata
+        }
+    }
     private fun da(t: String) { r.waitForIdle(); r.onAllNodes(hasText(t) and hasClickAction()).onLast().performClick() }
     private fun scrie(c: String, t: String) { val m = hasSetTextAction() and hasText(c); la(m); r.onAllNodes(m).onFirst().performTextReplacement(t) }
 
@@ -46,7 +52,7 @@ class FacturareEcraneTest {
         scrie("CUI", "12345674"); apasa("Ia datele de la ANAF"); astept("Oradea"); scrie("IBAN", "RO49AAAA1B31007593840000"); la(hasText("Seria facturilor")); scrie("Pornește de la numărul", "14"); poza("51-facturare-setari")
         apasa("Modern"); r.onNodeWithContentDescription("Culoarea #0f766e").performClick(); poza("52-facturare-aspect"); apasa("Țin și stocul"); apasa("Gata, pot factura"); astept("Nicio factură încă")
         // Un produs cu stoc
-        r.onNodeWithContentDescription("Setările facturilor").performClick(); apasa("Produse și servicii"); astept("Niciun produs"); r.onNodeWithContentDescription("Adaugă un produs").performClick(); scrie("Nume", "Cană pictată"); scrie("Preț, lei", "45"); apasa("Are stoc"); apasa("Salvează"); astept("În stoc 0 buc"); apasa("Cană pictată"); astept("0 buc în stoc"); scrie("Câte", "10"); apasa("Adaugă în stoc"); astept("10 buc în stoc"); poza("53-produs"); apasa("Renunță"); astept("În stoc 10 buc"); inapoi(); astept("Datele tale"); apasa("Renunță"); astept("Nicio factură încă")
+        r.onNodeWithContentDescription("Setările facturilor").performClick(); apasa("Produse și servicii"); astept("Niciun produs"); r.onNodeWithContentDescription("Adaugă un produs").performClick(); scrie("Nume", "Cană pictată"); scrie("Preț, lei", "45"); apasa("Are stoc"); apasa("Salvează"); astept("În stoc 0 buc"); apasa("Cană pictată"); astept("0 buc în stoc"); scrie("Câte", "10"); apasa("Adaugă în stoc"); astept("10 buc în stoc"); poza("53-produs"); apasa("Renunță"); astept("În stoc 10 buc"); inapoi("Datele tale"); apasa("Renunță"); astept("Nicio factură încă")
         // Factura
         apasa("Factură nouă"); astept("Nume sau CUI"); scrie("Nume sau CUI", "10000008"); apasa("Ia datele de la ANAF"); astept("EXEMPLU SRL"); apasa("Cană pictată"); scrie("Bucăți sau ore", "3"); poza("54-factura-noua"); la(hasText("Total 135,00 lei")); apasa("Emite factura"); da("Emite"); astept("Factură TC 0014"); astept("135,00 lei"); poza("55-factura-emisa")
         apasa("Deschide PDF"); r.waitUntil(15_000) { File(ApplicationProvider.getApplicationContext<Context>().cacheDir, "exporturi/TC-0014.pdf").let { it.exists() && it.readBytes().estePDF } }
@@ -54,7 +60,7 @@ class FacturareEcraneTest {
         // Numerar, cu chitanță: și în registru
         apasa("Numerar"); apasa("Trece încasarea"); astept("Încasată"); la(hasText("Chitanța TCC 0001")); poza("56-incasata"); assertEquals(Bani(13_500), d.evidenta!!.registru.operatiuni.single().suma); assertEquals("TC 0014", d.evidenta!!.registru.operatiuni.single().document)
         // Prea mult pentru stoc, apoi storno
-        inapoi(); astept("Proforme"); astept("TC 0014"); poza("57-lista"); apasa("Factură nouă"); astept("Nume sau CUI"); apasa("EXEMPLU SRL"); apasa("Cană pictată"); scrie("Bucăți sau ore", "8"); apasa("Emite factura"); da("Emite"); astept("ai 7, vinzi 8 buc"); da("Emite oricum"); astept("Factură TC 0015"); assertEquals(Bani(36_000), d.deIncasat.single().rest)
+        inapoi("Proforme"); astept("TC 0014"); poza("57-lista"); apasa("Factură nouă"); astept("Nume sau CUI"); apasa("EXEMPLU SRL"); apasa("Cană pictată"); scrie("Bucăți sau ore", "8"); apasa("Emite factura"); da("Emite"); astept("ai 7, vinzi 8 buc"); da("Emite oricum"); astept("Factură TC 0015"); assertEquals(Bani(36_000), d.deIncasat.single().rest)
         apasa("Stornează factura"); da("Stornează"); astept("Storno TC 0016"); astept("-360,00 lei"); r.waitUntil(15_000) { d.deIncasat.isEmpty() }; assertEquals(7_000L, ProdusFacturare.lista(runBlocking { c.api("GET", "/facturare/produse") }).single().cantitate)
         // Extrasul bancar își găsește factura făcută aici, iar plata se trece pe ea.
         runBlocking { c.api("POST", "/facturi", DocumentNou("factura", ParteFactura(nume = "Atelier Brad SRL", adresa = "Str. 1", oras = "Oradea", judet = "BH"), listOf(LinieFactura("Lucrare", "buc", 1000, 25_000)), Zi.azi(), Zi.azi(), "TC", cheie = "din-test-1").json()); d.reiaProprii() }
