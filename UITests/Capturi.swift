@@ -45,13 +45,13 @@ final class Capturi: XCTestCase {
 
     func testPornireSiAdaugare() {
         let a = porneste("-gol")
-        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); n.tap(); n.typeText("Test PFA")
+        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); n.prinde(); n.typeText("Test PFA")
         captura("6-pornire")
         a.buttons["Continuă"].tap(); captura("7-impozitare"); a.buttons["Continuă"].tap(); a.buttons["Începe"].tap()
         XCTAssertTrue(a.buttons["adauga"].waitForExistence(timeout: 5)); captura("8-gol"); a.buttons["adauga"].tap()
-        let s = a.textFields["Suma, lei"]; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("1500,50")
-        a.textFields["document"].tap(); a.textFields["document"].typeText("F1")
-        a.textFields["explicatie"].tap(); a.textFields["explicatie"].typeText("Client Test")
+        let s = a.textFields["Suma, lei"]; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.prinde(); s.typeText("1500,50")
+        a.textFields["document"].prinde(); a.textFields["document"].typeText("F1")
+        a.textFields["explicatie"].prinde(); a.textFields["explicatie"].typeText("Client Test")
         captura("9-adauga"); a.buttons["Salvează"].tap()
         a.tabBars.buttons["Registru"].tap()
         XCTAssertTrue(a.staticTexts["Client Test"].waitForExistence(timeout: 5)); captura("10-dupa-adaugare")
@@ -61,9 +61,9 @@ final class Capturi: XCTestCase {
         let a = porneste("-demo")
         XCTAssertTrue(a.buttons["adauga"].waitForExistence(timeout: 20)); a.buttons["adauga"].tap()
         XCTAssertTrue(a.buttons["Plată"].waitForExistence(timeout: 5)); a.buttons["Plată"].tap()
-        let s = a.textFields["Suma, lei"]; s.tap(); s.typeText("300")
-        a.textFields["document"].tap(); a.textFields["document"].typeText("B9")
-        a.textFields["explicatie"].tap(); a.textFields["explicatie"].typeText("Benzinaria Test\n")
+        let s = a.textFields["Suma, lei"]; s.prinde(); s.typeText("300")
+        a.textFields["document"].prinde(); a.textFields["document"].typeText("B9")
+        a.textFields["explicatie"].prinde(); a.textFields["explicatie"].typeText("Benzinaria Test\n")
         let c = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Categorie'")).firstMatch
         if !c.waitForExistence(timeout: 2) || !c.isHittable { a.swipeUp() }
         c.tap()
@@ -88,10 +88,10 @@ final class Capturi: XCTestCase {
 
     func testNorma() {
         let a = porneste("-gol")
-        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); n.tap(); n.typeText("Test II")
+        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); n.prinde(); n.typeText("Test II")
         a.buttons["Continuă"].tap()
         let o = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Normă de venit'")).firstMatch; XCTAssertTrue(o.waitForExistence(timeout: 5)); o.tap()
-        let v = a.textFields.firstMatch; XCTAssertTrue(v.waitForExistence(timeout: 5)); v.tap(); v.typeText("52000")
+        let v = a.textFields.firstMatch; XCTAssertTrue(v.waitForExistence(timeout: 5)); v.prinde(); v.typeText("52000")
         captura("14-norma"); a.buttons["Continuă"].tap(); a.buttons["Începe"].tap()
         XCTAssertTrue(a.staticTexts["Urmează"].waitForExistence(timeout: 5)); captura("15-acasa-norma")
         a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["22.550,00 lei"].waitForExistence(timeout: 5)); captura("16-taxe-norma")
@@ -102,9 +102,9 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(a.tabBars.buttons["Registru"].waitForExistence(timeout: 20)); a.tabBars.buttons["Registru"].tap()
         a.buttons["Acțiuni"].tap(); XCTAssertTrue(a.buttons["Importă din Oblio"].waitForExistence(timeout: 5)); a.buttons["Importă din Oblio"].tap()
         let e = a.textFields["oblio-email"]; XCTAssertTrue(e.waitForExistence(timeout: 5)); captura("17-oblio-conectare")
-        e.tap(); e.typeText("test@exemplu.ro"); let c = a.secureTextFields["oblio-cheie"]; c.tap(); c.typeText("gresit")
+        e.prinde(); e.typeText("test@exemplu.ro"); let c = a.secureTextFields["oblio-cheie"]; c.prinde(); c.typeText("gresit")
         a.buttons["Conectează"].tap(); XCTAssertTrue(a.alerts.buttons["OK"].waitForExistence(timeout: 5)); a.alerts.buttons["OK"].tap()
-        c.tap(); c.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "cheie"); a.buttons["Conectează"].tap()
+        c.prinde(); c.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "cheie"); a.buttons["Conectează"].tap()
         let k = a.buttons["Caută încasările din 2026"]; XCTAssertTrue(k.waitForExistence(timeout: 5)); k.tap()
         XCTAssertTrue(a.buttons["importa"].waitForExistence(timeout: 5)); XCTAssertEqual(a.buttons["importa"].label, "Importă 2"); captura("18-oblio-lista")
         a.buttons["importa"].tap()
@@ -132,7 +132,7 @@ final class Capturi: XCTestCase {
         let r = a.staticTexts["Petrol Vest SRL"]; XCTAssertTrue(r.waitForExistence(timeout: 5)); r.tap()
         XCTAssertTrue(a.navigationBars["Modifică plata"].waitForExistence(timeout: 5)); captura("23-modifica")
         let s = a.textFields["Suma, lei"]; XCTAssertEqual(s.value as? String, "280,00")
-        s.tap(); s.typeText("300,50"); XCTAssertEqual(s.value as? String, "300,50"); a.buttons["Salvează"].tap()
+        s.prinde(); s.typeText("300,50"); XCTAssertEqual(s.value as? String, "300,50"); a.buttons["Salvează"].tap()
         XCTAssertTrue(a.staticTexts["−300,50"].waitForExistence(timeout: 5)); XCTAssertFalse(a.staticTexts["−280,00"].exists)
         r.swipeLeft(); XCTAssertTrue(a.buttons["Șterge"].waitForExistence(timeout: 5)); a.buttons["Șterge"].tap()
         XCTAssertTrue(a.buttons["Șterge definitiv"].waitForExistence(timeout: 5)); a.buttons["Șterge definitiv"].tap()
@@ -153,17 +153,17 @@ final class Capturi: XCTestCase {
 
     func testSalariu() {
         let a = porneste("-gol")
-        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); n.tap(); n.typeText("Test PFA")
+        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); n.prinde(); n.typeText("Test PFA")
         a.buttons["Continuă"].tap(); a.buttons["Continuă"].tap(); a.buttons["Începe"].tap()
         XCTAssertTrue(a.buttons["adauga"].waitForExistence(timeout: 5)); a.buttons["adauga"].tap()
-        let s = a.textFields["Suma, lei"]; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("10000")
-        a.textFields["document"].tap(); a.textFields["document"].typeText("F1")
-        a.textFields["explicatie"].tap(); a.textFields["explicatie"].typeText("Client Test"); a.buttons["Salvează"].tap()
+        let s = a.textFields["Suma, lei"]; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.prinde(); s.typeText("10000")
+        a.textFields["document"].prinde(); a.textFields["document"].typeText("F1")
+        a.textFields["explicatie"].prinde(); a.textFields["explicatie"].typeText("Client Test"); a.buttons["Salvează"].tap()
         a.tabBars.buttons["Taxe"].tap()
         XCTAssertTrue(a.staticTexts["3.330,00 lei"].waitForExistence(timeout: 5))
         let i = a.buttons["Ai avut și salariu în 2026?"]; if !i.isHittable { a.swipeUp() }; i.tap()
         let c = a.buttons["Calculează din salariul pe lună"]; XCTAssertTrue(c.waitForExistence(timeout: 5)); if !c.isHittable { a.swipeUp() }; c.tap()
-        let l = a.textFields["Salariu pe lună, lei"]; XCTAssertTrue(l.waitForExistence(timeout: 5)); l.tap(); l.typeText("5000")
+        let l = a.textFields["Salariu pe lună, lei"]; XCTAssertTrue(l.waitForExistence(timeout: 5)); l.prinde(); l.typeText("5000")
         captura("26-salariu"); a.buttons["Salvează"].tap()
         let t = a.staticTexts["1.900,00 lei"]; if !t.waitForExistence(timeout: 5) { a.swipeDown() }
         XCTAssertTrue(t.waitForExistence(timeout: 5)); captura("27-taxe-cu-salariu")
@@ -178,7 +178,7 @@ final class Capturi: XCTestCase {
         a.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(rand("Inventar").waitForExistence(timeout: 5)); rand("Inventar").tap()
         let c = a.buttons["Completează și fă PDF-ul"]; XCTAssertTrue(c.waitForExistence(timeout: 5)); captura("29-ghid-inventar"); c.tap()
-        let b = a.textFields["Sold în bancă, lei"]; XCTAssertTrue(b.waitForExistence(timeout: 5)); b.tap(); b.typeText("1234,56"); captura("30-inventar")
+        let b = a.textFields["Sold în bancă, lei"]; XCTAssertTrue(b.waitForExistence(timeout: 5)); b.prinde(); b.typeText("1234,56"); captura("30-inventar")
         a.swipeUp(); let f = a.buttons["Salvează și fă PDF-ul"]; if !f.isHittable { a.swipeUp() }; f.tap()
         XCTAssertTrue(a.buttons["Trimite sau printează"].waitForExistence(timeout: 10))
         a.navigationBars.buttons.firstMatch.tap()
@@ -213,7 +213,7 @@ final class Capturi: XCTestCase {
         let d = a.buttons["Deblochează"]; XCTAssertTrue(d.waitForExistence(timeout: 20)); XCTAssertTrue(a.staticTexts["Nu s-a deblocat. Încearcă din nou."].waitForExistence(timeout: 5))
         XCTAssertFalse(a.staticTexts["Urmează"].exists); captura("34-blocat"); d.tap()
         XCTAssertTrue(a.buttons["adauga"].waitForExistence(timeout: 5)); a.buttons["adauga"].tap()
-        let s = a.textFields["Suma, lei"]; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("777")
+        let s = a.textFields["Suma, lei"]; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.prinde(); s.typeText("777")
         XCUIDevice.shared.press(.home); sleep(2); a.activate()
         XCTAssertTrue(s.waitForExistence(timeout: 10)); XCTAssertEqual(s.value as? String, "777")
         XCTAssertTrue(d.waitForNonExistence(timeout: 5))
@@ -235,7 +235,7 @@ final class Capturi: XCTestCase {
         let t = a.buttons["Trece încasarea"]; XCTAssertTrue(a.navigationBars["MD 0053"].waitForExistence(timeout: 5)); captura("51-factura"); for _ in 0..<4 where !(t.exists && t.isHittable) { a.swipeUp() }; t.tap()
         XCTAssertTrue(text(a, "Nimic de încasat").waitForExistence(timeout: 15)); captura("52-platita")
         a.buttons["Factură nouă"].tap(); let c = a.buttons["client-Studio Nord SRL"]; XCTAssertTrue(c.waitForExistence(timeout: 10)); c.tap()
-        let p = a.textFields["pentru-ce"]; XCTAssertTrue(p.waitForExistence(timeout: 5)); p.tap(); p.typeText("pica"); let s = a.textFields["Suma, lei"]; s.tap(); s.typeText("1500,50"); captura("53-factura-noua")
+        let p = a.textFields["pentru-ce"]; XCTAssertTrue(p.waitForExistence(timeout: 5)); p.prinde(); p.typeText("pica"); let s = a.textFields["Suma, lei"]; s.prinde(); s.typeText("1500,50"); captura("53-factura-noua")
         let e = a.buttons["emite"]; for _ in 0..<4 where !(e.exists && e.isHittable) { a.swipeUp() }; e.tap(); let da = a.alerts.buttons["Emite"]; XCTAssertTrue(da.waitForExistence(timeout: 5)); da.tap()
         XCTAssertTrue(a.alerts.buttons["OK"].waitForExistence(timeout: 10)); a.alerts.buttons["OK"].tap(); let v = a.buttons["Verifică factura"]; XCTAssertTrue(v.waitForExistence(timeout: 5)); captura("54-verifica"); v.tap()
         XCTAssertTrue(a.alerts.staticTexts["Factura MD 0055 e emisă și trimisă în SPV."].waitForExistence(timeout: 10)); a.alerts.buttons["Gata"].tap()
@@ -286,7 +286,7 @@ final class Capturi: XCTestCase {
         let a = porneste("-demo")
         XCTAssertTrue(a.buttons["Setări"].waitForExistence(timeout: 20)); a.buttons["Setări"].tap(); XCTAssertTrue(a.navigationBars["Setări"].waitForExistence(timeout: 5))
         let c = a.textFields["Pierdere, lei"]; for _ in 0..<5 where !(c.exists && c.isHittable) { a.swipeUp(velocity: .slow) }
-        c.tap(); c.typeText("5000")
+        c.prinde(); c.typeText("5000")
         let b = a.buttons["Adaugă pierderea"]; if !b.isHittable { a.swipeUp(velocity: .slow) }; b.tap()
         XCTAssertTrue(a.staticTexts["Pierdere din 2025"].waitForExistence(timeout: 5)); captura("45-pierdere"); a.buttons["Salvează"].tap()
         a.tabBars.buttons["Taxe"].tap(); XCTAssertTrue(a.staticTexts["44.170,00 lei"].waitForExistence(timeout: 5))
@@ -300,7 +300,7 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(a.navigationBars["Facturi"].waitForExistence(timeout: 5)); captura("47-facturi"); a.buttons["Închide"].tap(); XCTAssertTrue(a.navigationBars["Facturi"].waitForNonExistence(timeout: 5))
         a.tabBars.buttons["Termene"].tap(); let c = a.buttons["Cum fac?"]; XCTAssertTrue(c.waitForExistence(timeout: 5)); for _ in 0..<3 where !c.isHittable { a.swipeUp() }; c.tap()
         XCTAssertTrue(a.staticTexts["Abia am început"].waitForExistence(timeout: 5)); captura("48-cum-fac")
-        let s = a.searchFields.firstMatch; s.tap(); s.typeText("casă de marcat")
+        let s = a.searchFields.firstMatch; s.prinde(); s.typeText("casă de marcat")
         XCTAssertTrue(a.staticTexts["Abia am început"].waitForExistence(timeout: 5)); XCTAssertFalse(a.staticTexts["Emit o factură"].exists)
     }
 
@@ -309,13 +309,13 @@ final class Capturi: XCTestCase {
         guard let server = ProcessInfo.processInfo.environment["SERVER_PROBA"], !server.isEmpty else { throw XCTSkip("fără server de probă") }
         let a = porneste("-server", server, "-curat"), email = "cod.\(UUID().uuidString.prefix(8).lowercased())@exemplu.ro"
         let e = a.textFields["Emailul tău"]; XCTAssertTrue(e.waitForExistence(timeout: 20)); XCTAssertFalse(a.buttons["Continuă cu emailul"].isEnabled)
-        e.tap(); e.typeText(email); captura("36-email"); a.buttons["Continuă cu emailul"].tap()
+        e.prinde(); e.typeText(email); captura("36-email"); a.buttons["Continuă cu emailul"].tap()
         let c = a.textFields["Codul din email"]; XCTAssertTrue(c.waitForExistence(timeout: 30)); captura("37-cod")
         struct Mesaj: Decodable { let to: String, subject: String, text: String }
         let m = try JSONDecoder().decode(Mesaj.self, from: try await URLSession.shared.data(from: URL(string: server + "/test/email")!).0)
         XCTAssertEqual(m.to, email); XCTAssertFalse(m.text.contains("https://")); let bun = String(m.subject.prefix(6))
-        c.tap(); c.typeText(bun == "111111" ? "222222" : "111111"); XCTAssertTrue(a.alerts["Nu ai intrat în cont"].waitForExistence(timeout: 20)); a.alerts.buttons["OK"].tap()
-        c.tap(); c.typeText(bun); XCTAssertTrue(a.navigationBars["Încearcă gratuit"].waitForExistence(timeout: 30))
+        c.prinde(); c.typeText(bun == "111111" ? "222222" : "111111"); XCTAssertTrue(a.alerts["Nu ai intrat în cont"].waitForExistence(timeout: 20)); a.alerts.buttons["OK"].tap()
+        c.prinde(); c.typeText(bun); XCTAssertTrue(a.navigationBars["Încearcă gratuit"].waitForExistence(timeout: 30))
     }
 
     /// Administratorul vede conturile clienților și poate lucra cu ele, fără card și fără evidența lui.
@@ -369,13 +369,21 @@ final class Capturi: XCTestCase {
         func text(_ t: String) -> XCUIElement { a.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
         func astept(_ t: String, _ s: TimeInterval = 25) throws { try cer(text(t).waitForExistence(timeout: s), "nu apare: \(t)") }
         /// Lista desenează rândurile abia când se derulează până la ele.
-        func la(_ e: XCUIElement) { for _ in 0..<10 where !(e.exists && e.isHittable) { a.swipeUp(velocity: .slow); usleep(300_000) } }
+        /// Cu tastatura deschisă, rândul de sub ea pare la vedere, dar atingerea nu ajunge la el: se derulează deasupra ei.
+        func la(_ e: XCUIElement) {
+            for _ in 0..<12 {
+                let t = a.keyboards.firstMatch, sus = t.exists ? t.frame.minY - 60 : .infinity
+                if e.exists && e.isHittable && e.frame.maxY < sus { return }
+                if t.exists { a.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.32))) } else { a.swipeUp(velocity: .slow) }
+                usleep(300_000)
+            }
+        }
         func apasa(_ n: String) throws { let b = a.buttons[n].firstMatch; _ = b.waitForExistence(timeout: 8); la(b); try cer(b.exists, "nu găsesc: \(n)"); b.tap() }
-        func scrie(_ c: String, _ t: String) { let x = a.textFields[c].firstMatch; _ = x.waitForExistence(timeout: 8); la(x); x.tap(); if let v = x.value as? String, !v.isEmpty { x.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: v.count)) }; x.typeText(t) }
+        func scrie(_ c: String, _ t: String) { let x = a.textFields[c].firstMatch; _ = x.waitForExistence(timeout: 8); la(x); x.prinde(); if let v = x.value as? String, !v.isEmpty { x.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: v.count)) }; x.typeText(t) }
         func da(_ n: String) throws { let b = a.alerts.buttons[n].firstMatch; try cer(b.waitForExistence(timeout: 15), "nu întreabă: \(n)"); b.tap() }
 
         let g = a.buttons["Continuă cu Google"]; try cer(g.waitForExistence(timeout: 30)); g.tap()
-        let u = a.textFields["cui"]; try cer(u.waitForExistence(timeout: 40)); u.tap(); u.typeText("12345674"); a.buttons["Caută"].tap(); try apasa("Da, continuă"); try apasa("Continuă"); try apasa("Începe")
+        let u = a.textFields["cui"]; try cer(u.waitForExistence(timeout: 40)); u.prinde(); u.typeText("12345674"); a.buttons["Caută"].tap(); try apasa("Da, continuă"); try apasa("Continuă"); try apasa("Începe")
         let f = a.buttons["anunt-facturi"]; try cer(f.waitForExistence(timeout: 20)); la(f); f.tap(); try astept("Fă facturile direct de aici"); captura("50-facturi-inceput")
         try apasa("Pornește facturarea"); try astept("Datele tale"); let oras = a.textFields["Localitatea"]; try cer(oras.waitForExistence(timeout: 30)); la(oras); try cer(oras.value as? String == "Oradea", "localitatea"); captura("51-setari"); scrie("Pornește de la numărul", "14")
         try apasa("Modern"); captura("52-aspect"); let st = a.switches["Țin și stocul"].firstMatch; la(st); st.switches.firstMatch.exists ? st.switches.firstMatch.tap() : st.tap(); a.navigationBars.buttons["Salvează"].tap(); try astept("Nicio factură încă")
@@ -435,15 +443,15 @@ final class Capturi: XCTestCase {
         plateste(a, "Începe cele 24 de ore gratuite", refuza: true)
         // CUI-ul aduce singur datele; apoi completarea de mână, cum fac cei fără CUI la îndemână.
         let u = a.textFields["cui"]; XCTAssertTrue(u.waitForExistence(timeout: 60)); captura("30d-cui"); for _ in 0..<5 { u.tap(); if a.keyboards.firstMatch.waitForExistence(timeout: 5) { break } }; u.typeText("10000008"); a.buttons["Caută"].tap()
-        XCTAssertTrue(text(a, "nu pentru SRL").waitForExistence(timeout: 20)); XCTAssertTrue(a.buttons["Oprește abonamentul"].exists); captura("30f-srl"); a.buttons["Alt CUI"].tap(); u.tap(); u.typeText("12345674"); a.buttons["Caută"].tap()
+        XCTAssertTrue(text(a, "nu pentru SRL").waitForExistence(timeout: 20)); XCTAssertTrue(a.buttons["Oprește abonamentul"].exists); captura("30f-srl"); a.buttons["Alt CUI"].tap(); u.prinde(); u.typeText("12345674"); a.buttons["Caută"].tap()
         XCTAssertTrue(a.staticTexts["Marin Ana PFA"].waitForExistence(timeout: 20)); captura("30e-gasit"); a.buttons["Completez singur"].tap()
-        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); XCTAssertEqual(n.value as? String, "Marin Ana PFA"); n.tap(); n.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "Cabinet Test")
+        let n = a.textFields["nume"]; XCTAssertTrue(n.waitForExistence(timeout: 20)); XCTAssertEqual(n.value as? String, "Marin Ana PFA"); n.prinde(); n.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "Cabinet Test")
         let c = a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cabinet individual'")).firstMatch
         if !c.isHittable { a.swipeUp() }
         c.tap(); a.buttons["Continuă"].tap(); XCTAssertTrue(text(a, "doar în sistem real").waitForExistence(timeout: 5)); a.buttons["Continuă"].tap(); a.buttons["Începe"].tap()
         XCTAssertTrue(a.buttons["anunt-abonament"].waitForExistence(timeout: 10)); captura("31-acasa-cu-cont")
-        a.buttons["adauga"].tap(); let s = a.textFields["Suma, lei"]; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.tap(); s.typeText("1500,50")
-        a.textFields["document"].tap(); a.textFields["document"].typeText("F1"); a.textFields["explicatie"].tap(); a.textFields["explicatie"].typeText("Client din cont"); a.buttons["Salvează"].tap()
+        a.buttons["adauga"].tap(); let s = a.textFields["Suma, lei"]; XCTAssertTrue(s.waitForExistence(timeout: 5)); s.prinde(); s.typeText("1500,50")
+        a.textFields["document"].prinde(); a.textFields["document"].typeText("F1"); a.textFields["explicatie"].prinde(); a.textFields["explicatie"].typeText("Client din cont"); a.buttons["Salvează"].tap()
         XCTAssertTrue(a.buttons["Setări"].waitForExistence(timeout: 5)); a.buttons["Setări"].tap()
         XCTAssertTrue(text(a, "Toate datele sunt salvate în cont").waitForExistence(timeout: 25)); captura("32-setari-cont")
         a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Abonament'")).firstMatch.tap(); let plata = a.buttons["Oprește, nu vreau să plătesc"]; XCTAssertTrue(plata.waitForExistence(timeout: 5)); XCTAssertTrue(text(a, "După aceea se plătesc 29,99 lei").exists)
@@ -468,5 +476,12 @@ final class Capturi: XCTestCase {
         l.tap(); let t = a.switches["Am înțeles că nu se mai pot recupera"]; XCTAssertTrue(t.waitForExistence(timeout: 5)); if !t.isHittable { a.swipeUp() }
         t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); a.buttons["Șterge tot"].tap()
         XCTAssertTrue(a.buttons["Continuă cu Google"].waitForExistence(timeout: 15))
+    }
+}
+
+extension XCUIElement {
+    /// Atinge câmpul până când scrisul chiar ajunge în el. Pe telefoanele lente tastatura întârzie.
+    func prinde() {
+        for _ in 0..<4 { tap(); for _ in 0..<10 { if value(forKey: "hasKeyboardFocus") as? Bool == true { return }; usleep(200_000) } }
     }
 }
