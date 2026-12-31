@@ -302,7 +302,7 @@ struct CeAdaugi: View {
                         VStack(alignment: .leading, spacing: 2) { Text("Fotografiază un bon").font(.title3.weight(.heavy)); Text("Se completează singur") }.multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                     }.foregroundStyle(Color.cerneala).padding(20).background(Color.portocaliu, in: .rect(cornerRadius: 20)).contentShape(.rect)
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).accessibilityIdentifier("ce-foto")
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
                     tigla("Factură nouă", "doc.badge.plus") { drum.facturaNoua(depozit, abonament) }
                     tigla("Încasare", "arrow.down.to.line") { deschide(.adauga(plata: false, foto: false)) }
@@ -321,6 +321,6 @@ struct CeAdaugi: View {
                 Image(systemName: s).font(.title3.weight(.semibold)).foregroundStyle(Color.accent).frame(width: 46, height: 46).background(Color.card, in: .rect(cornerRadius: 14))
                 Text(t).font(.body.weight(.bold)).foregroundStyle(Color.scris)
             }.padding(16).frame(maxWidth: .infinity, minHeight: 114, alignment: .leading).background(Color.card2, in: .rect(cornerRadius: 20)).contentShape(.rect)
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).accessibilityIdentifier("ce-\(t)")
     }
 }

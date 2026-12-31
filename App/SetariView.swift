@@ -377,6 +377,7 @@ struct StergeTotView: View {
     @State private var lucreaza = false
     @State private var eroare: String?
     private func sterge() {
+        guard !depozit.cont.previzualizare else { eroare = "Asta e doar o previzualizare."; return }
         lucreaza = true
         Task { defer { lucreaza = false }; do { try await depozit.cont.stergeCont { try depozit.stergeTot() } } catch { eroare = "Ștergerea nu s-a terminat. \(error.mesajCont)" } }
     }

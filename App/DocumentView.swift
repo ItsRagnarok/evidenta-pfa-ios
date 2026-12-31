@@ -10,7 +10,6 @@ struct DocumentView: View {
     var mesaj: String?
     var eroare: String?
     @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
     @Environment(Abonament.self) private var abonament
     @State private var l = Lucru()
     @State private var f: DocumentFactura?
