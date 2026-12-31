@@ -133,7 +133,7 @@ public struct DocumentFactura: Decodable, Equatable, Sendable, Identifiable, Has
     public var sePoateBifa: Bool { spv != nil && ([nil, "nok", "detrimis"].contains(anaf) || anafManual == true) }
     /// Unde e factura pe drumul spre ANAF, pe scurt; nil dacă nu a plecat din aplicație.
     public var stareAnaf: String? {
-        switch anaf { case "ok": "Validată de ANAF"; case "nok": "Respinsă de ANAF"; case "detrimis": "Pleacă la ANAF"; case "trimite", "prelucrare", "nesigur": "În lucru la ANAF"; default: nil }
+        switch anaf { case "ok": "Validată de ANAF"; case "nok": "Respinsă de ANAF"; case "detrimis": "Pleacă în SPV"; case "trimite", "prelucrare", "nesigur": "În lucru la ANAF"; default: nil }
     }
     /// Ce înseamnă starea de acum și ce are omul de făcut.
     public var explicatieAnaf: String? {
@@ -147,7 +147,7 @@ public struct DocumentFactura: Decodable, Equatable, Sendable, Identifiable, Has
         default: return anafEroare
         }
     }
-    /// Se poate apăsa Trimite la ANAF.
+    /// Se poate apăsa Trimite în SPV.
     public var sePoateTrimite: Bool { spv == false && [nil, "nok", "detrimis"].contains(anaf) }
     public static let nume = ["factura": "Factură", "proforma": "Proformă", "storno": "Storno", "chitanta": "Chitanță"]
     public var numeTip: String { Self.nume[tip] ?? tip }
@@ -155,7 +155,7 @@ public struct DocumentFactura: Decodable, Equatable, Sendable, Identifiable, Has
     public func eticheta(_ azi: Zi) -> String? {
         switch stare {
         case "platita": return "Încasată"; case "partial": return "Încasată parțial"; case "stornata": return "Stornată"; case "facturata": return "Are factură"
-        case "neplatita", "emisa": return anaf != "ok" && stareAnaf != nil ? stareAnaf : spv == false ? "De încărcat la ANAF" : nil
+        case "neplatita", "emisa": return anaf != "ok" && stareAnaf != nil ? stareAnaf : spv == false ? "De încărcat în SPV" : nil
         case "intarziata": guard let s = scadenta.flatMap({ Zi(iso: $0) }) else { return "Întârziată" }; let z = azi.numar - s.numar; return z == 1 ? "Întârzie o zi" : "Întârzie \(z) zile"
         default: return nil
         }

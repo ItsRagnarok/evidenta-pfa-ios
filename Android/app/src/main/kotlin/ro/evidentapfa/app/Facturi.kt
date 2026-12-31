@@ -93,13 +93,13 @@ class Lucru(val erori: Erori, private val porneste: (suspend () -> Unit) -> Unit
 /** Facturile de la furnizori, venite din e-Factura. */
 private fun LazyListScope.primitele(nav: NavHostController, d: Depozit, l: Lucru, lista: List<FacturaPrimita>?, dupa: String?, ascunse: Boolean, arata: (Boolean) -> Unit, maiMulte: () -> Unit, cauta: () -> Unit) {
     val legat = d.facturare?.anaf?.legat == true; if (lista == null) return
-    if (lista.isEmpty() && !legat) { item { Gol(Icons.Outlined.Inbox, "Facturile de la furnizori vin singure", "Legi o dată ANAF și le vezi aici pe toate, timp de 12 luni. Le treci la cheltuieli dintr-o apăsare.") }; item { ButonMare("Leagă ANAF") { nav.du("facturare") } }; return }
+    if (lista.isEmpty() && !legat) { item { Gol(Icons.Outlined.Inbox, "Facturile de la furnizori vin singure", "Conectezi o dată SPV și le vezi aici pe toate, timp de 12 luni. Le treci la cheltuieli dintr-o apăsare.") }; item { ButonMare("Conectează SPV") { nav.du("facturare") } }; return }
     val v = if (ascunse) lista else lista.filter { it.stare != "ascunsa" }
     if (v.isEmpty()) item { Gol(Icons.Outlined.Inbox, "Nicio factură primită încă", "Le căutăm singuri de câteva ori pe zi. ANAF le arată la câteva minute după ce le trimite furnizorul.") }
     grup(null, "Le păstrăm 12 luni. Cele trecute la cheltuieli rămân în registru și după aceea.") {
         for (x in v) { val trecuta = d.evidenta?.registru?.let(x::inRegistru) != null; RandFactura(x.nume, x.numar + (Zi.iso(x.emisa)?.let { ", " + scurta(it, d.azi) } ?: ""), Bani(x.total).text + if (x.moneda == "RON") "" else " ${x.moneda}", x.eticheta(d.azi, trecuta), x.stare == "noua" && x.seCheltuie && !trecuta) { nav.du("primita/${x.id}") } }
         if (dupa != null) RandText("Arată mai multe", Icons.Outlined.Add, activ = !l.merge, apasa = maiMulte)
-        if (legat) RandText("Caută acum la ANAF", Icons.Outlined.Refresh, activ = !l.merge, apasa = cauta)
+        if (legat) RandText("Caută acum în SPV", Icons.Outlined.Refresh, activ = !l.merge, apasa = cauta)
         if (lista.any { it.stare == "ascunsa" }) Comutator("Arată și cele ascunse", ascunse, arata)
     }
 }

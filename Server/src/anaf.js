@@ -55,13 +55,13 @@ export function anaf(env, id, k) {
   }
   /** Codul de la ANAF se acceptă doar în contul care a pornit legarea. Altfel cineva și-ar putea lega firma altuia. */
   async function gata({ cod, stare }, origine, cui) {
-    if (!/^[0-9a-f]{48}$/.test(stare ?? "") || typeof cod !== "string" || !cod || cod.length > 4000) nu("Legarea nu s-a terminat. Încearcă din nou.");
+    if (!/^[0-9a-f]{48}$/.test(stare ?? "") || typeof cod !== "string" || !cod || cod.length > 4000) nu("Conectarea nu s-a terminat. Încearcă din nou.");
     const s = await sql("DELETE FROM anaf_stari WHERE amprenta = ? AND cont = ? AND expira > ? RETURNING cont", await sha(stare), id, acum()).first(); if (!s) nu("Legarea a expirat sau a fost pornită din alt cont. Încearcă din nou.", 409);
     let r; try { r = await cheie({ grant_type: "authorization_code", code: cod, redirect_uri: intors(origine), token_content_type: "jwt" }); } catch { nu("ANAF nu răspunde acum. Încearcă din nou peste câteva minute.", 502); }
-    if (r.cod !== 200 || !r.j?.access_token || !r.j?.refresh_token) { console.error("anaf legare", r.cod, r.j?.error); nu("ANAF nu a confirmat legarea. Încearcă din nou.", 502); }
+    if (r.cod !== 200 || !r.j?.access_token || !r.j?.refresh_token) { console.error("anaf legare", r.cod, r.j?.error); nu("ANAF nu a confirmat conectarea la SPV. Încearcă din nou.", 502); }
     // Semnătura trebuie să aibă drept în SPV pe firma de pe facturi.
     let l; try { const x = await cere(r.j.access_token, `/prod/FCTEL/rest/listaMesajeFactura?zile=1&cif=${cui}`); if (x.status === 403 || x.status === 401) l = "drept"; else l = String(JSON.parse(await x.text()).eroare ?? ""); } catch { l = ""; }
-    if (/drept/i.test(l)) nu(`Semnătura aceasta nu are drept în SPV pentru CUI ${cui}. Înregistreaz-o întâi la ANAF pentru activitatea ta, apoi leagă din nou.`, 409);
+    if (/drept/i.test(l)) nu(`Semnătura aceasta nu are drept în SPV pentru CUI ${cui}. Înregistreaz-o întâi la ANAF pentru activitatea ta, apoi conectează din nou SPV.`, 409);
     await sql("INSERT INTO anaf (cont, date, expira, pana, stare, lacat) VALUES (?1, ?2, ?3, ?4, 'bun', 0) ON CONFLICT (cont) DO UPDATE SET date = ?2, expira = ?3, pana = ?4, stare = 'bun', lacat = 0, primite_la = 0, primite_pana = 0", id, await pune({ acces: r.j.access_token, reinnoire: r.j.refresh_token, cui }), expira(r.j), acum() + 365 * ZI).run();
   }
   /** Facturile care așteptau rămân așteptând: pleacă după ce leagă din nou. */
@@ -73,7 +73,7 @@ export function anaf(env, id, k) {
    * lucrător odată; altfel a doua cerere ar folosi o cheie deja moartă.
    */
   async function acces(silit = false) {
-    let r = await rand(); if (!r || r.stare !== "bun") nu(r ? "Legătura cu ANAF a expirat. Leag-o din nou, din Setări facturi." : "Leagă întâi ANAF, din Setări facturi.", 409, { cereAnaf: true });
+    let r = await rand(); if (!r || r.stare !== "bun") nu(r ? "Legătura cu SPV a expirat. Conectează-te din nou, din Setări facturi." : "Conectează întâi SPV, din Setări facturi.", 409, { cereAnaf: true });
     let d = await scoate(r.date); if (!silit && r.expira > acum() + PRELUNGIRE) return d;
     const semn = acum() + 60, lacat = await sql("UPDATE anaf SET lacat = ? WHERE cont = ? AND lacat < ? AND expira = ?", semn, id, acum(), r.expira).run();
     if (!lacat.meta.changes) { r = await rand(); if (r?.stare === "bun" && r.expira > acum() + 60) return scoate(r.date); nu("ANAF nu răspunde acum. Încearcă din nou peste un minut.", 502); }
@@ -85,7 +85,7 @@ export function anaf(env, id, k) {
     // Doar un refuz limpede închide legătura; o pană la ANAF nu. Altfel, mai încercăm peste zece minute.
     const refuz = x.cod >= 400 && x.cod < 500 && x.cod !== 429 && x.j?.error && x.j.error !== "invalid_client", moarta = refuz && (silit || x.j.error === "invalid_grant" || r.expira <= acum() + 60);
     if (!await scrie("stare = ?, lacat = ?", moarta ? "expirat" : "bun", moarta ? 0 : acum() + 600)) return acces();
-    if (moarta) nu("Legătura cu ANAF a expirat. Leag-o din nou, din Setări facturi.", 409, { cereAnaf: true });
+    if (moarta) nu("Legătura cu SPV a expirat. Conectează-te din nou, din Setări facturi.", 409, { cereAnaf: true });
     if (!silit && r.expira > acum() + 60) return d; nu("ANAF nu răspunde acum. Încearcă din nou mai târziu.", 502);
   }
 
@@ -111,7 +111,7 @@ export function anaf(env, id, k) {
       if (!deLa.r.anaf) return opreste("Factura stornată nu e la ANAF. Trimite-o întâi pe ea, apoi storno-ul.");
       await muta(fid, LIBER, "detrimis", cu({ eroare: "Pleacă după ce ANAF răspunde pentru factura stornată." })); return;
     }
-    const l = lipsaXml(x.d); if (l) return opreste(l); const a = await acces(); if (a.cui !== x.d.furnizor.cui) return opreste("Factura are alt CUI decât cel legat la ANAF. Leagă din nou ANAF, din Setările facturilor, sau încarc-o tu.");
+    const l = lipsaXml(x.d); if (l) return opreste(l); const a = await acces(); if (a.cui !== x.d.furnizor.cui) return opreste("Factura are alt CUI decât cel conectat la SPV. Conectează din nou SPV, din Setările facturilor, sau încarc-o tu.");
     // O factură care a mai plecat o dată fără răspuns se caută încă o dată, chiar înainte să plece din nou.
     if (x.s.anaf?.cautaIntai) { const g = await gaseste(fid, x, a); if (typeof g === "object") return gasita(fid, g); if (g !== "lipsa") { await muta(fid, LIBER, "nesigur", cu({ cautata: acum(), curate: undefined, cautaIntai: undefined, eroare: "" })); if (om) nu("ANAF nu ne arată acum facturile trimise. Verificăm singuri dacă a ajuns deja, ca să nu plece de două ori.", 409); return; } }
     const xml = xmlFactura(x.d); let v; try { v = JSON.parse(await (await fetch(PUBLIC, { method: "POST", headers: { "Content-Type": "text/plain" }, body: xml, signal: AbortSignal.timeout(15_000) })).text()); } catch {}
@@ -126,7 +126,7 @@ export function anaf(env, id, k) {
       console.error("anaf refuz", r.status); const plin = r.status === 429, drept = r.status === 401 || r.status === 403;
       // După cinci refuzuri la rând nu mai insistăm singuri; omul vede de ce și hotărăște.
       const gata = !plin && ((await doc(fid)).s.anaf?.incercari ?? 0) >= 5;
-      await muta(fid, ["trimite"], gata ? null : "detrimis", (y) => cu({ prima: undefined, incercari: (y.anaf?.incercari ?? 1) - (plin ? 1 : 0), eroare: gata ? `ANAF nu primește factura${drept ? ": nu mai recunoaște legătura. Leagă din nou ANAF" : ""}. Trimite-o din nou de aici sau încarc-o tu în SPV.` : plin ? "ANAF e aglomerat. Încercăm din nou singuri." : drept ? "ANAF nu recunoaște legătura. Încercăm din nou singuri." : "ANAF nu a primit factura. Încercăm din nou singuri." })(y));
+      await muta(fid, ["trimite"], gata ? null : "detrimis", (y) => cu({ prima: undefined, incercari: (y.anaf?.incercari ?? 1) - (plin ? 1 : 0), eroare: gata ? `ANAF nu primește factura${drept ? ": nu mai recunoaște legătura. Conectează din nou SPV" : ""}. Trimite-o din nou de aici sau încarc-o tu în SPV.` : plin ? "ANAF e aglomerat. Încercăm din nou singuri." : drept ? "ANAF nu recunoaște legătura. Încercăm din nou singuri." : "ANAF nu a primit factura. Încercăm din nou singuri." })(y));
       if (r.status === 401) try { await acces(true); } catch {} return;
     }
     // Un răspuns de neînțeles nu spune dacă factura a ajuns.

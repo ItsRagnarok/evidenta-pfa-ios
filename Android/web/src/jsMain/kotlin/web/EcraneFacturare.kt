@@ -78,7 +78,7 @@ class FacturiEcran : Ecran() {
     }
     private fun Fel.primitele(f: Facturare) {
         val l = primite ?: return
-        if (l.isEmpty() && !f.anaf.legat) { gol("inbox", "Facturile de la furnizori vin singure", "Legi o dată ANAF și le vezi aici pe toate, timp de 12 luni. Le treci la cheltuieli dintr-o apăsare."); butonMare("Leagă ANAF") { du("facturare") }; return }
+        if (l.isEmpty() && !f.anaf.legat) { gol("inbox", "Facturile de la furnizori vin singure", "Conectezi o dată SPV și le vezi aici pe toate, timp de 12 luni. Le treci la cheltuieli dintr-o apăsare."); butonMare("Conectează SPV") { du("facturare") }; return }
         val v = if (ascunse) l else l.filter { it.stare != "ascunsa" }
         if (v.isEmpty()) gol("inbox", "Nicio factură primită încă", "Le căutăm singuri de câteva ori pe zi. ANAF le arată la câteva minute după ce le trimite furnizorul.")
         grup(null, "Le păstrăm 12 luni. Cele trecute la cheltuieli rămân în registru și după aceea.") {
@@ -88,7 +88,7 @@ class FacturiEcran : Ecran() {
                 t("span", "suma", Bani(x.total).text + if (x.moneda == "RON") "" else " ${x.moneda}")
             }
             if (dupa != null) randText("Arată mai multe", "add", activ = !S.lucreaza) { S.fa { ia(true) } }
-            if (f.anaf.legat) randText("Caută acum la ANAF", "refresh", activ = !S.lucreaza) { S.fa { val x = FacturaPrimita.lista(text("POST", "/primite")); primite = x.facturi; dupa = x.dupa; S.spune(if (x.noi == 0) "Nimic nou" else if (x.noi == 1) "A venit o factură" else "Au venit ${x.noi} facturi") } }
+            if (f.anaf.legat) randText("Caută acum în SPV", "refresh", activ = !S.lucreaza) { S.fa { val x = FacturaPrimita.lista(text("POST", "/primite")); primite = x.facturi; dupa = x.dupa; S.spune(if (x.noi == 0) "Nimic nou" else if (x.noi == 1) "A venit o factură" else "Au venit ${x.noi} facturi") } }
             if (l.any { it.stare == "ascunsa" }) comutator("Arată și cele ascunse", ascunse) { ascunse = it }
         }
     }
@@ -194,7 +194,7 @@ class DocumentEcran(private val id: String) : Ecran() {
         } } }
         if (f.tip in setOf("factura", "storno")) grup("e-Factura", d.lipsaXml ?: f.explicatieAnaf ?: if (S.facturare?.anaf?.legat == true) "Termenul e de 5 zile lucrătoare de la emitere." else "Fișierul se încarcă în Spațiul Privat Virtual, la RO e-Factura, în cel mult 5 zile lucrătoare de la emitere.") {
             f.stareAnaf?.let { randSuma("Stare", it) }
-            if (f.sePoateTrimite && S.facturare?.anaf?.legat == true && d.lipsaXml == null) randText(if (f.anaf == null) "Trimite la ANAF" else "Trimite din nou la ANAF", "send", activ = !S.lucreaza) { S.fa { try { date = DetaliiFactura.dinJson(text("POST", "/facturi/$id/anaf")) } catch (e: Refuz) { if (e.cod != 401) { S.iaFacturare(); date = DetaliiFactura.dinJson(text("GET", "/facturi/$id")) }; throw e }; S.reiaProprii(); vegheaza() } }
+            if (f.sePoateTrimite && S.facturare?.anaf?.legat == true && d.lipsaXml == null) randText(if (f.anaf == null) "Trimite în SPV" else "Trimite din nou în SPV", "send", activ = !S.lucreaza) { S.fa { try { date = DetaliiFactura.dinJson(text("POST", "/facturi/$id/anaf")) } catch (e: Refuz) { if (e.cod != 401) { S.iaFacturare(); date = DetaliiFactura.dinJson(text("GET", "/facturi/$id")) }; throw e }; S.reiaProprii(); vegheaza() } }
             if (f.anaf in setOf("trimite", "prelucrare")) randText("Verifică acum", "refresh", activ = !S.lucreaza) { S.fa { date = DetaliiFactura.dinJson(text("GET", "/facturi/$id")); S.reiaProprii() } }
             if (f.anaf == "ok") randText("Descarcă factura cu sigiliul ANAF", "verified_user", activ = !S.lucreaza) { S.fa { descarca("${f.serie}-${f.numar}-ANAF.zip", blob("GET", "/facturi/$id/sigiliu", tip = "application/zip")) } }
             randText("Descarcă fișierul pentru ANAF", "download", activ = d.lipsaXml == null && !S.lucreaza) { S.fa { descarca("${f.serie}-${f.numar}.xml", blob("GET", "/facturi/$id/xml", tip = "application/xml")) } }; f.spv?.takeIf { f.sePoateBifa }?.let { a -> comutator(if (f.anafManual) "E la ANAF, am verificat în SPV" else "Am încărcat-o la ANAF", a) { v -> S.fa { pune(text("POST", "/facturi/$id/spv", buildJsonObject { put("da", v) }.toString())); S.reiaProprii() } } } }
@@ -346,13 +346,13 @@ class FacturareEcran : Ecran() {
         }
         if (!x.gata) butonMare("Gata, pot factura") { salveaza() }
     }
-    private fun Fel.anaf(x: Facturare) = grup("ANAF, e-Factura", if (x.anaf.legat) "Legătura e pentru CUI ${x.anaf.cui}" + (x.anaf.pana?.let { ", până pe ${ziua(it)}. Se prelungește singură." } ?: ".") else "Îți trebuie semnătura electronică înregistrată în SPV pentru activitatea ta. Legi o singură dată, de pe calculatorul unde ai semnătura.") {
-        val alt = x.anaf.legat && x.anaf.cui != S.facturare?.emitent?.cui; if (alt) nota("Pe facturi ai alt CUI, deci nu pleacă la ANAF. Leagă din nou.")
-        if (!x.anaf.legat || alt) { if (x.anaf.expirat) randText("Legătura a expirat", "warning"); randText("Leagă ANAF", "verified_user", "Te duce pe site-ul ANAF, unde alegi semnătura", activ = !S.lucreaza) { if (schimbat) S.eroare = "Salvează întâi modificările." else S.fa { window.location.href = Json.parseToJsonElement(text("POST", "/spv/leaga")).jsonObject.text("adresa") } } }
+    private fun Fel.anaf(x: Facturare) = grup("SPV, e-Factura", if (x.anaf.legat) "Legătura e pentru CUI ${x.anaf.cui}" + (x.anaf.pana?.let { ", până pe ${ziua(it)}. Se prelungește singură." } ?: ".") else "Îți trebuie semnătura electronică înregistrată în SPV pentru activitatea ta. Te conectezi o singură dată, de pe calculatorul unde ai semnătura.") {
+        val alt = x.anaf.legat && x.anaf.cui != S.facturare?.emitent?.cui; if (alt) nota("Pe facturi ai alt CUI, deci nu pleacă în SPV. Conectează din nou.")
+        if (!x.anaf.legat || alt) { if (x.anaf.expirat) randText("Legătura a expirat", "warning"); if (peTelefon) { randText("Se face de pe calculator", "computer", "Acolo ai semnătura. Deschizi tincont.electrofield.ro cu același cont, la Facturi, apoi Setările facturilor."); randText("Copiază adresa", "content_copy") { copiaza("Adresa", "https://tincont.electrofield.ro/app/#/facturare") } } else randText("Conectează SPV", "verified_user", "Se deschide pagina de conectare la SPV, unde alegi semnătura", activ = !S.lucreaza) { if (schimbat) S.eroare = "Salvează întâi modificările." else S.fa { window.location.href = Json.parseToJsonElement(text("POST", "/spv/leaga")).jsonObject.text("adresa") } } }
         if (x.anaf.legat) {
             comutator("Trimite singură fiecare factură", x.trimiteSPV) { f = x.copy(trimiteSPV = it) }
             if (S.cont?.admin == true) randText("Trimite o factură de probă", "send", "Pe serverul de test al ANAF. Nu ajunge la nimeni.", activ = !S.lucreaza) { S.fa { S.dialog = Dialog("Proba cu ANAF", Json.parseToJsonElement(text("POST", "/spv/proba")).jsonObject.text("mesaj"), inchide = "Am înțeles") } }
-            randText("Dezleagă ANAF", "link_off", rosu = true, activ = !S.lucreaza) { confirma("Dezlegi ANAF?", "Facturile nu mai pleacă singure. Cele trimise rămân la ANAF.", "Dezleagă") { S.fa { text("DELETE", "/spv"); S.iaFacturare(); f = f!!.copy(anaf = S.facturare!!.anaf); initial = initial!!.copy(anaf = S.facturare!!.anaf) } } }
+            randText("Deconectează SPV", "link_off", rosu = true, activ = !S.lucreaza) { confirma("Deconectezi SPV?", "Facturile nu mai pleacă singure. Cele trimise rămân la ANAF.", "Deconectează") { S.fa { text("DELETE", "/spv"); S.iaFacturare(); f = f!!.copy(anaf = S.facturare!!.anaf); initial = initial!!.copy(anaf = S.facturare!!.anaf) } } }
         }
     }
     private fun Fel.serii(x: Facturare) {
@@ -365,23 +365,26 @@ class FacturareEcran : Ecran() {
     }
     private suspend fun aduClientii() { val c = mutableListOf<ClientFactura>(); while (c.size < 5_000) { val p = RaspunsuriOblio.clienti(text("GET", "/oblio/clienti?offset=${c.size}")); c += p; if (p.size < 250) break }; var n = 0; for (b in c.chunked(500)) n += Json.parseToJsonElement(text("POST", "/facturare/import", MutareOblio.clienti(b))).jsonObject.text("aduse").toInt(); S.spune(if (n == 1) "Un client adus din Oblio" else "$n clienți aduși din Oblio") }
 }
+/** Semnătura electronică stă pe calculator: de pe telefon sau tabletă conectarea la SPV nu are cum să reușească. */
+private val peTelefon: Boolean get() { val n = window.navigator.asDynamic(); return Regex("Android|iPhone|iPad|iPod|Mobile").containsMatchIn(n.userAgent as String) || (n.platform == "MacIntel" && (n.maxTouchPoints as? Int ?: 0) > 1) }
 /** Întoarcerea de la ANAF, după ce omul a ales semnătura. Codul e bun un minut, deci se folosește imediat. */
 class LegareAnafEcran(private val cod: String, private val stare: String) : Ecran() {
-    override val titlu = "Legătura cu ANAF"
+    override val titlu = "Legătura cu SPV"
     override val inapoi = "facturare"
     private var pornit = false; private var gata = false
     override fun Fel.continut() {
         // Codul se folosește o singură dată: la reîncărcarea paginii doar se arată cum a rămas.
         if (!pornit) { pornit = true; if (cod == "gata") S.laDeschidere { S.iaFacturare(); gata = S.facturare?.anaf?.legat == true } else if (cod != "refuzat") S.laDeschidere { S.facturare = Facturare.dinJson(text("POST", "/spv/gata", corp("cod" to decodeURIComponent(cod), "stare" to stare).toString())); gata = true; window.history.replaceState(null, "", "#/spv/gata/-") } }
-        if (gata) { gol("verified_user", "ANAF e legat", if (S.facturare?.trimiteSPV == false) "Pe fiecare factură ai butonul Trimite la ANAF. Dacă vrei să plece singure, pornești asta din Setările facturilor." else "De acum, fiecare factură pleacă singură în e-Factura, iar facturile de la furnizori vin singure la Facturi, Primite."); butonMare("Mergi la facturi") { du("facturi") } }
+        if (gata) { gol("verified_user", "SPV e conectat", if (S.facturare?.trimiteSPV == false) "Pe fiecare factură ai butonul Trimite în SPV. Dacă vrei să plece singure, pornești asta din Setările facturilor." else "De acum, fiecare factură pleacă singură în e-Factura, iar facturile de la furnizori vin singure la Facturi, Primite."); butonMare("Mergi la facturi") { du("facturi") } }
         else if (!S.lucreaza) {
+            if (cod == "refuzat" && peTelefon) { gol("computer", "Conectarea la SPV se face de pe calculator", "Semnătura electronică e pe calculator, deci de pe telefon nu are cum să meargă. Intri acolo pe tincont.electrofield.ro cu același cont. După aceea facturile pleacă și de pe telefon."); butonMare("Înapoi la facturi") { du("facturi") }; return }
             if (cod == "refuzat") {
-                gol("error_outline", "ANAF nu a acceptat semnătura", if (stare == "access_denied" || stare == "-") "Se întâmplă din două motive. Le verifici pe rând." else "ANAF a răspuns: $stare. Încearcă din nou, iar dacă se repetă, scrie-ne.")
+                gol("error_outline", "Nu te-ai putut conecta la SPV", if (stare == "access_denied" || stare == "-") "Se întâmplă din două motive. Le verifici pe rând." else "ANAF a răspuns: $stare. Încearcă din nou, iar dacă se repetă, scrie-ne.")
                 if (stare == "access_denied" || stare == "-") {
                     grup("1. Semnătura nu a ajuns la ANAF") { pasi(listOf("Pornește programul semnăturii și conectează-te în el.", "Închide browserul de tot și deschide-l din nou.", "Când apare fereastra semnăturii, apasă Sign sau scrie PIN-ul, înainte să expire.")) }
                     grup("2. Semnătura nu are drept pe CUI-ul activității", "Dacă aveai deja o semnătură înregistrată și ai schimbat-o, alege Reînnoire certificate digitale. Aprobarea poate dura câteva zile.") { pasi(listOf("Intră în SPV cu semnătura și deschide Factură electronică, Răspunsuri facturi. Dacă în listă nu apare CUI-ul activității, aceasta e cauza, chiar dacă în SPV te lasă să intri.", "Ia documentul de confirmare a certificatului de la firma care ți-a dat semnătura. Trebuie să fie semnat și de tine, și de ea.", "Pe anaf.ro, la Spațiul Privat Virtual, apasă Creează un cont, apoi alege Persoane juridice sau alte entități, și pentru PFA. Încarci documentul și scrii CUI-ul activității.")); linkuri(listOf(LinkGhid("Ghidul ANAF, cu poze", "https://static.anaf.ro/static/10/Anaf/Informatii_R/SPV/InregistrarePJ.pdf"), LinkGhid("Deschide SPV", "https://www.anaf.ro/spv"))) }
                 }
-            } else gol("error_outline", "Legarea nu s-a terminat", "Pornește din nou legarea, din Setările facturilor.")
+            } else gol("error_outline", "Conectarea nu s-a terminat", "Pornește din nou conectarea, din Setările facturilor.")
             butonMare("Încearcă din nou") { du("facturare") }
         }
     }

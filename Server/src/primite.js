@@ -62,7 +62,7 @@ export function primite(env, id, k, a) {
    * Întoarce true dacă le-a luat pe toate; altfel mai e de luat la următoarea trecere.
    */
   async function adu(cate = 8, cere = false) {
-    const t = acum(); if (!await sql("SELECT 1 FROM anaf WHERE cont = ? AND stare = 'bun'", id).first()) nu("Leagă întâi ANAF, din Setările facturilor.", 409); const c = await a.acces(), l = await sql("SELECT primite_pana, expira FROM anaf WHERE cont = ?", id).first(), de = Math.max(l.primite_pana - ZI, t - 59 * ZI); let ramase = false, luate = 0, noi = 0, pagini = 1;
+    const t = acum(); if (!await sql("SELECT 1 FROM anaf WHERE cont = ? AND stare = 'bun'", id).first()) nu("Conectează întâi SPV, din Setările facturilor.", 409); const c = await a.acces(), l = await sql("SELECT primite_pana, expira FROM anaf WHERE cont = ?", id).first(), de = Math.max(l.primite_pana - ZI, t - 59 * ZI); let ramase = false, luate = 0, noi = 0, pagini = 1;
     /**
      * Ia o factură. Semnul „esec” se pune întâi: dacă serverul e oprit la mijloc, la un fișier uriaș, se reia mai târziu și
      * nu ține pe loc restul. Ce nu se poate citi se păstrează oricum, cu originalul.

@@ -101,7 +101,7 @@ export async function facturare(cerere, env, u, c, k) {
   // ---- legătura cu ANAF
   if (p[0] === "spv") {
     if (ruta === "DELETE /spv") { await spv.dezleaga(); return json(await vedere()); }
-    if (!disponibil(env, admin)) nu("Legătura cu ANAF nu este pornită încă.", 503); const set = await setari();
+    if (!disponibil(env, admin)) nu("Legătura cu SPV nu este pornită încă.", 503); const set = await setari();
     if (ruta === "POST /spv/leaga") { if (!set.gata) nu("Completează întâi datele tale de pe factură.", 409, { cereDate: true }); await limiteaza(env, `spv:${id}`, 20, 3600); return json({ adresa: await spv.leaga(u.origin) }); }
     if (ruta === "POST /spv/gata") { if (!set.gata) nu("Completează întâi datele tale de pe factură.", 409, { cereDate: true }); await spv.gata(await corp(cerere), u.origin, set.emitent.cui); return json(await vedere()); }
     if (ruta === "POST /spv/proba" && admin) { await limiteaza(env, `spvproba:${id}`, 20, 3600); return json({ mesaj: await spv.proba(set.emitent) }); }
@@ -111,7 +111,7 @@ export async function facturare(cerere, env, u, c, k) {
   // ---- facturile primite de la furnizori
   if (p[0] === "primite") {
     const pr = primite(env, id, k, spv); if (ruta === "GET /primite") return json(await pr.lista(u.searchParams.get("dupa")));
-    if (ruta === "POST /primite") { if (!disponibil(env, admin)) nu("Legătura cu ANAF nu este pornită încă.", 503); await limiteaza(env, `primite:${id}`, 12, 3600); const r = await pr.adu(8, true); return json({ ...r, ...await pr.lista() }); }
+    if (ruta === "POST /primite") { if (!disponibil(env, admin)) nu("Legătura cu SPV nu este pornită încă.", 503); await limiteaza(env, `primite:${id}`, 12, 3600); const r = await pr.adu(8, true); return json({ ...r, ...await pr.lista() }); }
     if (m === "GET" && p[1] && !p[2]) { const x = await pr.una(p[1]); return json({ ...pr.vedere(x), linii: x.d.linii }); }
     if (m === "POST" && p[1] && !p[2]) { const x = await pr.marcheaza(p[1], (await corp(cerere)).stare); return json({ ...pr.vedere(x), linii: x.d.linii }); }
     const fisier = (b, tip, nume) => new Response(b, { headers: { "Content-Type": tip, "Cache-Control": "no-store", "Content-Disposition": `attachment; filename="${nume.normalize("NFD").replace(/[^\w.-]+/g, "-")}"` } });
@@ -129,7 +129,7 @@ export async function facturare(cerere, env, u, c, k) {
   /** Unde e factura pe drumul spre e-Factura. anafManual: omul poate bifa singur, fiindcă noi nu mai avem de unde afla. */
   const pentruAnaf = (r, d, s) => {
     if (!laAnaf(r, d, s)) return { spv: null, anaf: null, anafEroare: null, anafManual: false }; const drum = IN_DRUM.includes(r.anaf), rupt = (drum || r.anaf === "detrimis") && !L.legat;
-    return { spv: !!s.spv, anaf: rupt && !drum ? null : r.anaf ?? null, anafEroare: s.spv ? null : rupt ? (L.expirat ? "Legătura cu ANAF a expirat. Leag-o din nou, din Setările facturilor." : "ANAF nu mai e legat. Leagă-l din nou, din Setările facturilor.") : !drum && s.anaf?.eroare || null, anafManual: manual(r, s, L.legat, acum()) };
+    return { spv: !!s.spv, anaf: rupt && !drum ? null : r.anaf ?? null, anafEroare: s.spv ? null : rupt ? (L.expirat ? "Legătura cu SPV a expirat. Conectează-te din nou, din Setările facturilor." : "SPV nu mai e conectat. Conectează-l din nou, din Setările facturilor.") : !drum && s.anaf?.eroare || null, anafManual: manual(r, s, L.legat, acum()) };
   };
   /** Pleacă singură la ANAF? Semnul se scrie odată cu factura, deci nu se pierde dacă se întrerupe ceva imediat după emitere. */
   const doreste = (tip, d, set) => mergeLaAnaf(tip, d) && set.trimiteSPV && disponibil(env, admin), singura = (tip, d, set) => doreste(tip, d, set) && L.legat;
@@ -203,7 +203,7 @@ export async function facturare(cerere, env, u, c, k) {
     const f = await doc(p[1]), ce = `${m} ${p[2] ?? ""}`;
     switch (ce) {
       case "GET ": if (["trimite", "prelucrare", "nesigur"].includes(f.r.anaf)) { try { await spv.verifica(f.r.id); } catch (e) { console.error("anaf verificare", e?.cod ?? e?.name); } return json(intreg2(await doc(f.r.id))); } return json(intreg2(f));
-      case "POST anaf": { if (!disponibil(env, admin)) nu("Legătura cu ANAF nu este pornită încă.", 503); await limiteaza(env, `anaf:${f.r.id}`, 10, 3600); await spv.trimite(f.r.id, true); return json(intreg2(await doc(f.r.id))); }
+      case "POST anaf": { if (!disponibil(env, admin)) nu("Legătura cu SPV nu este pornită încă.", 503); await limiteaza(env, `anaf:${f.r.id}`, 10, 3600); await spv.trimite(f.r.id, true); return json(intreg2(await doc(f.r.id))); }
       case "GET sigiliu": { let b; try { b = await spv.sigiliu(f.r.id, () => limiteaza(env, `sigiliu:${f.r.id}`, 6, ZI)); } catch (e) { if (e?.cod) throw e; nu("ANAF nu dă fișierul acum. Încearcă mai târziu.", 502); } if (!b) nu("Fișierul cu sigiliul ANAF nu este salvat.", 404); return new Response(b, { headers: { "Content-Type": "application/zip", "Cache-Control": "no-store", "Content-Disposition": `attachment; filename="${f.r.serie}-${f.d.numar}-ANAF.zip"` } }); }
       case "GET pdf": return pdf(f.d);
       case "GET xml": { if (!["factura", "storno"].includes(f.r.tip)) nu("Doar facturile au fișier e-Factura.", 409); const l = lipsaXml(f.d); if (l) nu(l, 409); return new Response(xmlFactura(f.d), { headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "no-store", "Content-Disposition": `attachment; filename="${f.r.serie}-${f.d.numar}.xml"` } }); }

@@ -151,11 +151,11 @@ struct ToateFacturile: View {
         let legat = depozit.facturare?.anaf?.legat == true
         if let t = primite {
             let v = ascunse ? t : t.filter { $0.stare != "ascunsa" }
-            if v.isEmpty { Text(legat ? "Nicio factură primită încă. Le căutăm singuri de câteva ori pe zi." : "Facturile de la furnizori vin singure aici după ce legi ANAF.").foregroundStyle(.secondary) }
+            if v.isEmpty { Text(legat ? "Nicio factură primită încă. Le căutăm singuri de câteva ori pe zi." : "Facturile de la furnizori vin singure aici după ce conectezi SPV.").foregroundStyle(.secondary) }
             ForEach(v) { x in NavigationLink { PrimitaView(id: x.id) } label: { RandPrimita(x: x, azi: depozit.azi, trecuta: depozit.evidenta.map { e in x.inRegistru(e.registru) != nil } ?? false) }.accessibilityIdentifier("primita-\(x.numar)") }
             if dupa != nil { Button("Arată mai multe", systemImage: "plus") { l.fa { try await documentele(maiMult: true) } }.disabled(l.merge) }
-            if legat { Button("Caută acum la ANAF", systemImage: "arrow.clockwise") { l.fa { let r: FacturaPrimita.Lista = try await depozit.cont.api("POST", "/primite"); primite = r.primite; dupa = r.dupa; let n = r.noi ?? 0; l.mesaj = n == 0 ? "Nimic nou" : n == 1 ? "A venit o factură" : "Au venit \(n) facturi" } }.disabled(l.merge) }
-            else { NavigationLink { FacturareSetari() } label: { Label("Leagă ANAF", systemImage: "checkmark.seal") } }
+            if legat { Button("Caută acum în SPV", systemImage: "arrow.clockwise") { l.fa { let r: FacturaPrimita.Lista = try await depozit.cont.api("POST", "/primite"); primite = r.primite; dupa = r.dupa; let n = r.noi ?? 0; l.mesaj = n == 0 ? "Nimic nou" : n == 1 ? "A venit o factură" : "Au venit \(n) facturi" } }.disabled(l.merge) }
+            else { NavigationLink { FacturareSetari() } label: { Label("Conectează SPV", systemImage: "checkmark.seal") } }
             if t.contains(where: { $0.stare == "ascunsa" }) { Toggle("Arată și cele ascunse", isOn: $ascunse) }
         } else { HStack { Spacer(); ProgressView(); Spacer() } }
     }
@@ -421,7 +421,7 @@ struct DocumentView: View {
     private func eFactura(_ f: DocumentFactura, _ x: DetaliiFactura) -> some View {
         Section {
             if let s = f.stareAnaf { LabeledContent("Stare", value: s) }
-            if f.sePoateTrimite, depozit.facturare?.anaf?.legat == true, x.lipsaXml == nil { Button(f.anaf == nil ? "Trimite la ANAF" : "Trimite din nou la ANAF", systemImage: "paperplane") { l.fa { try await trimiteAnaf(); try await depozit.reiaProprii() } }.disabled(l.merge) }
+            if f.sePoateTrimite, depozit.facturare?.anaf?.legat == true, x.lipsaXml == nil { Button(f.anaf == nil ? "Trimite în SPV" : "Trimite din nou în SPV", systemImage: "paperplane") { l.fa { try await trimiteAnaf(); try await depozit.reiaProprii() } }.disabled(l.merge) }
             if inLucru { Button("Verifică acum", systemImage: "arrow.clockwise") { l.fa { arata(try await depozit.cont.fisier("GET", "/facturi/\(id)")); try await depozit.reiaProprii() } }.disabled(l.merge) }
             if f.anaf == "ok" {
                 if let u = sigiliu { ShareLink(item: u) { Label("Salvează sau trimite sigiliul", systemImage: "square.and.arrow.up") } }
@@ -726,14 +726,14 @@ struct FacturareSetari: View {
         Section {
             if a.legat {
                 Toggle("Trimite singură fiecare factură", isOn: Binding(get: { x.trimiteSPV ?? true }, set: { b.wrappedValue.trimiteSPV = $0 }))
-                Button("Dezleagă ANAF", systemImage: "link", role: .destructive) { dezleaga = true }.disabled(l.merge)
-                    .confirmationDialog("Dezlegi ANAF?", isPresented: $dezleaga, titleVisibility: .visible) { Button("Dezleagă", role: .destructive) { l.fa { _ = try await depozit.cont.fisier("DELETE", "/spv"); try await depozit.iaFacturare(); f?.anaf = depozit.facturare?.anaf; initial?.anaf = depozit.facturare?.anaf } } } message: { Text("Facturile nu mai pleacă singure. Cele trimise rămân la ANAF.") }
+                Button("Deconectează SPV", systemImage: "link", role: .destructive) { dezleaga = true }.disabled(l.merge)
+                    .confirmationDialog("Deconectezi SPV?", isPresented: $dezleaga, titleVisibility: .visible) { Button("Deconectează", role: .destructive) { l.fa { _ = try await depozit.cont.fisier("DELETE", "/spv"); try await depozit.iaFacturare(); f?.anaf = depozit.facturare?.anaf; initial?.anaf = depozit.facturare?.anaf } } } message: { Text("Facturile nu mai pleacă singure. Cele trimise rămân la ANAF.") }
             } else {
-                Label(a.expirat ? "Legătura a expirat" : "ANAF nu e legat încă", systemImage: "info.circle")
+                Label(a.expirat ? "Legătura a expirat" : "SPV nu e conectat încă", systemImage: "info.circle")
                 ShareLink(item: URL(string: "https://tincont.electrofield.ro/app/#/facturare")!) { Label("Trimite-mi adresa pe calculator", systemImage: "square.and.arrow.up") }
             }
-        } header: { Text("ANAF, e-Factura") } footer: {
-            Text(a.legat && a.cui != depozit.facturare?.emitent.cui ? "Legătura e pentru CUI \(a.cui ?? ""), dar pe facturi ai alt CUI, deci nu pleacă la ANAF. Leagă din nou, de pe calculatorul unde ai semnătura." : a.legat ? "Legătura e pentru CUI \(a.cui ?? "")" + (a.pana.map { ", până pe \(Zi(Date(timeIntervalSince1970: TimeInterval($0))).text). Se prelungește singură." } ?? ".") : "Legi o singură dată, de pe calculatorul unde ai semnătura electronică: intri pe tincont.electrofield.ro cu același cont, la Facturi, apoi Setările facturilor, și apeși Leagă ANAF. După aceea facturile pleacă singure și de pe telefon.")
+        } header: { Text("SPV, e-Factura") } footer: {
+            Text(a.legat && a.cui != depozit.facturare?.emitent.cui ? "Legătura e pentru CUI \(a.cui ?? ""), dar pe facturi ai alt CUI, deci nu pleacă la ANAF. Conectează din nou SPV, de pe calculatorul unde ai semnătura." : a.legat ? "Legătura e pentru CUI \(a.cui ?? "")" + (a.pana.map { ", până pe \(Zi(Date(timeIntervalSince1970: TimeInterval($0))).text). Se prelungește singură." } ?? ".") : "Te conectezi o singură dată, de pe calculatorul unde ai semnătura electronică: intri pe tincont.electrofield.ro cu același cont, la Facturi, apoi Setările facturilor, și apeși Conectează SPV. După aceea facturile pleacă singure și de pe telefon.")
         }
     }
     private struct Proba: Encodable { struct Stil: Encodable { let model: String, culoare: String }; let linii: [LinieFactura], emitent: ParteFactura, stil: Stil }
