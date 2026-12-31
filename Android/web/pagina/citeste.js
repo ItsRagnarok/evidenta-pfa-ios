@@ -61,6 +61,21 @@ globalThis.tincontCiteste = async (b) => {
   return tot;
 };
 
+/** Arată documentul pe pagină: poza sau primele pagini din PDF, cu textele cerute puse pe galben. */
+globalThis.tincontArata = async (el, b, marcheaza = []) => {
+  try {
+    const lat = Math.max(280, el.clientWidth || 480), k = Math.min(2, devicePixelRatio || 1), pune = (c) => { c.style.width = "100%"; const f = document.createElement("div"); f.append(c); el.append(f); return f; };
+    if (!(await estePDF(b))) { const i = await createImageBitmap(b), [c, x] = panza(lat * k, lat * k * i.height / i.width); x.drawImage(i, 0, 0, c.width, c.height); i.close(); el.replaceChildren(); pune(c); return; }
+    const d = await deschide(b), caut = marcheaza.filter((t) => t.length > 1); const nou = document.createDocumentFragment();
+    for (let n = 1; n <= Math.min(d.numPages, 4); n++) {
+      const p = await d.getPage(n), s = lat / p.getViewport({ scale: 1 }).width, v = p.getViewport({ scale: s * k }), [c, x] = panza(v.width, v.height); await p.render({ canvasContext: x, viewport: v, canvas: c }).promise;
+      c.style.width = "100%"; const f = document.createElement("div"); f.append(c); nou.append(f);
+      if (caut.length) for (const i of (await p.getTextContent()).items) if (i.str?.trim() && caut.some((t) => i.str.includes(t))) { const [px, py] = v.convertToViewportPoint(i.transform[4], i.transform[5]), h = (i.height || 10) * s * k, m = document.createElement("mark"); m.style.cssText = `left:${(px - 3) / v.width * 100}%;top:${(py - h) / v.height * 100}%;width:${(i.width * s * k + 6) / v.width * 100}%;height:${h * 1.25 / v.height * 100}%`; f.append(m); }
+    }
+    el.replaceChildren(nou); d.destroy?.();
+  } catch (e) { console.error(e); el.replaceChildren(Object.assign(document.createElement("p"), { textContent: "Documentul nu poate fi arătat aici. Îl poți deschide într-o filă nouă." })); }
+};
+
 /** Un extras bancar ca text; null dacă e PDF. Unele bănci folosesc încă setul de caractere vechi al Windows. */
 globalThis.tincontText = async (f) => {
   if (await estePDF(f)) return null;

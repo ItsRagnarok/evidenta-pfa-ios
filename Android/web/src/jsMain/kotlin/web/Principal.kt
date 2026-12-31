@@ -29,12 +29,12 @@ private fun ecranul(r: String): Ecran {
     val p = r.split("/"); if (p[0] != "adauga") S.dinPrimita = null
     val id = p.getOrNull(1)
     // Administratorul fără evidență proprie vede doar conturile clienților.
-    if (S.cont?.admin == true) { if (p[0] == "client") return ClientEcran(id.orEmpty()); if (p[0] == "admin" || S.evidenta == null) return AdminEcran() }
+    if (S.cont?.admin == true) { if (p[0] == "client") return if (pc) AdminEcran(true, id) else ClientEcran(id.orEmpty()); if (p[0] == "clienti-admin") return AdminEcran(true); if (p[0] == "admin" || S.evidenta == null) return AdminEcran() }
     return when (p[0]) {
-        "registru" -> RegistruEcran(id?.toIntOrNull()); "taxe" -> TaxeEcran(); "termene" -> TermeneEcran()
-        "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> SetariEcran(); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "facturi" -> FacturiEcran(); "plati" -> PlatiEcran(); "factura" -> FacturaEcran(id.orEmpty()); "facturanoua" -> FacturaNouaEcran(); "doc" -> DocumentEcran(id.orEmpty()); "docnou" -> DocumentNouEcran(id); "facturare" -> FacturareEcran(); "primita" -> PrimitaEcran(id.orEmpty()); "spv" -> LegareAnafEcran(r.substringAfter("spv/").substringBeforeLast("/"), r.substringAfterLast("/")); "produse" -> ProduseEcran(); "produs" -> ProdusEcran(id.orEmpty()); "clienti" -> ClientiEcran(); "clientf" -> ClientFacturaEcran(id.orEmpty()); "abonament" -> AbonamentEcran()
+        "registru" -> RegistruEcran(id?.toIntOrNull(), p.getOrNull(2)?.toIntOrNull()); "taxe" -> TaxeEcran(); "termene" -> TermeneEcran()
+        "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> SetariEcran(); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "facturi" -> FacturiEcran(); "primite" -> FacturiEcran("primite"); "conectare" -> ConectareEcran(); "plati" -> PlatiEcran(); "factura" -> FacturaEcran(id.orEmpty()); "facturanoua" -> FacturaNouaEcran(); "doc" -> DocumentEcran(id.orEmpty()); "docnou" -> DocumentNouEcran(id); "facturare" -> FacturareEcran(); "primita" -> if (pc) FacturiEcran("primite", id) else PrimitaEcran(id.orEmpty()); "spv" -> LegareAnafEcran(r.substringAfter("spv/").substringBeforeLast("/"), r.substringAfterLast("/")); "produse" -> ProduseEcran(); "produs" -> if (pc) ProduseEcran(id) else ProdusEcran(id.orEmpty()); "clienti" -> ClientiEcran(); "clientf" -> if (pc) ClientiEcran(id) else ClientFacturaEcran(id.orEmpty()); "abonament" -> AbonamentEcran()
         "termen" -> GhidTermen(id.orEmpty()); "inventar" -> InventarEcran(id?.toIntOrNull() ?: S.azi.an); "declaratie" -> DeclaratieEcran(id?.toIntOrNull() ?: S.an)
-        "cumfac" -> CumFacEcran(); "subiect" -> SubiectEcran(id.orEmpty())
+        "cumfac" -> CumFacEcran(); "subiect" -> if (pc) CumFacEcran(id) else SubiectEcran(id.orEmpty())
         else -> AcasaEcran()
     }
 }
@@ -42,6 +42,8 @@ private fun citesteRuta() {
     val r = window.location.hash.removePrefix("#/").ifEmpty { "acasa" }
     if (r.startsWith("intra/")) { ruta = "acasa"; ecran = null; dinEmail = r; if (S.pornita) { dinEmail = null; intraDinEmail(r) }; return }
     if (r == ruta && ecran != null) return
+    // Pe calculator, alegerea altui rând din aceeași listă schimbă doar detaliile din dreapta.
+    if (pc && ecran?.schimbat != true && ecran?.primeste(r) == true) { ruta = r; deseneaza(); return }
     if (ecran?.schimbat == true && !plecarePermisa) {
         val tinta = r
         window.location.hash = "/$ruta"
@@ -61,14 +63,15 @@ fun Fel.pagina() {
     if (S.previzualizare) div("previz") { simbol("visibility", "s mic"); t("span", null, "Așa vede ${S.cont?.email}. Datele sunt de exemplu."); e("button", null, "type" to "button") { +"Ieși"; apasa { iesiDinPrevizualizare() } } }
     when {
         !S.pornita -> div("pornire") { logo(); if (S.eroare != null) { t("p", null, S.eroare!!); buton("Încearcă din nou", plin = true) { S.eroare = null; porneste() } } else t("p", null, "Se deschide evidența ta…") }
-        S.cont == null -> intrare()
+        S.cont == null -> usa({ usaIntrare() }) { intrare() }
         S.eroareCitire != null -> div("pornire") { gol("error_outline", "Evidența nu poate fi citită", "Datele tale sunt neatinse în cont. ${S.eroareCitire}") }
         // Întâi cardul, apoi 24 de ore gratuite. Dacă plata nu trece, contul stă închis până se plătește.
-        S.abonare == StareAbonament.nou -> cardIntai()
-        !S.acces && !(ruta == "sterge" && S.evidenta != null) -> contInchis()
-        S.evidenta == null && (!S.cont!!.admin || ruta == "incepe") -> pornire()
-        else -> principal()
+        S.abonare == StareAbonament.nou -> usa({ usaCard() }) { cardIntai() }
+        !S.acces && !(ruta == "sterge" && S.evidenta != null) -> if (pc) contInchisPc() else contInchis()
+        S.evidenta == null && (!S.cont!!.admin || ruta == "incepe") -> usa({ usaPasi() }) { pornire() }
+        else -> if (pc) principalPc() else principal()
     }
+    if (Cautare.deschisa) with(Cautare) { fereastra() }
     if (S.lucreaza) div("lucru", "role" to "progressbar", "aria-label" to "Se lucrează")
     div("mesaj", "role" to "status", "aria-live" to "polite") { S.mesaj?.let { +it } }
     if (S.pornita) S.eroare?.let { x -> fereastra(Dialog(null, x, inchide = "Am înțeles"), "eroare") { S.eroare = null } } ?: S.dialog?.let { x -> fereastra(x, "dialog${x.hashCode()}") { S.dialog = null } }
@@ -116,6 +119,44 @@ private fun Fel.principal() {
     }
 }
 
+/** Submeniul facturilor. „factura” și celelalte rute ale lui țin aprins rândul potrivit. */
+private val FACTURI = listOf(Triple("Emise", "facturi", setOf("facturi", "doc", "docnou", "factura", "facturanoua")), Triple("Facturi și plăți", "plati", setOf("plati")), Triple("Primite", "primite", setOf("primite", "primita")), Triple("Clienți", "clienti", setOf("clienti", "clientf")), Triple("Produse și stoc", "produse", setOf("produse", "produs")), Triple("Setările facturilor", "facturare", setOf("facturare", "conectare", "spv")))
+private fun Fel.principalPc() {
+    val e = ecran ?: ecranul(ruta).also { ecran = it }; val r = ruta.substringBefore("/"); val c = S.cont!!
+    div("birou") {
+        e("nav", "lat2", "aria-label" to "Meniu") {
+            fun Fel.leg(t: String, i: String?, h: String, ales: Boolean, clasa: String? = null) = e("a", clasa, "href" to "#/$h", "aria-current" to if (ales) "page" else null) { if (i != null) simbol(i); t("span", null, t) }
+            e("a", "marca2", "href" to "#/acasa") { logo(); t("span", null, "ȚinCont") }
+            if (S.evidenta != null) {
+                val inFacturi = r in deFacturi || r == "facturi" || r in setOf("primite", "conectare"); val gata = S.facturare?.gata == true
+                for (f in filePC) {
+                    leg(f.nume, f.simbol, f.ruta, r == f.ruta || f == facturi && inFacturi || f.ruta == "registru" && r in setOf("adauga", "extras", "oblio") || f.ruta == "taxe" && r == "declaratie" || f.ruta == "termene" && r in setOf("termen", "inventar"))
+                    if (f == facturi && inFacturi) div("submeniu") { for ((t, h, l) in FACTURI) if (gata || h in setOf("facturi", "plati", "facturare")) if (h != "primite" || S.facturare?.anaf?.disponibil == true) leg(t, null, h, r in l) }
+                }
+            }
+            div("gol3")
+            if (c.admin) { val a = e is AdminEcran; leg("Administrare", "shield", "admin", a); if (a) div("submeniu") { leg("Panou", null, "admin", r == "admin" || r != "clienti-admin" && r != "client"); leg("Clienți", null, "clienti-admin", r == "clienti-admin" || r == "client") } }
+            if (S.evidenta != null) { leg("Cum fac?", "help_outline", "cumfac", r in setOf("cumfac", "subiect")); leg("Setări", "settings", "setari", r in setOf("setari", "abonament", "sterge")) }
+            div("om") { t("span", "bulina", (S.evidenta?.nume ?: c.email).trim().take(1).uppercase()); div { t("b", null, S.evidenta?.nume ?: "Administrator"); t("small", null, c.email) } }
+        }
+        div("corp") {
+            div("sus2") {
+                if (S.evidenta != null) e("button", "cauta3", "type" to "button") { simbol("search"); t("span", null, "Caută client, factură, sumă sau întrebare"); t("kbd", null, "Ctrl K"); apasa { if (S.acces) Cautare.deschide() } }
+                div("gol3"); ib(if (Tema.eIntunecata) "light_mode" else "dark_mode", if (Tema.eIntunecata) "Tema luminoasă" else "Tema întunecată") { Tema.alege(if (Tema.eIntunecata) "luminoasa" else "intunecata") }
+                if (S.evidenta != null) { bt("Încasare sau plată", "add", href = if (S.acces) "adauga/0" else "abonament"); if (S.facturare == null || S.facturare?.gata == true || S.firmaOblio != null) bt("Factură nouă", "note_add", "p", if (!S.acces) "abonament" else if (S.facturare?.gata == false && S.firmaOblio != null) "facturanoua" else "docnou") }
+            }
+            e("main", null, cheie = "e${e.hashCode()}") {
+                if (e !is AcasaEcran || S.evidenta?.registru?.operatiuni?.isNotEmpty() == true) e("header") {
+                    e.inapoiPc?.let { ib("arrow_back", if (e.cuRenunta) "Renunță" else "Înapoi", it) }
+                    div { t("h1", null, e.titlu); e.sub?.let { t("p", null, it) } }
+                    div("act2") { with(e) { actiuniPc() } }
+                }
+                div("cont2") { with(e) { continutPc() } }
+            }
+        }
+    }
+}
+
 fun porneste() {
     S.lucru.launch {
         try { S.improspateaza() } catch (e: Throwable) { if (e !is Refuz || e.cod != 401) { console.error(e); S.eroare = e.mesaj; deseneaza(); return@launch } }
@@ -133,5 +174,7 @@ fun main() {
     document.addEventListener("visibilitychange", {
         if (document.asDynamic().visibilityState == "visible" && S.pornita && !S.lucreaza) S.lucru.launch { try { S.improspateaza(); deseneaza(); S.verificaOblio() } catch (_: Throwable) { deseneaza() } }
     })
+    Cautare.asculta(); var eraPc = pc; fun clasa() { document.documentElement!!.classList.toggle("pc", pc) }; clasa()
+    window.addEventListener("resize", { if (pc != eraPc) { eraPc = pc; clasa(); deseneaza() } })
     porneste(); deseneaza()
 }

@@ -6,7 +6,7 @@ import { anaf, anafDes, anafSigilii } from "./anaf.js";
 import { primiteDes, primiteVechi } from "./primite.js";
 import { facturare, TABELE } from "./facturare.js";
 import { cautaFirma } from "./firma.js";
-import { EMAILURI, PRETURI, sePoate, trimite } from "./emailuri.js";
+import { EMAILURI, PRETURI, lei, sePoate, trimite, ziua } from "./emailuri.js";
 
 const ORA = 3600, ZI = 86400;
 const acum = () => Math.floor(Date.now() / 1000);
@@ -472,6 +472,13 @@ async function raspunde(cerere, env) {
     case "POST /reia": return opreste(env, c, false);
     case "POST /iesire": await env.DB.prepare("DELETE FROM sesiuni WHERE amprenta = ?").bind(c.sesiune).run(); return json({ ok: true });
     // Un telefon pierdut: rămâne conectat doar dispozitivul de pe care se cere.
+    case "GET /dispozitive": return json({ dispozitive: (await env.DB.prepare("SELECT amprenta, dispozitiv, folosita FROM sesiuni WHERE cont = ? ORDER BY folosita DESC LIMIT 50").bind(c.id).all()).results.map((s) => ({ nume: s.dispozitiv, folosita: s.folosita, acesta: s.amprenta === c.sesiune })) });
+    // Plățile și cardul, doar ce arată Stripe: ultimele patru cifre și legătura chitanței.
+    case "GET /plati": {
+      if (!c.client_stripe) return json({ plati: [], card: "" });
+      await limiteaza(env, `plati:${c.id}`, 60, ORA); const p = (await stripe(env, "GET", "charges", { customer: c.client_stripe, limit: "24" })).data.filter((y) => y.paid), k = p[0]?.payment_method_details?.card;
+      return json({ plati: p.map((y) => ({ data: ziua(y.created), ce: y.refunded ? "Întoarsă pe card" : y.amount > 10000 ? "Abonament anual" : "Abonament lunar", suma: lei(y.amount).replace(" lei", ""), chitanta: /^https:\/\/[a-z.]*stripe\.com\//.test(y.receipt_url ?? "") ? y.receipt_url : null })), card: k ? `${k.brand === "visa" ? "Visa" : k.brand === "mastercard" ? "Mastercard" : "Card"}, se termină în ${k.last4}` : "" });
+    }
     case "POST /iesire-peste-tot": return json({ iesite: (await env.DB.prepare("DELETE FROM sesiuni WHERE cont = ? AND amprenta <> ?").bind(c.id, c.sesiune).run()).meta.changes });
     case "DELETE /cont": return stergeCont(env, c);
   }

@@ -87,7 +87,7 @@ fun List<LinieFactura>.totalFactura() = totalDe { it.suma }
 /** Un document înainte de emitere. */
 data class DocumentNou(
     val tip: String, val client: ParteFactura, val linii: List<LinieFactura>, val emisa: Zi, val scadenta: Zi, val serie: String?, val moneda: String = "RON", val curs: String = "", val mentiuni: String = "", val model: String? = null,
-    val dinProforma: String? = null, val pesteStoc: Boolean = false, /** Serverul nu emite de două ori aceeași cheie. */ val cheie: String,
+    val dinProforma: String? = null, val pesteStoc: Boolean = false, /** Serverul nu emite de două ori aceeași cheie. */ val cheie: String, /** Doar pentru factura asta; lipsă înseamnă cea din setări. */ val culoare: String? = null,
 ) {
     val lipsa: String? get() = when {
         client.nume.isBlank() -> "Scrie numele clientului."
@@ -102,7 +102,7 @@ data class DocumentNou(
     fun json(ciorna: Boolean = false) = buildJsonObject {
         put("tip", tip); put("client", Json.encodeToJsonElement(ParteFactura.serializer(), client)); put("emisa", emisa.iso); put("scadenta", scadenta.iso); serie?.let { put("serie", it) }; put("moneda", moneda)
         putJsonArray("linii") { for (l in linii) addJsonObject { put("nume", l.nume.trim()); put("um", l.um); put("cant", l.cant); put("pret", l.pret); l.produs?.let { put("produs", it) } } }
-        curs.replace(',', '.').toDoubleOrNull()?.let { put("curs", it) }; put("mentiuni", mentiuni); model?.let { put("model", it) }
+        curs.replace(',', '.').toDoubleOrNull()?.let { put("curs", it) }; put("mentiuni", mentiuni); model?.let { put("model", it) }; culoare?.let { put("culoare", it) }
         if (!ciorna) { dinProforma?.let { put("dinProforma", it) }; put("pesteStoc", pesteStoc); put("cheie", cheie) }
     }.toString()
 }

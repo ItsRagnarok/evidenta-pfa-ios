@@ -49,7 +49,12 @@ async function lista(env, u, eu, x) {
   return {
     ...panou({ conturi: toate, plati, zile }, t, perioada, STARI),
     filtre: [{ cheie: "", nume: "Toate", n: toate.length }, ...Object.entries(STARI).map(([cheie, nume]) => ({ cheie, nume, n: numara((c) => c.acum === cheie) }))],
-    conturi: gasite.slice(de, de + PE_PAGINA).map((c) => ({ id: c.id, email: c.email, stare: c.acum, stareText: STARI[c.acum], detaliu: `Din ${ziua(c.creat)}` })),
+    conturi: gasite.slice(de, de + PE_PAGINA).map((c) => ({ id: c.id, email: c.email, stare: c.acum, stareText: STARI[c.acum], detaliu: `Din ${ziua(c.creat)}`, din: ziua(c.creat),
+      pana: ["activ", "proba"].includes(c.acum) && c.platit_pana > t ? ziua(c.platit_pana) : c.acum === "gratuit" ? ziua(c.proba_pana) : "", suma: c.cuCard && ["activ", "proba", "picata"].includes(c.acum) ? c.plan === "lunar" ? "29,99" : "249,99" : "" })),
+    intamplari: [
+      ...toate.slice(0, 8).map((c) => ({ la: c.creat, id: c.id, nume: c.email, ce: "Cont nou", fel: "b" })),
+      ...[...plati].sort((a, b) => b.la - a.la).slice(0, 8).map((p) => ({ la: p.la, nume: p.suma < 0 ? "Bani întorși" : "Plată primită", ce: `${p.suma < 0 ? "−" : ""}${lei(Math.abs(p.suma))}`, fel: p.suma < 0 ? "a" : "v" })),
+    ].sort((a, b) => b.la - a.la).slice(0, 8).map(({ la, ...y }) => ({ ...y, cand: cuOra(la) })),
     total: gasite.length,
   };
 }

@@ -17,6 +17,13 @@ abstract class Ecran {
     /** Se completează și se salvează: în stânga sus scrie „Renunță”, ca pe iPhone. */
     open val cuRenunta get() = false
     open fun Fel.actiuni() {}
+    /** Pe calculator: rândul de sub titlu, butoanele din dreapta și conținutul, dacă diferă de cele de pe telefon. */
+    open val sub: String? get() = null
+    open val inapoiPc: String? get() = inapoi
+    open fun Fel.actiuniPc() { actiuni() }
+    open fun Fel.continutPc() { div("ca-pe-telefon") { continut() } }
+    /** Ecranul cu listă și detalii primește ruta fără să se deschidă din nou. */
+    open fun primeste(r: String) = false
     abstract fun Fel.continut()
 }
 

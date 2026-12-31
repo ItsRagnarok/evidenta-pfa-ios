@@ -86,6 +86,9 @@ data class Evidenta(
 
     fun inventar(an: Int) = inventare?.get(an) ?: Inventar()
     fun cuInventar(i: Inventar, an: Int) = copy(inventare = inventare.orEmpty() + (an to i))
+    /** Un pas dintr-un termen, bifat pe calculator. Stă lângă termenele bifate, cu numărul pasului la capăt. */
+    fun pasGata(cheie: String) = termeneBifate?.contains(cheie) ?: false
+    fun bifeazaPas(cheie: String, gata: Boolean) = copy(termeneBifate = if (gata) termeneBifate.orEmpty() + cheie else termeneBifate.orEmpty() - cheie)
     fun esteGata(t: Termen) = termeneBifate?.contains(t.cheie) ?: false
     fun bifeaza(t: Termen, gata: Boolean) = copy(termeneBifate = if (gata) termeneBifate.orEmpty() + t.cheie else termeneBifate.orEmpty() - t.cheie)
 
