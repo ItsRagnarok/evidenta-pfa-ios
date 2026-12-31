@@ -66,11 +66,13 @@ class AcasaEcran : Ecran() {
 
     // ---- pe calculator
     override val sub get() = "${ziuaSaptamanii(S.azi)}, ${S.azi.text}"
+    /** Nimic în registru și nicio factură: urarea și cele trei porniri, fără titlu deasupra. */
+    val primaZi get() = S.evidenta?.registru?.operatiuni?.isEmpty() == true && S.netrimise.isEmpty() && S.deIncasat.isEmpty()
     private var luna: Int? = null
     override fun Fel.actiuniPc() { segmente(S.an, listOf(S.azi.an - 1, S.azi.an).map { it to "$it" }, "Anul") { S.an = it; luna = null } }
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val s = e.situatie(S.an); val x = e.taxe(S.an); val taxe = x?.total ?: Bani.zero
-        if (e.registru.operatiuni.isEmpty()) { primaZi(e); return }
+        if (primaZi) { primaZi(e); return }
         anunturi(faraFacturi = true)
         val real = e.profil.regim == Regim.real; val brut = s.venitBrut; val ramas = (if (real) s.venitNet else brut) - taxe
         fun la100(b: Bani) = if (brut <= Bani.zero) "" else "${(kotlin.math.round(b.valoare.toDouble() / brut.valoare * 1000) / 10).toString().replace('.', ',')}%"
@@ -203,7 +205,7 @@ class RegistruEcran(luna: Int?, private var ales: Int? = null) : Ecran() {
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val r = e.registru; val tt = r.totaluri(an, l); val ops = r.cronologic(an, l).reversed()
         val inc = ops.filter { it.fel.esteIncasare }; val pl = ops.filter { !it.fel.esteIncasare }; val dedus = pl.totalDe { it.dedusDirect }; fun cate(n: Int) = if (n == 1) "o operațiune" else "$n operațiuni"
-        div("cifre2") { cifra("Încasări", tt.incasari.suma, cate(inc.size), "albastru"); cifra("Plăți", tt.plati.suma, cate(pl.size), "pal"); cifra("Se scad la taxe", dedus, (tt.plati.suma - dedus).let { if (it == Bani.zero) "Toate plățile, integral" else "${it.text} lei nu se scad acum" }, "gri") }
+        div("cifre2") { cifra("Încasări", tt.incasari.suma, cate(inc.size), "albastru"); cifra("Plăți", tt.plati.suma, cate(pl.size), "pal"); if (e.profil.regim == Regim.norma) cifra("Se scad la taxe", Bani.zero, "La normă, plățile nu schimbă taxele", "gri") else cifra("Se scad la taxe", dedus, (tt.plati.suma - dedus).let { if (it == Bani.zero) "Toate plățile, integral" else "${it.text} lei nu se scad acum" }, "gri") }
         if (ops.isEmpty()) { cart { gol("inbox", "Nimic în această lună", "Adaugă o încasare sau o plată din butonul de sus ori pune extrasul bancar.") }; return }
         val c = cauta.trim().simplificat; val lista = (if (fel == 1) inc else if (fel == 2) pl else ops).filter { c.isEmpty() || c in it.explicatie.simplificat || c in it.document.simplificat || c in it.suma.text }
         val o = ops.firstOrNull { it.id == ales } ?: ops.firstOrNull { it.cereFactura && !r.esteStornata(it.id) && it.id !in S.documente } ?: ops.first()
@@ -227,7 +229,7 @@ class RegistruEcran(luna: Int?, private var ales: Int? = null) : Ecran() {
         div("cap3") { div { t("h2", null, o.explicatie); t("p", null, "${if (o.fel.esteIncasare) "Încasare" else "Plată"} ${if (o.mod == Mod.banca) "prin bancă" else "în numerar"}, ${o.data.text}") } }
         div("suma3") { +(if (plus) "" else "−"); sumaMare(o.suma.abs, "m40") }
         if (!doc && o.cereFactura && !st) zona("Lipsește factura", "Trage aici PDF-ul sau poza. Fără ea, plata nu e cheltuială.", "Alege fișierul", "application/pdf,image/*", "urgent") { ataseaza(o.id, it) }
-        perechi(listOfNotNull("Document" to o.document, "Categorie" to felul(o), if (o.fel.esteIncasare) null else "Se scade" to when (o.fel) { is FelOperatiune.Cheltuiala -> if (o.dedusDirect == o.suma) "${o.suma.text} lei, integral" else "${o.dedusDirect.text} lei"; else -> if (o.categorie == Categorie.echipament) "Treptat, prin amortizare" else "Nu se scade" }, if (o.fel.esteIncasare) null else "Furnizor din" to ORIGINI.first { it.first == o.origine }.second, if (st) "Stare" to "Stornată" else null))
+        perechi(listOfNotNull("Document" to o.document, "Categorie" to felul(o), if (o.fel.esteIncasare) null else "Se scade" to if (S.evidenta!!.profil.regim == Regim.norma) "Nu, la normă de venit" else when (val y = o.fel) { is FelOperatiune.Cheltuiala -> if (y.deducere == Deducere.ProtocolLimitat) "În limita de protocol a anului" else if (o.dedusDirect == o.suma) "${o.suma.text} lei, integral" else "${o.dedusDirect.text} lei"; else -> if (o.categorie == Categorie.echipament) "Treptat, prin amortizare" else "Nu se scade" }, if (o.fel.esteIncasare) null else "Furnizor din" to ORIGINI.first { it.first == o.origine }.second, if (st) "Stare" to "Stornată" else null))
         div("butoane2") {
             if (doc) bt("Vezi documentul", "attach_file") { Export.document(o.id) }
             if (r.sePoateModifica(o.id)) bt("Modifică", "edit", href = "adauga/${o.id}")

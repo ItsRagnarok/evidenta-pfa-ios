@@ -26,7 +26,7 @@ fun gataEcran(r: String) { plecarePermisa = true; if (r == ruta) { plecarePermis
 fun uitaEcranul() { ecran = null; plecarePermisa = false }
 
 private fun ecranul(r: String): Ecran {
-    val p = r.split("/"); if (p[0] != "adauga") S.dinPrimita = null
+    val p = r.split("/"); if (p[0] != "adauga") S.dinPrimita = null; if (p[0] != "docnou") { S.tipNou = null; S.pentruIncasare = null }
     val id = p.getOrNull(1)
     // Administratorul fără evidență proprie vede doar conturile clienților.
     if (S.cont?.admin == true) { if (p[0] == "client") return if (pc) AdminEcran(true, id) else ClientEcran(id.orEmpty()); if (p[0] == "clienti-admin") return AdminEcran(true); if (p[0] == "admin" || S.evidenta == null) return AdminEcran() }
@@ -71,7 +71,7 @@ fun Fel.pagina() {
         S.evidenta == null && (!S.cont!!.admin || ruta == "incepe") -> usa({ usaPasi() }) { pornire() }
         else -> if (pc) principalPc() else principal()
     }
-    if (Cautare.deschisa) with(Cautare) { fereastra() }
+    if (Cautare.deschisa && S.evidenta != null) with(Cautare) { fereastra() }
     if (S.lucreaza) div("lucru", "role" to "progressbar", "aria-label" to "Se lucrează")
     div("mesaj", "role" to "status", "aria-live" to "polite") { S.mesaj?.let { +it } }
     if (S.pornita) S.eroare?.let { x -> fereastra(Dialog(null, x, inchide = "Am înțeles"), "eroare") { S.eroare = null } } ?: S.dialog?.let { x -> fereastra(x, "dialog${x.hashCode()}") { S.dialog = null } }
@@ -146,7 +146,7 @@ private fun Fel.principalPc() {
                 if (S.evidenta != null) { bt("Încasare sau plată", "add", href = if (S.acces) "adauga/0" else "abonament"); if (S.facturare == null || S.facturare?.gata == true || S.firmaOblio != null) bt("Factură nouă", "note_add", "p", if (!S.acces) "abonament" else if (S.facturare?.gata == false && S.firmaOblio != null) "facturanoua" else "docnou") }
             }
             e("main", null, cheie = "e${e.hashCode()}") {
-                if (e !is AcasaEcran || S.evidenta?.registru?.operatiuni?.isNotEmpty() == true) e("header") {
+                if (e !is AcasaEcran || !e.primaZi) e("header") {
                     e.inapoiPc?.let { ib("arrow_back", if (e.cuRenunta) "Renunță" else "Înapoi", it) }
                     div { t("h1", null, e.titlu); e.sub?.let { t("p", null, it) } }
                     div("act2") { with(e) { actiuniPc() } }
@@ -175,6 +175,9 @@ fun main() {
         if (document.asDynamic().visibilityState == "visible" && S.pornita && !S.lucreaza) S.lucru.launch { try { S.improspateaza(); deseneaza(); S.verificaOblio() } catch (_: Throwable) { deseneaza() } }
     })
     Cautare.asculta(); var eraPc = pc; fun clasa() { document.documentElement!!.classList.toggle("pc", pc) }; clasa()
-    window.addEventListener("resize", { if (pc != eraPc) { eraPc = pc; clasa(); deseneaza() } })
+    window.addEventListener("resize", { if (pc != eraPc) { eraPc = pc; clasa()
+        // Listele au altă așezare și alte date pe calculator: se deschid din nou, dacă nu e nimic nesalvat în ele.
+        if (ecran?.schimbat != true && ecran.let { it is FacturiEcran || it is ClientiEcran || it is ProduseEcran || it is CumFacEcran || it is AdminEcran || it is ProdusEcran || it is ClientFacturaEcran || it is PrimitaEcran || it is SubiectEcran || it is ClientEcran }) ecran = null
+        deseneaza() } })
     porneste(); deseneaza()
 }

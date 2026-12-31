@@ -87,12 +87,14 @@ object Cautare {
     private var facturi: List<DocumentFactura>? = null; private var clienti: List<ParteFactura>? = null
     private class R(val simbol: String, val titlu: String, val detaliu: String, val suma: String, val ruta: String)
     fun deschide() { if (S.evidenta == null || S.previzualizare) return; deschisa = true; text = ""; ales = 0; deseneaza()
-        if (S.facturare?.gata != false) S.lucru.launch { try { if (S.facturare == null) S.iaFacturare(); if (S.facturare?.gata == true) { facturi = DocumentFactura.lista(Server.brut("GET", "/facturi").text().await()).first; clienti = clientii(); deseneaza() } } catch (_: Throwable) { } } }
+        if (S.facturare?.gata != false) S.lucru.launch { val cont = S.cont?.id; try { if (S.facturare == null) S.iaFacturare(); if (S.facturare?.gata == true) { val f = DocumentFactura.lista(Server.brut("GET", "/facturi").text().await()).first; val c = clientii(); if (S.cont?.id == cont) { facturi = f; clienti = c; deseneaza() } } } catch (_: Throwable) { } } }
     fun inchide() { deschisa = false; deseneaza() }
+    /** La ieșirea din cont nu rămâne nimic din facturile și clienții lui. */
+    fun uita() { deschisa = false; text = ""; ales = 0; facturi = null; clienti = null }
     private fun gasite(): List<Pair<String, List<R>>> {
         val c = text.trim().simplificat; if (c.length < 2) return listOf("Mergi la" to ECRANE.take(6))
         fun are(vararg s: String) = s.any { c in it.simplificat }
-        val e = S.evidenta!!
+        val e = S.evidenta ?: return emptyList()
         return listOf(
             "Facturi" to facturi.orEmpty().filter { are(it.document, it.client, Bani(it.total).text) }.take(4).map { R("description", "${it.document}, ${it.client}", it.eticheta(S.azi) ?: it.numeTip, Bani(it.total).text, "doc/${it.id}") },
             "Clienți" to clienti.orEmpty().filter { are(it.nume, it.cui) }.take(3).map { R("account_circle", it.nume, it.detaliu, "", "clientf/${it.id}") },
@@ -106,7 +108,7 @@ object Cautare {
         nod.aparut = { if (!it.hasAttribute("open")) it.asDynamic().showModal() }
         la("cancel") { it.preventDefault(); inchide() }; la("click") { if (it.target == it.currentTarget) inchide() }
         val g = gasite(); val tot = g.flatMap { it.second }; if (ales >= tot.size) ales = 0
-        fun mergi(r: R) { inchide(); if (r.ruta in setOf("docnou", "adauga/0", "extras", "oblio") && !S.acces) du("abonament") else du(r.ruta) }
+        fun mergi(r: R) { inchide(); if (r.ruta in setOf("docnou", "adauga/0", "extras", "oblio") && !S.acces) du("abonament") else du(if (r.ruta == "docnou" && S.facturare?.gata == false && S.firmaOblio != null) "facturanoua" else r.ruta) }
         e("label") { simbol("search"); e("input", null, "type" to "text", "aria-label" to "Caută peste tot", "placeholder" to "Client, factură, sumă sau întrebare", "autocomplete" to "off") {
             nod.valoare = text; nod.aparut = { (it as HTMLInputElement).focus() }; la("input") { text = (it.target as HTMLInputElement).value; ales = 0 }
             la("keydown") { ev -> when ((ev as KeyboardEvent).key) { "ArrowDown" -> { ev.preventDefault(); if (tot.isNotEmpty()) ales = (ales + 1) % tot.size }; "ArrowUp" -> { ev.preventDefault(); if (tot.isNotEmpty()) ales = (ales + tot.size - 1) % tot.size }; "Enter" -> tot.getOrNull(ales)?.let { ev.preventDefault(); mergi(it) } } }

@@ -114,7 +114,7 @@ data class DocumentNou(
     val id: String, val tip: String, val serie: String, val numar: String, val document: String, val emisa: String, val scadenta: String? = null, val client: String, val total: Long, val moneda: String = "RON", val rest: Long = 0, val stare: String, val trimisa: TrimisFactura? = null,
     /** A ajuns la ANAF; null dacă documentul nu merge în e-Factura. */ val spv: Boolean? = null,
     /** Drumul prin aplicație: detrimis, trimite, prelucrare, nesigur, ok, nok. */ val anaf: String? = null, val anafEroare: String? = null,
-    /** Nu mai avem de unde afla răspunsul: omul se uită în SPV și bifează singur. */ val anafManual: Boolean = false, val direct: TrimisaDirect? = null,
+    /** Nu mai avem de unde afla răspunsul: omul se uită în SPV și bifează singur. */ val anafManual: Boolean = false, val direct: TrimisaDirect? = null, /** CUI-ul clientului; gol la persoane și la un server mai vechi. */ val cui: String = "",
 ) {
     val numeTip get() = NUME[tip] ?: tip
     val suma get() = Bani(total).text + if (moneda == "RON") " lei" else " $moneda"

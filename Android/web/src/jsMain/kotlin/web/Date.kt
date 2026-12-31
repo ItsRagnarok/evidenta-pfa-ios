@@ -97,7 +97,7 @@ object S {
     private var alCatelea = 0
     fun spune(t: String) { mesaj = t; val n = ++alCatelea; deseneaza(); lucru.launch { delay(3_500); if (n == alCatelea) { mesaj = null; deseneaza() } } }
 
-    fun iesit() { dinPrimita = null; laPrimite = false; tipNou = null; pentruIncasare = null; cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
+    fun iesit() { Cautare.uita(); dinPrimita = null; laPrimite = false; tipNou = null; pentruIncasare = null; cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
     fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true, c["id"]?.jsonPrimitive?.contentOrNull); if (!previzualizare) anuntaFilele() }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */

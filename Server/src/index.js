@@ -476,7 +476,9 @@ async function raspunde(cerere, env) {
     // Plățile și cardul, doar ce arată Stripe: ultimele patru cifre și legătura chitanței.
     case "GET /plati": {
       if (!c.client_stripe) return json({ plati: [], card: "" });
-      await limiteaza(env, `plati:${c.id}`, 60, ORA); const p = (await stripe(env, "GET", "charges", { customer: c.client_stripe, limit: "24" })).data.filter((y) => y.paid), k = p[0]?.payment_method_details?.card;
+      await limiteaza(env, `plati:${c.id}`, 60, ORA); const p = (await stripe(env, "GET", "charges", { customer: c.client_stripe, limit: "24" })).data.filter((y) => y.paid);
+      // Cardul de pe abonament, nu cel de la ultima plată: omul îl poate schimba între timp.
+      let k = p[0]?.payment_method_details?.card; if (c.abonament) try { const s = await stripe(env, "GET", `subscriptions/${encodeURIComponent(c.abonament)}`, { "expand[0]": "default_payment_method", "expand[1]": "customer.invoice_settings.default_payment_method" }); k = s.default_payment_method?.card ?? s.customer?.invoice_settings?.default_payment_method?.card ?? k; } catch { /* rămâne cardul ultimei plăți */ }
       return json({ plati: p.map((y) => ({ data: ziua(y.created), ce: y.refunded ? "Întoarsă pe card" : y.amount > 10000 ? "Abonament anual" : "Abonament lunar", suma: lei(y.amount).replace(" lei", ""), chitanta: /^https:\/\/[a-z.]*stripe\.com\//.test(y.receipt_url ?? "") ? y.receipt_url : null })), card: k ? `${k.brand === "visa" ? "Visa" : k.brand === "mastercard" ? "Mastercard" : "Card"}, se termină în ${k.last4}` : "" });
     }
     case "POST /iesire-peste-tot": return json({ iesite: (await env.DB.prepare("DELETE FROM sesiuni WHERE cont = ? AND amprenta <> ?").bind(c.id, c.sesiune).run()).meta.changes });

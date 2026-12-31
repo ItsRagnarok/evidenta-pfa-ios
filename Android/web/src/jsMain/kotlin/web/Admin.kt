@@ -41,7 +41,7 @@ class AdminEcran(private val listaPc: Boolean = false, private var ales: String?
         if (S.evidenta == null) cart("Contul tău") { div("butoane2") { bt("Fac și evidența mea", "edit_note", "p", "incepe"); bt("Ieși din cont", "logout") { S.fa { iesi() } } } }
     }
     private fun Fel.clientiPc(d: JsonObject) {
-        val a = conturi.firstOrNull { it.text("id") == ales }?.text("id") ?: ales ?: conturi.firstOrNull()?.text("id"); if (a != null && fisa?.id != a) fisa = ClientEcran(a) { ales = null; fisa = null; ia(); if (window.location.hash != "#/clienti-admin") du("clienti-admin") }
+        val a = conturi.firstOrNull { it.text("id") == ales }?.text("id") ?: ales ?: conturi.firstOrNull()?.text("id"); if (a != null && fisa?.id != a) fisa = ClientEcran(a, { ia() }) { ia(); ales = null; fisa = null; if (window.location.hash != "#/clienti-admin") du("clienti-admin") }
         doua2("lat-mic", {
             cart { div("unelte") { cauta2("Caută după email", cauta) { v -> cauta = v; cautare?.cancel(); cautare = S.lucru.launch { delay(350); try { ia() } catch (e: Refuz) { S.eroare = e.mesaj } catch (e: EroareCuMesaj) { S.eroare = e.mesaj }; deseneaza() } } }
                 div("filtre", "role" to "radiogroup", "aria-label" to "Starea contului") { for (f in d.lista("filtre")) if (f.text("n") != "0" || f.text("cheie") == stareAleasa || f.text("cheie") == "") e("button", null, "type" to "button", "role" to "radio", "aria-checked" to "${f.text("cheie") == stareAleasa}") { +"${f.text("nume")} ${f.text("n")}"; apasa { stareAleasa = f.text("cheie"); S.fa { ia() } } } }
@@ -112,7 +112,7 @@ class AdminEcran(private val listaPc: Boolean = false, private var ales: String?
 }
 
 /** Contul unui client: abonamentul, plățile și ce poți face cu el. */
-class ClientEcran(val id: String, private val sters: suspend () -> Unit = {}) : Ecran() {
+class ClientEcran(val id: String, private val schimbata: suspend () -> Unit = {}, private val sters: suspend () -> Unit = {}) : Ecran() {
     override val titlu get() = date?.text("email") ?: "Client"
     override val inapoi = "admin"
     private var date: JsonObject? = null
@@ -135,11 +135,11 @@ class ClientEcran(val id: String, private val sters: suspend () -> Unit = {}) : 
         campText("Câte zile, de acum", zile, "text", "inputmode" to "numeric", "maxlength" to "4") { zile = it.filter { c -> c in '0'..'9' } }
         div("filtre") { for (n in listOf(1, 2, 3, 7, 30)) e("button", null, "type" to "button", "aria-pressed" to "${zile == "$n"}") { +if (n == 1) "1 zi" else if (n < 20) "$n zile" else "$n de zile"; apasa { zile = "$n"; deseneaza() } } }
         val n = zile.toIntOrNull(); val bun = n != null && n in z.text("min").toInt()..z.text("max").toInt()
-        randText("Salvează zilele", "event_available", activ = bun && !S.lucreaza) { S.fa { val r = Server.cere("POST", "/admin/actiune", corp("id" to id, "cheie" to "gratuit-$n")); ia(); S.spune(r.text("mesaj")) } }
+        randText("Salvează zilele", "event_available", activ = bun && !S.lucreaza) { S.fa { val r = Server.cere("POST", "/admin/actiune", corp("id" to id, "cheie" to "gratuit-$n")); ia(); schimbata(); S.spune(r.text("mesaj")) } }
     }
     private fun fa(a: JsonObject) = confirma("${a.text("nume")}?", a.text("intrebare"), a.text("nume"), a.text("periculos") == "true") { S.fa {
         val r = Server.cere("POST", "/admin/actiune", corp("id" to id, "cheie" to a.text("cheie")))
-        S.spune(r.text("mesaj")); if (a.text("cheie") == "sterge") { if (pc) sters() else gataEcran("admin") } else ia()
+        S.spune(r.text("mesaj")); if (a.text("cheie") == "sterge") { if (pc) sters() else gataEcran("admin") } else { ia(); schimbata() }
     } }
     override fun Fel.continut() {
         if (!pornit) { pornit = true; S.laDeschidere { ia() } }
