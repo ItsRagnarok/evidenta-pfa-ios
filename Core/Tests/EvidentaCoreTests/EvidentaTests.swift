@@ -167,6 +167,25 @@ final class EvidentaTests: XCTestCase {
         XCTAssertTrue(d.esteGata(t)); XCTAssertEqual(d.inventar(an: 2026), i); e.bifeaza(t, gata: false); XCTAssertFalse(e.esteGata(t))
     }
 
+    /// Pașii bifați stau lângă termene, sub „cheie#n”, exact ca în Kotlin. O evidență veche, fără bife, se citește la fel.
+    func testPasiiBifati() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real)); let t = e.termene(anVenit: 2026).first { $0.fel == .d212 }!
+        XCTAssertFalse(e.pasGata("\(t.cheie)#0")); e.bifeazaPas("\(t.cheie)#0", gata: true); e.bifeazaPas("\(t.cheie)#2", gata: true); XCTAssertFalse(e.esteGata(t))
+        let d = try JSONDecoder().decode(Evidenta.self, from: JSONEncoder().encode(e)); XCTAssertTrue(d.pasGata("d212-2027-05-25#0")); XCTAssertFalse(d.pasGata("d212-2027-05-25#1")); XCTAssertTrue(d.pasGata("d212-2027-05-25#2"))
+        e.bifeazaPas("\(t.cheie)#0", gata: false); XCTAssertFalse(e.pasGata("\(t.cheie)#0")); XCTAssertTrue(e.pasGata("\(t.cheie)#2"))
+        // Cum scrie Kotlin aceeași evidență: o listă de texte.
+        var j = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(e)) as? [String: Any]); XCTAssertEqual(j["termeneBifate"] as? [String], ["d212-2027-05-25#2"])
+        j["termeneBifate"] = ["d212-2027-05-25", "d212-2027-05-25#1"]; let k = try JSONDecoder().decode(Evidenta.self, from: JSONSerialization.data(withJSONObject: j)); XCTAssertTrue(k.esteGata(t)); XCTAssertTrue(k.pasGata("\(t.cheie)#1"))
+        j["termeneBifate"] = nil; XCTAssertFalse(try JSONDecoder().decode(Evidenta.self, from: JSONSerialization.data(withJSONObject: j)).pasGata("\(t.cheie)#1"))
+    }
+    /// Cât scad taxele dacă mai cheltui: aceleași sume ca la o plată adevărată. Plus lunile, pentru graficul de pe Acasă.
+    func testCeArFiDaca() throws {
+        var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real)); try e.incasare(data: Zi(2026, 1, 5), document: "F1", explicatie: "", suma: .lei(120_000), mod: .banca); try e.incasare(data: Zi(2026, 1, 6), document: "F2", explicatie: "", suma: .lei(50), mod: .banca, esteVenit: false)
+        XCTAssertEqual(e.taxeleCu(an: 2026, inPlus: .zero), e.taxe(an: 2026)?.total); let inainte = try XCTUnwrap(e.taxeleCu(an: 2026, inPlus: .lei(5_000)))
+        let id = try e.plata(data: Zi(2026, 3, 5), document: "B1", explicatie: "", suma: .lei(10_000), mod: .banca, categorie: .auto); XCTAssertEqual(e.taxe(an: 2026)?.total, inainte); XCTAssertEqual(e.registru.operatiuni.first { $0.id == id }?.dedusDirect, .lei(5_000))
+        let l = e.peLuni(an: 2026); XCTAssertEqual(l.count, 12); XCTAssertEqual(l[0].incasat, .lei(120_000)); XCTAssertEqual(l[2].cheltuit, .lei(10_000)); XCTAssertEqual(l[1].incasat, .zero)
+        e.profil.regim = .norma; XCTAssertNil(e.taxeleCu(an: 2026, inPlus: .lei(1)))
+    }
     func testIntreprindereFamiliala() throws {
         var e = Evidenta(nume: "Test IF", profil: .init(forma: .if, regim: .real))
         try e.incasare(data: Zi(2026, 3, 1), document: "F", explicatie: "", suma: .lei(100_000), mod: .banca)

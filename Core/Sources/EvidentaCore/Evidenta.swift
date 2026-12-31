@@ -33,6 +33,15 @@ public struct Evidenta: Codable, Sendable {
         if gata { termeneBifate?.insert(t.cheie) } else { termeneBifate?.remove(t.cheie) }
     }
 
+    /// Un pas dintr-un termen, bifat separat. Stă lângă termenele bifate, cu numărul pasului la capăt: „cheie#0”. La fel ca în Kotlin.
+    public func pasGata(_ cheie: String) -> Bool { termeneBifate?.contains(cheie) ?? false }
+    public mutating func bifeazaPas(_ cheie: String, gata: Bool) {
+        termeneBifate = termeneBifate ?? []
+        if gata { termeneBifate?.insert(cheie) } else { termeneBifate?.remove(cheie) }
+    }
+    /// Bifele sunt o mulțime, iar ordinea lor în fișier se schimbă de la o scriere la alta, deci se compară separat.
+    func fel() -> (bife: Set<String>, rest: Evidenta) { var e = self; e.termeneBifate = nil; return (termeneBifate ?? [], e) }
+
     public var angajari: [Angajare] {
         get { locuriDeMunca ?? [] }
         set { locuriDeMunca = newValue }

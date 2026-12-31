@@ -15,11 +15,13 @@ final class FacturareTests: XCTestCase {
     func testDocumentulEmis() throws {
         let b = Data(document.utf8), f = try JSONDecoder().decode(DocumentFactura.self, from: b), d = try JSONDecoder().decode(DetaliiFactura.self, from: b)
         XCTAssertEqual(f.suma, "2.837,50 lei"); XCTAssertEqual(f.eticheta(Zi(2026, 12, 23)), "Întârzie 3 zile"); XCTAssertEqual(f.eticheta(Zi(2026, 12, 21)), "Întârzie o zi"); XCTAssertEqual(f.numeTip, "Factură"); XCTAssertEqual(d.continut.linii.totalFactura, Bani(283_750)); XCTAssertEqual(d.continut.client.detaliu, "CUI RO10000008, Cluj-Napoca"); XCTAssertEqual(d.incasari[0].suma, 200_000); XCTAssertNil(d.stornata)
+        XCTAssertNil(f.cui); XCTAssertEqual(try JSONDecoder().decode(DocumentFactura.self, from: Data(document.replacingOccurrences(of: #""client":"Studio Nord SRL","total""#, with: #""client":"Studio Nord SRL","cui":"RO10000008","total""#).utf8)).cui, "RO10000008")
     }
     func testDocumentulNou() throws {
         var c = ParteFactura(nume: "Studio Nord SRL", cui: "RO10000008", oras: "Cluj-Napoca"); c.adresa = "Str. 1"; c.judet = "CJ"
         var n = DocumentNou(tip: "factura", client: c, linii: [LinieFactura(nume: "Site", um: "serv", cant: 1500, pret: 200)], emisa: Zi(2026, 12, 23), scadenta: Zi(2027, 1, 2), serie: "TC", cheie: "cheie-1"); n.curs = "5,0123"
         XCTAssertNil(n.lipsa); let j = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(n)) as? [String: Any]); XCTAssertEqual(j["scadenta"] as? String, "2027-01-02"); XCTAssertEqual(j["curs"] as? Double, 5.0123); XCTAssertEqual(((j["linii"] as? [[String: Any]])?[0]["cant"] as? NSNumber)?.int64Value, 1500); XCTAssertEqual(j["cheie"] as? String, "cheie-1")
+        XCTAssertNil(j["culoare"]); var colorat = n; colorat.culoare = "#0f766e"; XCTAssertEqual((try JSONSerialization.jsonObject(with: JSONEncoder().encode(colorat)) as? [String: Any])?["culoare"] as? String, "#0f766e")
         func cu(_ f: (inout DocumentNou) -> Void) -> String? { var x = n; f(&x); return x.lipsa }
         for (x, m) in [(cu { $0.client = ParteFactura() }, "numele"), (cu { $0.client.cui = "10000009" }, "CUI"), (cu { $0.client.oras = " " }, "adresa clientului"), (cu { $0.client.judet = "B"; $0.client.oras = "București" }, "sectorul"), (cu { $0.linii = [] }, "cel puțin"), (cu { $0.linii[0].nume = " " }, "ce vinzi"), (cu { $0.linii[0].pret = 0 }, "prețul"), (cu { $0.scadenta = Zi(2026, 12, 1) }, "înaintea")] { XCTAssertTrue(x?.contains(m) == true, m) }
         XCTAssertNil(cu { $0.client = ParteFactura(nume: "Ion", cui: "1900101410011", oras: "Sector 1"); $0.client.adresa = "Str. 1"; $0.client.judet = "B" }); XCTAssertNil(cu { $0.client = ParteFactura(nume: "GmbH", cui: "DE123456789"); $0.client.tara = "DE" })

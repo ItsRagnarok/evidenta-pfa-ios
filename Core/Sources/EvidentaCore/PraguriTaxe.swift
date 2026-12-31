@@ -29,6 +29,20 @@ extension Evidenta {
         else { l.append(prag("Plafon CASS", r.plafonCASS, total < r.salarii(r.plafonCASS) ? "Peste el, CASS nu mai crește." : "L-ai atins. CASS nu mai crește.")) }
         return l
     }
+    /// Taxele anului dacă s-ar mai scădea o sumă. Doar la sistem real.
+    public func taxeleCu(an: Int, inPlus: Bani) -> Bani? {
+        guard profil.regim == .real, let reguli = ReguliFiscale.pentru(an) else { return nil }
+        var p = persoana; p.salarii = salarii(an: an)
+        return CalculTaxe.sistemReal(net: (situatie(an: an).venitNet - inPlus).procent(Int64(cota)), pierderi: pierderi, persoana: p, reguli: reguli).total
+    }
+    /// Cât s-a încasat și cât s-a cheltuit în fiecare lună, din ianuarie în decembrie.
+    public func peLuni(an: Int) -> [(incasat: Bani, cheltuit: Bani)] {
+        var l = Array(repeating: (incasat: Bani.zero, cheltuit: Bani.zero), count: 12)
+        for o in registru.cronologic(an: an) {
+            if o.fel == .venit { l[o.data.luna - 1].incasat += o.suma } else if case .cheltuiala = o.fel { l[o.data.luna - 1].cheltuit += o.suma }
+        }
+        return l
+    }
     /// Tot ce a încasat activitatea, din toți anii din registru.
     public var incasatTotal: Bani { registru.operatiuni.reduce(.zero) { $1.fel == .venit ? $0 + $1.suma : $0 } }
     /// Rândul de sub suma anului, pe Acasă.

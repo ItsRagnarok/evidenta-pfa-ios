@@ -34,6 +34,18 @@ public struct Operatiune: Codable, Sendable, Equatable, Identifiable {
     public let sursa: String?
 }
 
+extension Operatiune {
+    /// Cât se scade direct din plată. Protocolul se calculează pe an, iar amortizarea pe luni, deci aici nu apar.
+    public var dedusDirect: Bani {
+        switch fel {
+        case .cheltuiala(.integral): suma
+        case .cheltuiala(.parteActivitate(let p)): suma.procent(Int64(p))
+        case .cheltuiala(.autoMixt): suma.procent(50)
+        default: .zero
+        }
+    }
+}
+
 public enum Origine: String, Codable, Sendable, CaseIterable { case romania, ue, afaraUE }
 
 public enum EroareRegistru: Error, Equatable {

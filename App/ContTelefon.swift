@@ -27,12 +27,13 @@ import EvidentaCore
         let c = URLSessionConfiguration.ephemeral   // fără cache, fără cookie-uri pe disc
         c.urlCache = nil; c.httpCookieStorage = nil; c.timeoutIntervalForRequest = 60
         let s = URLSession(configuration: c, delegate: FaraRedirectionari(), delegateQueue: nil)
-        return { metoda, cale, corp, tip, token in
+        return { metoda, cale, corp, tip, token, cont in
             guard let u = URL(string: server + cale) else { throw URLError(.badURL) }
             var r = URLRequest(url: u)
             r.httpMethod = metoda; r.httpBody = corp
             if corp != nil { r.setValue(tip, forHTTPHeaderField: "Content-Type") }
             if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            if let cont { r.setValue(cont, forHTTPHeaderField: "X-Cont") }
             let (d, h) = try await s.data(for: r)
             return ((h as? HTTPURLResponse)?.statusCode ?? 0, d)
         }

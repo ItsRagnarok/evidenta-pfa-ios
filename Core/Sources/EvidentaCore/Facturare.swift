@@ -100,6 +100,8 @@ extension [LinieFactura] { public var totalFactura: Bani { reduce(.zero) { $0 + 
 /// Un document înainte de emitere.
 public struct DocumentNou: Encodable, Sendable {
     public var tip: String, client: ParteFactura, linii: [LinieFactura], emisa: Zi, scadenta: Zi, serie: String?, moneda = "RON", curs = "", mentiuni = "", model: String?, dinProforma: String?, pesteStoc = false
+    /// Culoarea doar pentru documentul acesta; fără ea rămâne cea din setări.
+    public var culoare: String?
     /// Serverul nu emite de două ori aceeași cheie.
     public var cheie: String
     public init(tip: String, client: ParteFactura, linii: [LinieFactura], emisa: Zi, scadenta: Zi, serie: String?, cheie: String) { self.tip = tip; self.client = client; self.linii = linii; self.emisa = emisa; self.scadenta = scadenta; self.serie = serie; self.cheie = cheie }
@@ -112,11 +114,11 @@ public struct DocumentNou: Encodable, Sendable {
         if linii.totalFactura <= .zero { return "Scrie prețul." }
         return scadenta < emisa ? "Data plății nu poate fi înaintea facturii." : nil
     }
-    private enum Chei: String, CodingKey { case tip, client, linii, emisa, scadenta, serie, moneda, curs, mentiuni, model, dinProforma, pesteStoc, cheie }
+    private enum Chei: String, CodingKey { case tip, client, linii, emisa, scadenta, serie, moneda, curs, mentiuni, model, dinProforma, pesteStoc, cheie, culoare }
     public func encode(to e: any Encoder) throws {
         var c = e.container(keyedBy: Chei.self)
         try c.encode(tip, forKey: .tip); try c.encode(client, forKey: .client); try c.encode(linii, forKey: .linii); try c.encode(emisa.iso, forKey: .emisa); try c.encode(scadenta.iso, forKey: .scadenta); try c.encodeIfPresent(serie, forKey: .serie); try c.encode(moneda, forKey: .moneda)
-        try c.encodeIfPresent(Double(curs.replacingOccurrences(of: ",", with: ".")), forKey: .curs); try c.encode(mentiuni, forKey: .mentiuni); try c.encodeIfPresent(model, forKey: .model); try c.encodeIfPresent(dinProforma, forKey: .dinProforma); try c.encode(pesteStoc, forKey: .pesteStoc); try c.encode(cheie, forKey: .cheie)
+        try c.encodeIfPresent(Double(curs.replacingOccurrences(of: ",", with: ".")), forKey: .curs); try c.encode(mentiuni, forKey: .mentiuni); try c.encodeIfPresent(model, forKey: .model); try c.encodeIfPresent(dinProforma, forKey: .dinProforma); try c.encode(pesteStoc, forKey: .pesteStoc); try c.encode(cheie, forKey: .cheie); try c.encodeIfPresent(culoare, forKey: .culoare)
     }
 }
 
@@ -129,6 +131,8 @@ public struct DocumentFactura: Decodable, Equatable, Sendable, Identifiable, Has
     public let anaf: String?, anafEroare: String?
     /// Nu mai avem de unde afla răspunsul: omul se uită în SPV și bifează singur.
     public let anafManual: Bool?
+    /// CUI-ul clientului; gol la persoane, lipsește la un server mai vechi.
+    public let cui: String?
     /// Se poate bifa că factura e la ANAF.
     public var sePoateBifa: Bool { spv != nil && ([nil, "nok", "detrimis"].contains(anaf) || anafManual == true) }
     /// Unde e factura pe drumul spre ANAF, pe scurt; nil dacă nu a plecat din aplicație.
