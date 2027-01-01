@@ -805,7 +805,8 @@ final class Capturi: XCTestCase {
         // Banii intrați din extras fără factură: factura se face din ei, rămâne plătită, iar încasarea îi ia numărul
         adauga(a, "Extras bancar"); try cer(a.buttons["importa-extras"].waitForExistence(timeout: 30)); let sn = a.buttons["Importă Studio Nord SRL"].firstMatch; la(a, sn); try cer(sn.exists, "încasarea din extras"); sn.tap(); try apas("importa-extras"); try cer(a.buttons["importa-extras"].waitForNonExistence(timeout: 30))
         fila(a, "Facturi"); try parte("Plăți"); try astept("Încasări fără factură", 60); let fa = buton(a, "Fă factura"); la(a, fa); try cer(fa.exists, "nu se poate face factura"); captura("FacturiPlati-banca"); fa.tap(); try astept("Pentru încasarea de 6.500,00 lei", 60); try clientul(); try apas("rand-"); pune("Produs sau serviciu", "Avans proiect"); try apas("Gata"); try astept("factura rămâne plătită"); captura("FacturaNoua-din-banca"); try emite("TC 0017"); let pp = el(a, "Prin bancă"); _ = pp.waitForExistence(timeout: 20); la(a, pp); try cer(pp.exists, "plata nu e pe factură"); a.navigationBars.buttons["Gata"].tap()
-        fila(a, "Registru"); _ = a.buttons["Luna precedentă"].waitForExistence(timeout: 20)
+        // După import, registrul e pe luna din extras; apăsat din nou, fila duce la luna de azi.
+        fila(a, "Registru"); _ = a.buttons["Luna precedentă"].waitForExistence(timeout: 20); fila(a, "Registru"); sleep(1)
         /// Caută în luna de acum și în cea dinainte: la început de lună, datele de acum câteva zile sunt acolo.
         func inRegistru(_ t: String) -> Bool {
             func vad() -> Bool { if el(a, t).waitForExistence(timeout: 4) { return true }; a.swipeUp(); sleep(1); let b = el(a, t).exists; a.swipeDown(); a.swipeDown(); return b }

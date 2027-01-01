@@ -119,7 +119,7 @@ public struct ImportOblio: Equatable, Sendable {
     public init(_ facturi: [FacturaOblio], registru: Registru, ani: ClosedRange<Int>, azi: Zi) {
         let active = facturi.filter(\.activa)
         faraDetalii = !active.isEmpty && active.allSatisfy { $0.incasari == nil }
-        var vazute = Set<String>()
+        var vazute = Set<String>(), potrivite: [String: Int] = [:]
         for f in active where vazute.insert(f.id).inserted {
             guard let incasari = f.incasari, !incasari.isEmpty else { neincasate += 1; continue }
             var aparitii: [String: Int] = [:]
@@ -132,10 +132,13 @@ public struct ImportOblio: Equatable, Sendable {
                 guard let data = i.data, let suma = i.valoare, suma != .zero else { necitite += 1; continue }
                 guard ani.contains(data.an), data <= azi else { continue }
                 let document = [f.serie, f.numar].filter { !$0.isEmpty }.joined(separator: " ")
+                // Două rate egale în aceeași zi cer două încasări în registru, nu una.
+                let la = "\(document)|\(data.iso)|\(suma.valoare)", stare = Self.stare(cheie, chei: chei, factura: f, document: document, data: data, suma: suma, registru: registru, potrivite: potrivite[la] ?? 0)
+                if stare == .importata, !registru.operatiuni.contains(where: { $0.sursa == cheie }) { potrivite[la, default: 0] += 1 }
                 propuneri.append(PropunereImport(
                     id: cheie, data: data, document: document.isEmpty ? "Oblio \(f.id)" : document,
                     client: f.client.isEmpty ? "Client" : f.client, suma: suma, mod: Self.mod(i.tip), tip: i.tip,
-                    stare: Self.stare(cheie, chei: chei, factura: f, document: document, data: data, suma: suma, registru: registru)))
+                    stare: stare))
             }
         }
         propuneri.sort { ($0.data, $0.id) < ($1.data, $1.id) }
@@ -146,11 +149,11 @@ public struct ImportOblio: Equatable, Sendable {
     }
 
     private static func stare(_ cheie: String, chei: [String], factura f: FacturaOblio, document: String, data: Zi, suma: Bani,
-                              registru: Registru) -> PropunereImport.Stare {
+                              registru: Registru, potrivite: Int) -> PropunereImport.Stare {
         let aceeasi = registru.operatiuni.filter { $0.sursa == cheie && $0.storneaza == nil }
         if aceeasi.contains(where: { !registru.esteStornata($0.id) }) { return .importata }
         // Trecută din extras sau de mână cu numărul facturii, apoi marcată în Oblio: e aceeași încasare.
-        if !document.isEmpty, registru.operatiuni.contains(where: { $0.fel.esteIncasare && $0.storneaza == nil && !registru.esteStornata($0.id) && $0.sursa?.hasPrefix("oblio:") != true && $0.suma == suma && $0.data == data && $0.document == document }) { return .importata }
+        if !document.isEmpty, registru.operatiuni.count(where: { $0.fel.esteIncasare && $0.storneaza == nil && !registru.esteStornata($0.id) && $0.sursa?.hasPrefix("oblio:") != true && $0.suma == suma && $0.data == data && $0.document == document }) > potrivite { return .importata }
         if !FacturaOblio.lei.contains(f.moneda) { return .valuta(f.moneda) }
         if suma < .zero { return .negativa }
         if registru.esteInchisa(an: data.an, luna: data.luna) { return .lunaInchisa }

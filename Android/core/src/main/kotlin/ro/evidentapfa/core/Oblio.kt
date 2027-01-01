@@ -90,6 +90,7 @@ data class ImportOblio(
             val p = mutableListOf<PropunereImport>()
             var neincasate = 0
             var necitite = 0
+            val potrivite = mutableMapOf<List<Any>, Int>()
             for (f in active.distinctBy { it.id }) {
                 val incasari = f.incasari.orEmpty()
                 if (incasari.isEmpty()) { neincasate++; continue }
@@ -102,7 +103,10 @@ data class ImportOblio(
                 for ((i, cheie) in incasari.zip(chei)) {
                     if (i.data == null || i.valoare == null || i.valoare == Bani.zero) { necitite++; continue }
                     if (i.data.an !in ani || i.data > azi) continue
-                    p += PropunereImport(cheie, i.data, f.document.ifEmpty { "Oblio ${f.id}" }, f.client.ifEmpty { "Client" }, i.valoare, mod(i.tip), i.tip, stare(cheie, chei, f, i.data, i.valoare, registru), f.moneda)
+                    // Două rate egale în aceeași zi cer două încasări în registru, nu una.
+                    val la = listOf<Any>(f.document, i.data, i.valoare); val stare = stare(cheie, chei, f, i.data, i.valoare, registru, potrivite[la] ?: 0)
+                    if (stare == PropunereImport.Stare.importata && registru.operatiuni.none { it.sursa == cheie }) potrivite[la] = (potrivite[la] ?: 0) + 1
+                    p += PropunereImport(cheie, i.data, f.document.ifEmpty { "Oblio ${f.id}" }, f.client.ifEmpty { "Client" }, i.valoare, mod(i.tip), i.tip, stare, f.moneda)
                 }
             }
             return ImportOblio(p.sortedWith(compareBy({ it.data }, { it.id })), neincasate, necitite, active.isNotEmpty() && active.all { it.incasari == null })
@@ -110,12 +114,12 @@ data class ImportOblio(
 
         internal fun mod(tip: String) = if (tip.lowercase() in setOf("chitanta", "chitanță", "bon fiscal", "alta incasare numerar")) Mod.numerar else Mod.banca
 
-        private fun stare(cheie: String, chei: List<String>, f: FacturaOblio, data: Zi, suma: Bani, r: Registru): PropunereImport.Stare {
+        private fun stare(cheie: String, chei: List<String>, f: FacturaOblio, data: Zi, suma: Bani, r: Registru, potrivite: Int): PropunereImport.Stare {
             val aceeasi = r.operatiuni.filter { it.sursa == cheie && it.storneaza == null }
             return when {
                 aceeasi.any { !r.esteStornata(it.id) } -> PropunereImport.Stare.importata
                 // Trecută din extras sau de mână cu numărul facturii, apoi marcată în Oblio: e aceeași încasare.
-                r.operatiuni.any { o -> o.fel.esteIncasare && o.storneaza == null && !r.esteStornata(o.id) && o.sursa?.startsWith("oblio:") != true && o.suma == suma && o.data == data && o.document == f.document && f.document.isNotEmpty() } -> PropunereImport.Stare.importata
+                r.operatiuni.count { o -> o.fel.esteIncasare && o.storneaza == null && !r.esteStornata(o.id) && o.sursa?.startsWith("oblio:") != true && o.suma == suma && o.data == data && o.document == f.document && f.document.isNotEmpty() } > potrivite -> PropunereImport.Stare.importata
                 f.moneda !in FacturaOblio.LEI -> PropunereImport.Stare.valuta
                 suma < Bani.zero -> PropunereImport.Stare.negativa
                 r.esteInchisa(data.an, data.luna) -> PropunereImport.Stare.lunaInchisa

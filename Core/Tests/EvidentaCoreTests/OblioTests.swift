@@ -58,6 +58,10 @@ final class OblioTests: XCTestCase {
         // A doua rată egală nu e dublură.
         let z = try citeste(f(1, "1", collects: "[\(c("2026-03-02", "100")),\(c("2026-04-02", "100"))]"))
         XCTAssertEqual(import_(z, g.registru).propuneri.map(\.stare), [.importata, .noua])
+        // Două rate egale în aceeași zi, una scrisă de mână: a doua încă se poate alege.
+        let w = try citeste(f(1, "1", collects: "[\(c("2026-03-02", "100")),\(c("2026-03-02", "100"))]"))
+        var h = gol; try h.incasare(data: Zi(2026, 3, 2), document: "FCT 1", explicatie: "Client 1", suma: .lei(100), mod: .banca); XCTAssertEqual(import_(w, h.registru).propuneri.map(\.stare), [.importata, .posibilDublu])
+        try h.incasare(data: Zi(2026, 3, 2), document: "FCT 1", explicatie: "Client 1", suma: .lei(100), mod: .banca); XCTAssertEqual(import_(w, h.registru).propuneri.map(\.stare), [.importata, .importata])
     }
     func testExcluse() throws {
         var e = gol; e.inchideLuna(an: 2026, luna: 1)

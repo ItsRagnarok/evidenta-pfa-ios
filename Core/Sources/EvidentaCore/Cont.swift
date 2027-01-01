@@ -369,7 +369,8 @@ public struct EroareCont: LocalizedError, Sendable {
             meta.deTrimis.remove(id); tineMinte()
         }
         for (id, amprenta) in inCont {
-            guard ids.contains(id) else { if !meta.murdar { _ = try await stergeDocument(id) }; continue }
+            // Un document fără operațiune, rămas după o copie restaurată în browser, se vede acolo la Copie de siguranță. Îl șterge omul, nu telefonul.
+            guard ids.contains(id) else { continue }
             if meta.deTrimis.contains(id) { continue }
             let local = try d.document(id)
             if local != nil, meta.stiute[id] == amprenta { continue }

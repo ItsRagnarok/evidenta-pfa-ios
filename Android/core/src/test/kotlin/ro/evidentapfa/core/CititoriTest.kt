@@ -154,6 +154,9 @@ class OblioTest {
         assertEquals(listOf(S, PropunereImport.Stare.posibilDublu), imp(citeste(f(1, "1", "[${c("2026-03-09", "100")}]"), f(2, "2", "[${c("2026-03-02", "100")}]")), g).stari())
         // A doua rată egală nu e dublură.
         assertEquals(listOf(PropunereImport.Stare.importata, S), imp(citeste(f(1, "1", "[${c("2026-03-02", "100")},${c("2026-04-02", "100")}]")), g).stari())
+        // Două rate egale în aceeași zi, una scrisă de mână: a doua încă se poate alege.
+        val w = citeste(f(1, "1", "[${c("2026-03-02", "100")},${c("2026-03-02", "100")}]")); fun Evidenta.rata() = incasare(Zi(2026, 3, 2), "FCT 1", "Client 1", lei(100), Mod.banca).first
+        assertEquals(listOf(PropunereImport.Stare.importata, PropunereImport.Stare.posibilDublu), imp(w, gol.rata().registru).stari()); assertEquals(listOf(PropunereImport.Stare.importata, PropunereImport.Stare.importata), imp(w, gol.rata().rata().registru).stari())
     }
     @Test fun excluse() {
         val e = gol.inchideLuna(2026, 1)

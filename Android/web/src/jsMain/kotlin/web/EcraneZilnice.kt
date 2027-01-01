@@ -156,7 +156,7 @@ class AcasaEcran : Ecran() {
             if (!faraTitlu) t("h2", null, "De făcut")
             S.netrimise.firstOrNull()?.let { f -> rand("efactura", if (S.netrimise.size == 1) "Trimite ${f.document} în SPV" else "Trimite ${numarat(S.netrimise.size, "", "facturi")} în SPV", (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", "send", f.termen.numar - azi.numar <= 2, if (S.netrimise.size > 1) "facturi/netrimise" else if (f.id.startsWith("tc-")) "doc/${f.id.removePrefix("tc-")}" else "factura/${f.id}") }
             if (tva) rand("tva", if (brut >= Praguri.tva) "Ai trecut de plafonul de TVA" else "Te apropii de plafonul de TVA", "${brut.lei} din ${Praguri.tva.lei} lei", "speed", brut >= Praguri.tva)
-            faraFactura.firstOrNull()?.let { o -> if (faraFactura.size == 1) rand("cheltuieli", "O plată fără factură", "${o.explicatie}, ${o.suma.text} lei", "note_add", false, fisa(o)) else rand("cheltuieli", "Plăți fără factură: ${faraFactura.size}", "Fără factură nu sunt cheltuieli", "note_add", false, "plati") }
+            faraFactura.firstOrNull()?.let { o -> if (faraFactura.size == 1) rand("cheltuieli", "O plată fără factură", "${o.explicatie}, ${o.suma.text} lei", "note_add", false, fisa(o)) else rand("cheltuieli", "Plăți fără factură: ${faraFactura.size}", if (e.regim(faraFactura[0].data.an) == Regim.norma) "Pune facturile, ca să poți dovedi plățile" else "Fără factură nu sunt cheltuieli", "note_add", false, "plati") }
             if (deVazut.isNotEmpty()) rand("verificare", "De verificat în registru: ${deVazut.size}", if (deVazut.size == 1) deVazut[0].titlu else "Le rezolvi pe rând", "fact_check", false, "verificare")
             if (inventar != null) rand("final", "Fă inventarul pe ${inventar.data.an}", "Cu extrasul din 31 decembrie. Îl păstrezi, nu se trimite.", "inventory_2", false, "termen/${inventar.cheie}")
             if (luna != null) rand("lunar", "Închide luna ${Zi.luni[luna.second - 1]}", "După ce ai verificat-o", "lock", false, "registru/${luna.first * 12 + luna.second - 1}")
@@ -228,7 +228,7 @@ class RegistruEcran(luna: Int?, private var ales: Int? = null) : Ecran() {
     private fun arata(id: Int) = foaie(null) {
         val r = S.evidenta!!.registru; val o = r.operatiuni.firstOrNull { it.id == id } ?: return@foaie; val st = r.esteStornata(o.id); val doc = o.id in S.documente; val plus = o.fel.esteIncasare == (o.suma > Bani.zero)
         div("cap5") { t("h2", null, o.explicatie); t("p", null, "${if (o.fel.esteIncasare) "Încasare" else "Plată"} ${if (o.mod == Mod.banca) "prin bancă" else "în numerar"}, ${o.data.text}"); div("suma3") { +(if (plus) "" else "−"); sumaMare(o.suma.abs, "m46") } }
-        val lipsa = lipsaDocument(o, st); if (lipsa != null) div(if (lipsa) "lipsa3" else "lipsa3 doar5") { t("b", null, if (lipsa) "Lipsește factura" else "Nu are document"); t("p", null, if (lipsa) "Fără ea, plata nu e cheltuială." else "Pune poza sau PDF-ul bonului ori al facturii, ca să poți dovedi plata."); div { bFisier("Fotografiază", "photo_camera", if (lipsa) "o" else "s", "image/*", true) { ataseaza(o.id, it) }; bFisier("Fișier", "attach_file", "s", "application/pdf,image/*") { ataseaza(o.id, it) } } }
+        val lipsa = lipsaDocument(o, st); if (lipsa != null) div(if (lipsa) "lipsa3" else "lipsa3 doar5") { t("b", null, if (lipsa) "Lipsește factura" else "Nu are document"); t("p", null, if (lipsa && e.regim(o.data.an) != Regim.norma) "Fără ea, plata nu e cheltuială." else "Pune poza sau PDF-ul bonului ori al facturii, ca să poți dovedi plata."); div { bFisier("Fotografiază", "photo_camera", if (lipsa) "o" else "s", "image/*", true) { ataseaza(o.id, it) }; bFisier("Fișier", "attach_file", "s", "application/pdf,image/*") { ataseaza(o.id, it) } } }
         cart { perechiOp(o, st) }
         div("butoane3") {
             if (doc) bt("Vezi documentul", "attach_file") { Export.document(o.id) }
@@ -300,7 +300,7 @@ class RegistruEcran(luna: Int?, private var ales: Int? = null) : Ecran() {
         val st = r.esteStornata(o.id); val doc = o.id in S.documente; val plus = o.fel.esteIncasare == (o.suma > Bani.zero)
         div("cap3") { div { t("h2", null, o.explicatie); t("p", null, "${if (o.fel.esteIncasare) "Încasare" else "Plată"} ${if (o.mod == Mod.banca) "prin bancă" else "în numerar"}, ${o.data.text}") } }
         div("suma3") { +(if (plus) "" else "−"); sumaMare(o.suma.abs, "m40") }
-        lipsaDocument(o, st)?.let { lipsa -> zona(if (lipsa) "Lipsește factura" else "Nu are document", if (lipsa) "Trage aici PDF-ul sau poza. Fără ea, plata nu e cheltuială." else "Trage aici poza sau PDF-ul bonului ori al facturii, ca să poți dovedi plata.", "Alege fișierul", "application/pdf,image/*", if (lipsa) "urgent" else "") { ataseaza(o.id, it) } }
+        lipsaDocument(o, st)?.let { lipsa -> zona(if (lipsa) "Lipsește factura" else "Nu are document", if (lipsa && e.regim(o.data.an) != Regim.norma) "Trage aici PDF-ul sau poza. Fără ea, plata nu e cheltuială." else "Trage aici poza sau PDF-ul bonului ori al facturii, ca să poți dovedi plata.", "Alege fișierul", "application/pdf,image/*", if (lipsa) "urgent" else "") { ataseaza(o.id, it) } }
         perechiOp(o, st)
         div("butoane2") {
             if (doc) bt("Vezi documentul", "attach_file") { Export.document(o.id) }

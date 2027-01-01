@@ -186,7 +186,7 @@ struct DeclaratieView: View {
             List {
                 Section { total(t.total) }
                 Group {
-                    if real { valori("Venit din activitate", [("Venit brut", s.venitBrut), ("Cheltuieli deductibile", s.cheltuieliDeductibile), (s.venitNet < .zero ? "Pierdere" : "Venit net", s.venitNet.fara)]) }
+                    if real { valori("Venit din activitate", [("Venit brut", s.venitBrut), ("Cheltuieli deductibile", s.cheltuieliDeductibile), (s.venitNet < .zero ? "Pierdere" : "Venit net", s.venitNet.fara)] + (e.cota < 100 ? [("Partea ta, \(e.cota)%", e.venitNetPropriu(an: an).fara)] : [])) }
                     valori("Contribuții și impozit", contributii(t, real))
                     if let x = termen { PasiBifati(cheie: x.cheie, pasi: GhidTermen.pasi(x, e), eroare: $eroare) }
                 }.listRowBackground(Color.card)

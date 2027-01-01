@@ -299,7 +299,9 @@ struct AdaugaView: View {
             if veche == nil {
                 let z = (b.platita ?? b.data).flatMap { $0 <= depozit.azi ? $0 : nil }
                 dataDeVerificat = b.ziuaPlatiiLipseste ? z : nil
-                if let z { data = z.date } else if let v = dataAuto, v == Zi(data) { data = i.data.date }
+                // Ziua aleasă de tine nu se schimbă după document.
+                let aleasa = Zi(data) != i.data && Zi(data) != dataAuto
+                if aleasa {} else if let z { data = z.date } else if let v = dataAuto, v == Zi(data) { data = i.data.date }
                 dataAuto = z
             }
             if let o = b.origine { origine = o; origineAuto = o; if categorie == .servicii { categorie = .software; categorieAuto = .software } }

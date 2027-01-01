@@ -253,7 +253,7 @@ struct OperatiuneView: View {
             if document == .inCont { Avertisment("Documentul e în cont și nu a coborât încă pe telefon.") }
             // Documentul se poate pune la orice plată, și într-o lună închisă: registrul nu se schimbă.
             else if !o.fel.esteIncasare, o.storneaza == nil, !stornata {
-                if e.lipsesteFactura(o, areDocument: depozit.areDocument) { LipsesteFactura(id: o.id) }
+                if e.lipsesteFactura(o, areDocument: depozit.areDocument) { LipsesteFactura(id: o.id, norma: e.regim(an: o.data.an) == .norma) }
                 else if document == .lipsa { LipsesteFactura(id: o.id, ceruta: false) } else if document == .nestiut { Avertisment("Nu știm încă dacă plata are document în cont. Aflăm când ai internet.") }
             }
             VStack(spacing: 0) { ForEach(Array(detalii(o, e, stornata).enumerated()), id: \.offset) { i, r in perechea(r.0, r.1, i > 0) } }.cartela()
@@ -312,10 +312,12 @@ struct LipsesteFactura: View {
     let id: Int
     /// La plata din extras factura se cere; la celelalte doar se poate pune.
     var ceruta = true
+    /// La normă cheltuielile nu schimbă taxele, deci nici lipsa facturii.
+    var norma = false
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(ceruta ? "Lipsește factura" : "Nu are document").font(.headline.weight(.bold)).foregroundStyle(ceruta ? Color.atentie : Color.scris)
-            Text(ceruta ? "Fără ea, plata nu e cheltuială." : "Pune poza sau PDF-ul bonului ori al facturii, ca să poți dovedi plata.").font(.subheadline).foregroundStyle(ceruta ? Color.atentie : Color.stins)
+            Text(ceruta && !norma ? "Fără ea, plata nu e cheltuială." : "Pune poza sau PDF-ul bonului ori al facturii, ca să poți dovedi plata.").font(.subheadline).foregroundStyle(ceruta ? Color.atentie : Color.stins)
             AtaseazaFactura(id: id, tare: ceruta).padding(.top, 6)
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(ceruta ? Color.atentiePal : Color.card2, in: .rect(cornerRadius: 20))
     }

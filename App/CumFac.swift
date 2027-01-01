@@ -268,7 +268,7 @@ struct DeFacut: View {
     }
     private func faraFactura(_ o: Operatiune, _ n: Int) -> some View {
         Button { if n == 1 { operatiune = IdOperatiune(id: o.id) } else { abonament.cuAcces { drum.facturi(.plati) } } } label: {
-            desen(n == 1 ? "O plată fără factură" : "Plăți fără factură: \(n)", n == 1 ? "\(o.explicatie), \(o.suma.text) lei" : "Fără factură nu sunt cheltuieli", "doc.badge.plus", false)
+            desen(n == 1 ? "O plată fără factură" : "Plăți fără factură: \(n)", n == 1 ? "\(o.explicatie), \(o.suma.text) lei" : evidenta.regim(an: o.data.an) == .norma ? "Pune facturile, ca să poți dovedi plățile" : "Fără factură nu sunt cheltuieli", "doc.badge.plus", false)
         }.buttonStyle(.plain).accessibilityIdentifier("defacut-cheltuieli")
     }
     private func desen(_ t: String, _ d: String, _ s: String, _ urgent: Bool) -> some View { Rand(t, d, simbol: s, nuanta: urgent ? .urgent : .pal, sageata: true).randCartela() }
