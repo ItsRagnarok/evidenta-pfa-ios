@@ -53,8 +53,11 @@ object Citiri {
 fun probleme(e: Evidenta, cuDocumente: Boolean = true) = e.verifica(S.azi, Citiri.bune) { it in S.documente }.filter { cuDocumente || it.fel != Problema.Fel.faraDocument }
 private fun deVazut(n: Int) = if (n == 0) "Nimic de corectat" else numarat(n, "Un lucru de văzut", "lucruri de văzut")
 fun deVerificat(e: Evidenta) = probleme(e).size.let { if (it == 0) "Copii, zile, sume și documente, pe toți anii" else deVazut(it) }
-/** Omul a spus la adăugare că e altă plată, deci verificarea nu îl mai întreabă o dată. */
-fun Evidenta.altaPlata(id: Int) = verifica(S.azi).filter { p -> p.fel == Problema.Fel.repetata && p.butoane.any { it.ce == Reparatie.Sterge(id) } }.mapNotNull { p -> p.butoane.firstOrNull { it.ce is Reparatie.Bine } }.fold(this) { e, b -> e.repara(b.ce) }
+/** Ce scriem în ziua [z] intră și într-o lună închisă, dar omul află întâi ce înseamnă. Luna se redeschide odată cu salvarea, deci [f] primește ce trebuie făcut înainte. */
+fun cuLuna(z: Zi, titlu: String, buton: String, f: suspend ((Evidenta) -> Evidenta) -> Unit) {
+    if (!S.evidenta!!.registru.esteInchisa(z.an, z.luna)) S.fa { f { it } }
+    else confirma(titlu, S.evidenta!!.atentieDeschidere(z.an, z.luna, S.azi).orEmpty(), buton, false) { S.fa { f { it.redeschideLuna(z.an, z.luna) } } }
+}
 
 /** Adresa fișei unei operațiuni: luna ei, cu detaliile deschise. */
 fun fisa(o: Operatiune) = "registru/${o.data.an * 12 + o.data.luna - 1}/${o.id}"

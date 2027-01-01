@@ -14,6 +14,8 @@ val Termen.Fel.detaliu get() = when (this) {
 
 /** Anul de venit la care se referă termenul. */
 val Termen.anulVenitului get() = if (fel == Termen.Fel.inventar) data.an else data.an - 1
+/** Numele termenului cu anul lui: în ianuarie sunt în listă și cel pe anul încheiat, și cel pe anul care începe. D301 și D390 își spun luna sub nume. */
+val Termen.titlu get() = when (fel) { Termen.Fel.d212 -> "Declarația unică pe $anulVenitului"; Termen.Fel.inventar -> "Inventar pe $anulVenitului"; Termen.Fel.evidentaFiscala, Termen.Fel.d204 -> "${fel.titlu} pe $anulVenitului"; else -> fel.titlu }
 val Termen.explicatie: String get() = when (fel) {
     Termen.Fel.inventar -> "Scrii ce are activitatea ta la 31 decembrie: bani, bunuri, facturi neîncasate și neplătite. Semnezi documentul și îl păstrezi. Nu se trimite la ANAF."
     Termen.Fel.evidentaFiscala -> "Un tabel cu totalul veniturilor și al cheltuielilor pe an. Aplicația îl face singură. Îl păstrezi, nu se trimite la ANAF."
@@ -33,7 +35,7 @@ fun Termen.pasi(e: Evidenta): List<String> {
     Termen.Fel.evidentaFiscala -> listOf("Verifică în Registru că ai trecut toate încasările și plățile din $an.", "Fă PDF-ul registrului, înainte să depui Declarația unică.", "Compară totalurile cu Declarația unică. Trebuie să fie aceleași.", "Păstrează-l pe hârtie sau electronic. Îl arăți doar dacă ți-l cere ANAF.")
     Termen.Fel.d212 -> listOfNotNull(
         "Dacă nu ai cont SPV, fă-l pe CNP, pe anaf.ro, la Spațiul Privat Virtual. Nu îl lăsa pe ultima zi.", "Intră în SPV și alege „Depunere declarație unică și alte formulare SPV-PF”.",
-        "Alege venituri din activități independente${if (e.profil.regim == Regim.real) ", sistem real" else ", normă de venit"} și copiază valorile din „Valorile pentru formular”.",
+        "Alege venituri din activități independente${if (e.regim(an) == Regim.real) ", sistem real" else ", normă de venit"} și copiază valorile din „Valorile pentru formular”.",
         if (ReguliFiscale.pentru(an)?.let { e.salarii(an) >= it.salarii(6) } == true) "La CASS, bifează că ai avut venituri din salarii de cel puțin 6 salarii minime. Altfel ți se cere și completarea până la minim." else null,
         "Compară totalul calculat de formular cu cel din aplicație. Dacă diferă cu mai mult de câțiva lei, nu trimite până nu afli de ce.",
         "Trimite declarația, apoi descarcă recipisa din Mesaje. Declarația e depusă doar dacă recipisa nu are erori.", "Plătește suma până la termen, de exemplu pe ghiseul.ro, cu cardul, și păstrează dovada.")
@@ -78,7 +80,7 @@ object CumFac {
                 "Atașează facturile lipsă. Plățile fără factură au un semn portocaliu în Registru.",
                 "Dacă ai plătit furnizori din străinătate, depune D301, și D390 pentru cei din UE, până pe 25.",
                 "Compară soldul din registru cu extrasul de cont.",
-                "Închide luna din Registru, cele trei puncte. După aceea corectezi doar prin stornare."),
+                "Închide luna din Registru, cele trei puncte. După aceea corectezi prin stornare sau deschizi luna din nou, tot de acolo."),
                 sursa = "OMFP 170/2015, registrul-jurnal de încasări și plăți"),
             Subiect(id = "factura", titlu = "Emit o factură", cand = "Când livrezi sau prestezi, cel târziu pe 15 a lunii următoare. Pentru avansuri, la fel, după încasare.", pasi = listOf(
                 "Emite factura cu serie și număr în ordine, fără goluri.",

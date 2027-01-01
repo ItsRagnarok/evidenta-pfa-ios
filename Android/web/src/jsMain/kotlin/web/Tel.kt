@@ -86,7 +86,7 @@ class MeniuSetariEcran : Ecran() {
         e("a", "eu3", "href" to if (s.admin) "#/admin" else "#/abonament") { t("span", "bulina", e.nume.trim().take(1).uppercase()); div { t("b", null, e.nume); t("small", null, s.email) }; et(if (s.admin) "Administrator" else if (a == StareAbonament.proba) "24h gratuit" else if (a == StareAbonament.activ) (if (s.anual) "Anual" else "Lunar") else "Gratuit", "p3") }
         cart {
             if (s.admin) rt("Administrare", "Conturile, abonamentele și plățile clienților", href = "admin", simbol = "shield", sageata = true)
-            rt("Activitatea", "${e.profil.forma.nume}, ${if (e.profil.regim == Regim.real) "sistem real" else "normă de venit"}", href = "activitate", simbol = "business", sageata = true)
+            rt("Activitatea", "${e.profil.forma.nume}, ${if (e.regim(S.azi.an) == Regim.real) "sistem real" else "normă de venit"}", href = "activitate", simbol = "business", sageata = true)
             rt("Situația ta și salarii", listOfNotNull(if (e.angajari.isNotEmpty() || e.salarii(S.an) > Bani.zero) "Angajat" else null, if (p.pensionar) "Pensionar" else null, if (p.elevSauStudent) "Elev sau student" else null).joinToString(", ").ifEmpty { "Contează la CAS și CASS" }, href = "situatie", simbol = "work", sageata = true)
             if (!s.admin) rt("Abonament", if (a == StareAbonament.activ) "Activ până pe ${ziua(s.accesPana)}" else if (a == StareAbonament.proba) "Gratuit până ${candva(s.seTaxeaza)}" else "Perioada gratuită, ${ramas(s.accesPana)}", href = "abonament", simbol = "credit_card", sageata = true)
         }

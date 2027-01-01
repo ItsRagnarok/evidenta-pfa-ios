@@ -114,3 +114,7 @@ dialog{border-radius:22px;padding:28px;width:min(520px,calc(100vw - 32px));backg
 .atent.cnp{margin-block:0}.rt.abia,.tabel tr.abia>*{animation:abia 2.6s ease-out}@keyframes abia{0%,55%{background:var(--atentf);color:var(--text)}}
 :focus-visible{outline-color:#ff9447}
 }
+/* De ce nu s-a primit o dată, sub câmpul ei */
+.campuri:has(.data-rea){align-items:start}.data-rea{display:block;margin-top:6px;font-size:14px;line-height:1.35;font-weight:600;color:var(--atent)}.campuri>.trecere5{padding:0;color:var(--sters);font-size:14.5px;line-height:1.45}
+/* Documentele rămase după o copie restaurată */
+.ramase5{margin:0 20px 20px;padding:16px 18px;border-radius:14px;background:var(--card2)}.ramase5>p{margin:3px 0 8px;color:var(--sters)}.ramase5>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0}.ramase5>div>span{flex:1 1 110px}@media(max-width:860px){.ramase5{margin:0 18px 18px}.ramase5>div>span{flex-basis:100%}}

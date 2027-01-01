@@ -76,8 +76,10 @@ fun ataseaza(id: Int, f: File) = S.fa {
 private val ZILE = listOf("Duminică", "Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă")
 fun ziuaSaptamanii(z: Zi) = ZILE[kotlin.js.Date(z.an, z.luna - 1, z.zi).getDay()]
 fun mareLa(s: String) = s.replaceFirstChar { it.uppercase() }
+/** La sistem real anul acesta sau anul trecut, pe care încă îl declară: îl privesc și cheltuielile. */
+val Evidenta.areReal get() = (S.azi.an - 1..S.azi.an).any { regim(it) == Regim.real }
 /** Taxele anului dacă s-ar mai scădea o sumă. Doar la sistem real. */
-fun taxeleCu(e: Evidenta, an: Int, inPlus: Bani): Bani? { val r = ReguliFiscale.pentru(an) ?: return null; if (e.profil.regim != Regim.real) return null
+fun taxeleCu(e: Evidenta, an: Int, inPlus: Bani): Bani? { val r = ReguliFiscale.pentru(an) ?: return null; if (e.regim(an) != Regim.real) return null
     return CalculTaxe.sistemReal((e.situatie(an).venitNet - inPlus).procent(e.cota), r, e.pierderi, e.persoana.copy(salarii = e.salarii(an))).total }
 
 /** Căutarea din orice ecran, cu Ctrl K. */
@@ -100,12 +102,13 @@ object Cautare {
         return listOf(
             "Facturi" to facturi.orEmpty().filter { are(it.document, it.client, *scrise(Bani(it.total))) }.take(4).map { R("description", "${it.document}, ${it.client}", it.eticheta(S.azi) ?: it.numeTip, Bani(it.total).text, "doc/${it.id}") },
             "Clienți" to clienti.orEmpty().filter { are(it.nume, it.cui) }.take(3).map { R("account_circle", it.nume, it.detaliu, "", "clientf/${it.id}") },
-            "Registru" to e.registru.operatiuni.asReversed().filter { are(it.explicatie, it.document, *scrise(it.suma)) }.take(4).map { R(if (it.fel.esteIncasare) "download" else "payments", it.explicatie, "${it.data.text}, ${it.document}", (if (it.fel.esteIncasare) "+" else "−") + it.suma.abs.text, "registru/${it.data.an * 12 + it.data.luna - 1}/${it.id}") },
-            "Cum fac?" to CumFac.grupe.flatMap { it.subiecte }.filter { (e.profil.regim != Regim.norma || !it.doarReal) && it.contine(text) }.take(3).map { R(it.simbolul, it.titlu, it.cand, "", "subiect/${it.id}") },
+            "Registru" to e.registru.operatiuni.asReversed().filter { are(it.explicatie, it.document, *scrise(it.suma)) }.take(4).map { R(if (it.fel.esteIncasare) "download" else "payments", it.explicatie, "${it.data.text}, ${it.document}", (if (it.fel.esteIncasare == (it.suma > Bani.zero)) "+" else "−") + it.suma.abs.text, "registru/${it.data.an * 12 + it.data.luna - 1}/${it.id}") },
+            "Cum fac?" to CumFac.grupe.flatMap { it.subiecte }.filter { (e.areReal || !it.doarReal) && it.contine(text) }.take(3).map { R(it.simbolul, it.titlu, it.cand, "", "subiect/${it.id}") },
             "Mergi la" to ECRANE.filter { are(it.titlu, it.detaliu) }.take(4),
         ).filter { it.second.isNotEmpty() }
     }
-    private val ECRANE by lazy { listOf(R("note_add", "Factură nouă", "", "", "docnou"), R("add", "Încasare sau plată", "", "", "adauga/0"), R("account_balance", "Extras bancar", "", "", "extras"), R("compare_arrows", "Facturi și plăți", "", "", "plati"), R("percent", "Taxe", "", "", "taxe"), R("description", "Declarația unică", "", "", "declaratie/${S.an}"), R("calendar_month", "Termene", "", "", "termene"), R("list", "Registru", "", "", "registru"), R("fact_check", "Verifică registrul", "Verificare: copii, zile, sume, documente", "", "verificare"), R("download", "Import din Oblio", "", "", "oblio"), R("settings", "Setările facturilor", "", "", "facturare"), R("settings", "Setări", "", "", "setari"), R("credit_card", "Abonament", "", "", "abonament")) }
+    /** Se face la fiecare căutare: în ianuarie declarația care urmează e cea pe anul încheiat, iar anul ales în Taxe e și el la îndemână. */
+    private val ECRANE get() = listOf(R("note_add", "Factură nouă", "", "", "docnou"), R("add", "Încasare sau plată", "", "", "adauga/0"), R("account_balance", "Extras bancar", "", "", "extras"), R("compare_arrows", "Facturi și plăți", "", "", "plati"), R("percent", "Taxe", "", "", "taxe"), *listOf(S.evidenta!!.anDeDeclarat(S.azi), S.an).distinct().map { R("description", "Declarația unică pe $it", "", "", "declaratie/$it") }.toTypedArray(), R("calendar_month", "Termene", "", "", "termene"), R("list", "Registru", "", "", "registru"), R("fact_check", "Verifică registrul", "Verificare: copii, zile, sume, documente", "", "verificare"), R("download", "Import din Oblio", "", "", "oblio"), R("settings", "Setările facturilor", "", "", "facturare"), R("settings", "Setări", "", "", "setari"), R("credit_card", "Abonament", "", "", "abonament"))
     fun Fel.fereastra() = e("dialog", "cautare", "aria-label" to "Căutare") {
         nod.aparut = { if (!it.hasAttribute("open")) it.asDynamic().showModal() }
         la("cancel") { it.preventDefault(); inchide() }; la("click") { if (inAfara(it)) inchide() }

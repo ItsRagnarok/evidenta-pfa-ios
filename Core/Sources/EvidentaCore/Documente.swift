@@ -38,7 +38,7 @@ extension Evidenta {
     public func randuriEvidentaFiscala(an: Int) -> [RandDocument] {
         let s = situatie(an: an)
         var r = [RandDocument("Venit brut din activități independente", s.venitBrut, total: true)]
-        guard profil.regim == .real else { return r }
+        guard regim(an: an) == .real else { return r }
         for c in Categorie.allCases {
             let suma = registru.cronologic(an: an).filter { ($0.categorie ?? .altele) == c }.reduce(Bani.zero) { t, o in
                 switch o.fel {

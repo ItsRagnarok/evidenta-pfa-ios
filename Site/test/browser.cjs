@@ -108,13 +108,13 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
     await q.goto(`${U}/app/#/${r}`); await q.locator("main").waitFor(); await q.waitForTimeout(120); await q.screenshot({ path: `${P}/${k}-${n}.png` });
     const x = await q.evaluate(() => ({ lat: document.documentElement.scrollWidth - innerWidth, gol: [...document.querySelectorAll("button,a,input,select")].filter((e) => !(e.textContent.trim() || e.getAttribute("aria-label") || e.closest("label")?.textContent.trim())).length })); assert(x.lat <= 0 && x.gol === 0, `${k}-${n} ${JSON.stringify(x)}`);
   }
-  await p.goto(U + "/app/#/termene"); await p.getByText("Declarația unică și plata").first().click(); await but(p, "Am făcut tot").click(); await but(p, "Făcut").waitFor(); await p.waitForTimeout(400); await poza(p, "09-termen");
+  await p.goto(U + "/app/#/termene"); await p.getByText("Declarația unică pe 2026").first().click(); await but(p, "Am făcut tot").click(); await but(p, "Făcut").waitFor(); await p.waitForTimeout(400); await poza(p, "09-termen");
 
   // Documentul de semnat
   await p.goto(U + "/app/#/registru/24321"); await p.evaluate(() => { window.print = () => {}; }); await p.locator("header .meniu summary").click(); await p.getByRole("button", { name: "Registrul lunii (PDF)" }).click(); await p.waitForTimeout(200); await p.pdf({ path: `${P}/registru.pdf`, preferCSSPageSize: true });
   // Stornare, închidere, copie
   await p.locator(".zi4 button.rt").first().click(); await p.locator("dialog").getByRole("button", { name: "Stornează" }).click(); await p.getByText("Stornezi operațiunea?").waitFor(); await poza(p, "10-intrebare"); await p.locator("dialog").getByRole("button", { name: "Stornează" }).click(); await p.waitForTimeout(500);
-  await p.locator("header .meniu summary").click(); await but(p, "Închide luna").click(); await p.locator("dialog").getByRole("button", { name: "Închide luna" }).click(); await p.getByText("Corectezi doar prin stornare").waitFor();
+  await p.locator("header .meniu summary").click(); await but(p, "Închide luna").click(); await p.locator("dialog").getByRole("button", { name: "Închide luna" }).click(); await p.getByText("Corectezi prin stornare sau o redeschizi").waitFor();
   await p.goto(U + "/app/#/copie"); const [d] = await Promise.all([p.waitForEvent("download"), but(p, "Descarcă o copie").click()]); JSON.parse(fs.readFileSync(await d.path(), "utf8"));
 
   // Întoarcerea de la Google spre aplicația de iPhone

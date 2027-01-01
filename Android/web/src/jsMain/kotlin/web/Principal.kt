@@ -22,10 +22,15 @@ private var dinEmail: String? = null
 fun du(r: String) { window.location.hash = "/$r" }
 /** Pleacă fără să mai întrebe, după ce s-a salvat. */
 fun gataEcran(r: String) { plecarePermisa = true; if (r == ruta) { plecarePermisa = false; ecran = ecranul(r); deseneaza() } else du(r) }
+/** Adresa urmează ce e pe ecran, fără să-l deschidă din nou: înapoi și meniul duc unde trebuie. */
+fun schimbaAdresa(r: String) { ruta = r; window.history.replaceState(null, "", "#/$r") }
+/** S-a schimbat ziua cu ecranul deschis. */
+fun ziNoua(veche: Zi, noua: Zi) { ecran?.ziNoua(veche, noua) }
 /** Pornește de la capăt ecranul curent, de exemplu după ieșirea din cont. */
 fun uitaEcranul() { ecran = null; plecarePermisa = false }
 
 private fun ecranul(r: String): Ecran {
+    DataRefuzata.uita()
     val p = r.split("/"); if (p[0] != "adauga") S.dinPrimita = null; if (p[0] != "docnou") { S.tipNou = null; S.pentruIncasare = null; S.pentruClient = null }
     val id = p.getOrNull(1)
     // Administratorul fără evidență proprie vede doar conturile clienților.
@@ -39,7 +44,7 @@ private fun ecranul(r: String): Ecran {
     }
 }
 private fun citesteRuta() {
-    val r = window.location.hash.removePrefix("#/").ifEmpty { "acasa" }
+    val r = window.location.hash.removePrefix("#/").ifEmpty { "acasa" }; if (S.treceZiua()) deseneaza()
     if (r.startsWith("intra/")) { ruta = "acasa"; ecran = null; dinEmail = r; if (S.pornita) { dinEmail = null; intraDinEmail(r) }; return }
     if (r == ruta && ecran != null) return
     // Pe calculator, alegerea altui rând din aceeași listă schimbă doar detaliile din dreapta.
@@ -154,6 +159,7 @@ fun main() {
     document.addEventListener("visibilitychange", {
         if (document.asDynamic().visibilityState == "visible" && S.pornita && !S.lucreaza) S.lucru.launch { try { S.improspateaza(); deseneaza(); S.verificaOblio() } catch (_: Throwable) { deseneaza() } }
     })
+    window.setInterval({ if (S.treceZiua()) deseneaza() }, 30_000)
     Cautare.asculta(); var eraPc = pc; fun clasa() { document.documentElement!!.classList.toggle("pc", pc) }; clasa()
     window.addEventListener("resize", { if (pc != eraPc) { eraPc = pc; clasa()
         // Listele au altă așezare și alte date pe calculator: se deschid din nou, dacă nu e nimic nesalvat în ele.

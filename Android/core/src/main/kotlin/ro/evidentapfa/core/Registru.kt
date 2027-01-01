@@ -132,7 +132,7 @@ data class Totaluri(val incasari: Total, val plati: Total)
 
 /**
  * Registrul-jurnal de încasări și plăți. Cât luna e deschisă, operațiunile se pot modifica sau șterge;
- * după închidere se corectează doar prin stornare. Fiecare schimbare întoarce un registru nou.
+ * după închidere se corectează prin stornare sau deschizând luna din nou. Fiecare schimbare întoarce un registru nou.
  */
 @Serializable
 data class Registru(
@@ -175,14 +175,17 @@ data class Registru(
     }
     private fun urmatorul() = maxOf(ultimulId ?: 0, operatiuni.maxOfOrNull { it.id } ?: 0) + 1
 
+    internal fun cuNumereDupa(r: Registru) = copy(ultimulId = maxOf(urmatorul(), r.urmatorul()) - 1)
+    internal fun cuNumereDupa(documente: Set<Int>) = documente.maxOrNull()?.takeIf { it >= urmatorul() }?.let { copy(ultimulId = it) } ?: this
+
     /** Se poate modifica: luna e deschisă și operațiunea nu ține de o stornare. */
     fun sePoateModifica(id: Int) = cu(id)?.let { it.storneaza == null && !inchisa(it.data) } == true && !esteStornata(id)
-    /** Se poate șterge și o stornare făcută din greșeală, cât luna e deschisă. */
     /** Deschide din nou o lună închisă și pe cele de după ea, ca o greșeală să se poată corecta la locul ei. */
     fun redeschideLuna(an: Int, luna: Int) = if (esteInchisa(an, luna)) copy(inchisPana = an * 12 + luna - 2) else this
     /** Schimbă doar ziua. La facturile din străinătate, ziua veche era cea de pe factură, iar D301 se ține după ea. */
     fun mutaZiua(id: Int, z: Zi): Registru { val o = cu(id) ?: eroare(EroareRegistru.Fel.operatiuneInexistenta)
         return modifica(id, z, o.document, o.explicatie, o.suma, o.mod, o.fel, o.categorie, o.origine, o.valuta, o.tvaFactura, if (o.origine == Origine.romania) null else o.ziuaFacturii) }
+    /** Se poate șterge și o stornare făcută din greșeală, cât luna e deschisă. */
     fun sePoateSterge(id: Int) = cu(id)?.let { !inchisa(it.data) } == true && !esteStornata(id)
 
     fun modifica(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, fel: FelOperatiune, categorie: Categorie? = null, origine: Origine = Origine.romania, valuta: Valuta? = null, tvaFactura: Bani? = null, dataFactura: Zi? = null): Registru {
@@ -197,6 +200,13 @@ data class Registru(
     fun alegeTVA(ids: List<Int>, inBaza: Boolean?): Registru {
         if (ids.any { cu(it)?.tvaFactura == null }) eroare(EroareRegistru.Fel.operatiuneInexistenta)
         return copy(operatiuni = operatiuni.map { if (it.id in ids) it.copy(tvaInBaza = inBaza) else it })
+    }
+    /** Plata scrisă de mână și cea din extras sunt aceeași: rămâne cea scrisă, cu ziua, suma și cheia din bancă, ca extrasul să n-o mai aducă o dată. */
+    internal fun uneste(banca: Int, scrisa: Int): Registru {
+        val b = cu(banca) ?: eroare(EroareRegistru.Fel.operatiuneInexistenta); val s = cu(scrisa) ?: eroare(EroareRegistru.Fel.operatiuneInexistenta)
+        if (inchisa(s.data)) eroare(EroareRegistru.Fel.lunaInchisa)
+        val noua = s.copy(data = b.data, suma = b.suma, mod = b.mod, sursa = b.sursa, tvaFactura = s.tvaFactura?.ori(b.suma.valoare, s.suma.valoare), dataFactura = s.ziuaFacturii.takeIf { s.origine != Origine.romania && it != b.data })
+        return sterge(banca).let { r -> r.copy(operatiuni = r.operatiuni.map { if (it.id == scrisa) noua else it }) }
     }
     fun sterge(id: Int): Registru {
         val o = cu(id) ?: eroare(EroareRegistru.Fel.operatiuneInexistenta)

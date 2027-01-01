@@ -26,6 +26,8 @@ abstract class Ecran {
     open val inapoiPc: String? get() = inapoi
     open fun Fel.actiuniPc() { actiuni() }
     open fun Fel.continutPc() { div("ca-pe-telefon") { continut() } }
+    /** A trecut miezul nopții cu ecranul deschis: o dată pe care omul nu a atins-o devine cea de azi. */
+    open fun ziNoua(veche: Zi, noua: Zi) {}
     /** Ecranul cu listă și detalii primește ruta fără să se deschidă din nou. */
     open fun primeste(r: String) = false
     abstract fun Fel.continut()
@@ -74,7 +76,29 @@ fun Fel.campText(titlu: String, v: String, tip: String = "text", vararg a: Pair<
     e("input", null, "type" to tip, "autocomplete" to "off", *a) { nod.valoare = v; la("input") { schimba((it.target as HTMLInputElement).value) }; if (a.any { it.first == "inputmode" }) la("focus") { (it.target as HTMLInputElement).select() } }
 }
 fun Fel.campBani(titlu: String, v: String, schimba: (String) -> Unit) = campText(titlu, v, "text", "inputmode" to "decimal", "class" to "bani", schimba = schimba)
-fun Fel.campData(titlu: String, v: Zi, maxim: Zi? = null, schimba: (Zi) -> Unit) = campText(titlu, v.iso, "date", "max" to maxim?.iso, "min" to "2015-01-01", "required" to "") { x -> Zi.iso(x)?.takeIf { it.an >= 2015 && (maxim == null || it <= maxim) }?.let(schimba) }
+/** O dată care nu se poate folosi rămâne scrisă cât omul e în câmp, ca să o poată termina sau corecta. Când iese din el, revine cea dinainte și i se spune de ce. */
+object DataRefuzata {
+    private var titlu: String? = null; private var ramane: Zi? = null; private var text = ""; private var scrie = false
+    fun uita() { titlu = null }
+    /** Ecranul nu salvează cu o dată care nu e cea scrisă în câmp. */
+    fun verifica() { if (titlu != null) { val t = text + if (scrie) " Alege altă zi." else ""; if (!scrie) uita(); throw EroareCuMesaj(t) } }
+    internal fun e(t: String, v: Zi) = titlu == t && ramane == v
+    internal fun seScrie(t: String, v: Zi) = e(t, v) && scrie
+    internal fun motiv(t: String, v: Zi) = if (e(t, v) && (!scrie || text.startsWith("Ziua"))) text else null
+    internal fun refuza(t: String, v: Zi, x: String, maxim: Zi?) { titlu = t; ramane = v; scrie = true
+        val z = Zi.iso(x); text = if (z != null && maxim != null && z > maxim) "Ziua de ${z.text} e după ${if (maxim == S.azi) "azi" else maxim.text}." else "Data nu e întreagă sau e prea veche." }
+    internal fun iese(t: String, v: Zi) { if (seScrie(t, v)) { scrie = false; text += " A rămas ${v.text}." } }
+}
+fun Fel.campData(titlu: String, v: Zi, maxim: Zi? = null, schimba: (Zi) -> Unit) = e("label", "camp") {
+    t("span", null, titlu); val motiv = DataRefuzata.motiv(titlu, v)
+    e("input", null, "type" to "date", "autocomplete" to "off", "max" to maxim?.iso, "min" to "2015-01-01", "required" to "", "aria-invalid" to if (motiv != null) "true" else null) {
+        if (!DataRefuzata.seScrie(titlu, v)) nod.valoare = v.iso
+        la("input") { val x = (it.target as HTMLInputElement).value; val z = Zi.iso(x)?.takeIf { d -> d.an >= 2015 && (maxim == null || d <= maxim) }
+            if (z == null) DataRefuzata.refuza(titlu, v, x, maxim) else { DataRefuzata.uita(); schimba(z) } }
+        la("blur") { DataRefuzata.iese(titlu, v) }
+    }
+    if (motiv != null) e("small", "data-rea", "role" to "alert") { +motiv }
+}
 fun <T> Fel.segmente(ales: T, optiuni: List<Pair<T, String>>, nume: String, schimba: (T) -> Unit) = div("segmente", "role" to "radiogroup", "aria-label" to nume) {
     for ((v, text) in optiuni) e("button", null, "type" to "button", "role" to "radio", "aria-checked" to "${v == ales}") { +text; apasa { schimba(v) } }
 }
@@ -125,7 +149,7 @@ object Export {
         fun c(s: String) = s.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;")
         val alarma = { t: String, s: String -> listOf("BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:${c(s)}", "TRIGGER:-$t", "END:VALARM") }
         descarca("termene-tincont.ics", "text/calendar", (listOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TinCont//RO") + l.filter { it.data >= S.azi }.flatMap { t ->
-            listOf("BEGIN:VEVENT", "UID:${t.cheie}@tincont", "DTSTAMP:${x(S.azi)}T000000Z", "DTSTART;VALUE=DATE:${x(t.data)}", "DTEND;VALUE=DATE:${x(t.data.plus(1))}", "SUMMARY:${c("ȚinCont: ${t.fel.titlu}")}", "DESCRIPTION:${c(t.fel.detaliu)}") + alarma("P6DT15H", t.fel.titlu) + alarma("PT15H", t.fel.titlu) + "END:VEVENT"
+            listOf("BEGIN:VEVENT", "UID:${t.cheie}@tincont", "DTSTAMP:${x(S.azi)}T000000Z", "DTSTART;VALUE=DATE:${x(t.data)}", "DTEND;VALUE=DATE:${x(t.data.plus(1))}", "SUMMARY:${c("ȚinCont: ${t.titlu}")}", "DESCRIPTION:${c(t.fel.detaliu)}") + alarma("P6DT15H", t.titlu) + alarma("PT15H", t.titlu) + "END:VEVENT"
         } + "END:VCALENDAR").joinToString("\r\n") + "\r\n")
     }
     /** Deschide un document din cont într-o filă nouă. Fila se deschide pe loc, altfel browserul o blochează. */
@@ -170,7 +194,7 @@ object Export {
     }
     fun evidentaFiscala(e: Evidenta, an: Int) = tipareste("evidenta-fiscala-$an") {
         t("h1", null, "Registrul de evidență fiscală"); t("p", null, "${e.antet}, anul $an")
-        t("p", null, "Venituri din activități independente, ${if (e.profil.regim == Regim.real) "sistem real" else "normă de venit"}. Sursa: ${e.nume}.")
+        t("p", null, "Venituri din activități independente, ${if (e.regim(an) == Regim.real) "sistem real" else "normă de venit"}. Sursa: ${e.nume}.")
         randuri("Elemente de calcul pentru stabilirea venitului net anual/pierderii nete anuale", "Valoare (lei)", e.randuriEvidentaFiscala(an)); t("p", null, "Întocmit la ${S.azi.text}."); semnatura()
     }
 }

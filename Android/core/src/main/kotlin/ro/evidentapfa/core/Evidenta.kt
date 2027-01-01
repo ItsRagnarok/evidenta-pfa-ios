@@ -39,9 +39,12 @@ object Termene {
     /** D301 și D390 se depun până pe 25 a lunii următoare. */
     fun tva(z: Zi) = (if (z.luna == 12) Zi(z.an + 1, 1, 25) else Zi(z.an, z.luna + 1, 25)).mutatInZiLucratoare
 
+    /** Declarația unică pentru venitul anului dat. */
+    fun d212(an: Int) = Zi(an + 1, 5, 25).mutatInZiLucratoare
+
     /** Obligațiile pentru un an de venit, pentru un neplătitor de TVA fără angajați. */
     fun pentru(p: Profil, an: Int, /** ziua facturii sau a plății, din UE? */ achizitii: List<Pair<Zi, Boolean>> = emptyList()): List<Termen> {
-        val d212 = Zi(an + 1, 5, 25).mutatInZiLucratoare
+        val d212 = d212(an)
         val t = mutableListOf(Termen(Termen.Fel.d212, d212), Termen(Termen.Fel.evidentaFiscala, d212))
         if (p.regim == Regim.real) {
             t += Termen(Termen.Fel.inventar, Zi(an, 12, 31))
@@ -57,6 +60,9 @@ object Termene {
         return t.sortedWith(compareBy({ it.data }, { it.fel.name }))
     }
 }
+
+/** Cum stă D301 pentru o plată din străinătate. */
+sealed interface StareD301 { data object Depusa : StareD301; data object Trecut : StareD301; data class Pana(val zi: Zi) : StareD301 }
 
 /** Tot ce salvează aplicația, într-un singur document. Numele câmpurilor sunt cele din aplicația de iPhone. */
 @Serializable
@@ -78,6 +84,8 @@ data class Evidenta(
     private val cotaIF: Int? = null,
     private val verificate: Set<String>? = null,
     val firma: Firma? = null,
+    /** Până în ce an inclusiv a ținut fiecare fel de impozitare dinainte. Anii de după ultimul au profil.regim. */
+    private val regimPana: Map<Int, Regim>? = null,
 ) {
     /** Datele de la ANAF peste ce era scris de mână. Regimul rămâne cel ales, dacă forma îl permite. */
     fun cuFirma(g: FirmaGasita) = copy(nume = g.nume, profil = (g.forma ?: profil.forma).let { Profil(it, if (it.poateNorma) profil.regim else Regim.real) }, firma = g.firma)
@@ -97,6 +105,20 @@ data class Evidenta(
     private fun cheiePas(k: String) = if (k.startsWith("d301-") || k.startsWith("d390-")) k.replace("#", "#2.") else k
     fun esteGata(t: Termen) = termeneBifate?.contains(t.cheie) ?: false
     fun bifeaza(t: Termen, gata: Boolean) = copy(termeneBifate = if (gata) termeneBifate.orEmpty() + t.cheie else termeneBifate.orEmpty() - t.cheie)
+
+    // Impozitarea, pe ani
+    /** Cum e impozitat anul dat. Trecerea de la normă la sistem real sau invers nu schimbă anii dinainte. */
+    fun regim(an: Int) = regimPana?.filterKeys { it >= an }?.minByOrNull { it.key }?.value ?: profil.regim
+    fun profil(an: Int) = Profil(profil.forma, regim(an))
+    /** Ultima trecere: din ce an e impozitarea de acum și cum era înainte. null dacă a fost mereu la fel. */
+    val trecere: Pair<Int, Regim>? get() = regimPana?.maxByOrNull { it.key }?.let { it.key + 1 to it.value }
+    /** Schimbă impozitarea începând cu anul [din]; fără el, pentru toți anii. Dacă felul rămâne același, se mută doar anul trecerii. */
+    fun cuRegimul(nou: Regim, din: Int?): Evidenta {
+        if (din == null) return copy(profil = profil.copy(regim = nou), regimPana = null)
+        val t = trecere.takeIf { nou == profil.regim }; val inainte = t?.second ?: regim(din - 1)
+        val p = regimPana.orEmpty().filterKeys { it < din && (t == null || it != t.first - 1) } + (din - 1 to inainte)
+        return copy(profil = profil.copy(regim = nou), regimPana = p.takeUnless { x -> x.values.all { it == nou } })
+    }
 
     val angajari get() = locuriDeMunca.orEmpty()
     fun cuAngajari(a: List<Angajare>) = copy(locuriDeMunca = a)
@@ -137,6 +159,7 @@ data class Evidenta(
     fun mutaZiua(id: Int, z: Zi) = copy(registru = registru.mutaZiua(id, z), mijloaceFixe = mijloaceFixe.map { if (it.operatiune == id) it.copy(pusInFunctiune = z) else it })
     /** Ce a spus omul că e bine, ca verificarea să nu mai întrebe. */
     fun eVerificat(cheie: String) = verificate?.contains(cheie) ?: false
+    internal val cheiVerificate get() = verificate.orEmpty()
     fun marcheazaVerificat(cheie: String) = copy(verificate = verificate.orEmpty() + cheie)
 
     private val mijloaceActive get() = mijloaceFixe.filter { m -> m.operatiune?.let { !registru.esteStornata(it) } ?: true }
@@ -146,17 +169,42 @@ data class Evidenta(
     fun taxe(an: Int): RezultatTaxe? {
         val reguli = ReguliFiscale.pentru(an) ?: return null
         val p = persoana.copy(salarii = salarii(an))
-        return when (profil.regim) {
+        return when (regim(an)) {
             Regim.real -> CalculTaxe.sistemReal(venitNetPropriu(an), reguli, pierderi, p)
             Regim.norma -> norme[an]?.let { CalculTaxe.norma(it, reguli, p) }
         }
     }
-    fun termene(an: Int) = Termene.pentru(profil, an, deDeclarat.map { it.ziuaTVA to (it.origine == Origine.ue) })
-    /** Ce arată listele de termene și Acasă: întâi D301 și D390 trecute din ultimele 180 de zile, cât nu sunt bifate, apoi tot ce urmează. */
+    /** Ce îți rămâne din anul dat, la sistem real: partea ta din venitul net, fără taxele tale. */
+    fun ramas(an: Int) = venitNetPropriu(an) - (taxe(an)?.total ?: Bani.zero)
+    fun termene(an: Int) = Termene.pentru(profil(an), an, deDeclarat.map { it.ziuaTVA to (it.origine == Origine.ue) })
+    /** Ce arată listele de termene și Acasă: întâi cele trecute și nebifate, apoi tot ce urmează. D301 și D390 mai stau 180 de zile.
+     *  Inventarul se face cu extrasul din 31 decembrie, deci după Anul Nou; rămâne până la Declarația unică a anului lui. */
     fun termeneDeAratat(azi: Zi): List<Termen> {
         val toate = (termene(azi.an - 1) + termene(azi.an)).sortedBy { it.data }
-        return toate.filter { it.data < azi && it.pasiTVA != null && azi.numar - it.data.numar <= 180 && !esteGata(it) } + toate.filter { it.data >= azi }
+        fun inca(t: Termen) = if (t.fel == Termen.Fel.inventar) azi <= Termene.d212(t.data.an) && registru.operatiuni.any { it.data.an <= t.data.an } else t.pasiTVA != null && azi.numar - t.data.numar <= ZILE_TRECUTE
+        return toate.filter { it.data < azi && !esteGata(it) && inca(it) } + toate.filter { it.data >= azi }
     }
+    /** Anul pentru care se depune acum Declarația unică: cel încheiat, până la termen sau până o bifezi. */
+    fun anDeDeclarat(azi: Zi): Int { val an = azi.an - 1; val t = Termen(Termen.Fel.d212, Termene.d212(an))
+        return if (azi <= t.data && !esteGata(t) && registru.operatiuni.any { it.data.an == an }) an else azi.an }
+    /** Cum stă D301 pentru o plată din străinătate. null dacă plata nu intră în D301, e stornată sau termenul a trecut de mult, când nu mai apare nici la termene. */
+    fun stareD301(o: Operatiune, azi: Zi): StareD301? {
+        val z = o.termenD301?.takeIf { !registru.esteStornata(o.id) } ?: return null
+        return when { esteGata(Termen(Termen.Fel.d301, z)) -> StareD301.Depusa; z >= azi -> StareD301.Pana(z); azi.numar - z.numar <= ZILE_TRECUTE -> StareD301.Trecut; else -> null }
+    }
+    /** Se închide doar o lună încheiată: în cea de acum încă se adaugă, iar după închidere nu ar mai fi nicio zi bună. */
+    fun sePoateInchide(an: Int, luna: Int, azi: Zi) = an * 12 + luna < azi.an * 12 + azi.luna && !registru.esteInchisa(an, luna)
+    /** Factura pusă la plata adusă din extras: se schimbă doar ce scrie pe factură. Ziua și suma din bancă rămân. */
+    fun puneFactura(id: Int, document: String, explicatie: String, origine: Origine = Origine.romania, valuta: Valuta? = null, tvaFactura: Bani? = null, dataFactura: Zi? = null): Evidenta {
+        val o = registru.cu(id) ?: throw EroareRegistru(EroareRegistru.Fel.operatiuneInexistenta)
+        return copy(registru = registru.modifica(id, o.data, document, explicatie, o.suma, o.mod, o.fel, o.categorie, origine, valuta, tvaFactura, dataFactura))
+    }
+    internal fun uneste(banca: Int, scrisa: Int): Evidenta { val r = registru.uneste(banca, scrisa); val z = r.cu(scrisa)!!.data
+        return copy(registru = r, mijloaceFixe = faraMijloc(banca).map { if (it.operatiune == scrisa) it.copy(pusInFunctiune = z) else it }) }
+    /** O copie pusă în locul evidenței de acum: numerele merg mai departe de la cel mai mare folosit, ca documentul unei operațiuni dispărute să nu ajungă la una nouă. */
+    fun inLocul(e: Evidenta) = copy(registru = registru.cuNumereDupa(e.registru))
+    /** Un document rămas fără operațiune își păstrează numărul, deci următoarea operațiune primește unul mai mare. */
+    fun dupaDocumente(documente: Set<Int>) = copy(registru = registru.cuNumereDupa(documente))
     /** Serviciile din străinătate, fără cele stornate. */
     private val deDeclarat get() = registru.operatiuni.filter { it.intraInD301 && !registru.esteStornata(it.id) }
 
@@ -173,7 +221,7 @@ data class Evidenta(
     fun randuriEvidentaFiscala(an: Int): List<RandDocument> {
         val s = situatie(an)
         val brut = RandDocument("Venit brut din activități independente", s.venitBrut, true)
-        if (profil.regim != Regim.real) return listOf(brut)
+        if (regim(an) != Regim.real) return listOf(brut)
         val ops = registru.cronologic(an)
         return listOf(brut) + Categorie.entries.mapNotNull { c ->
             ops.filter { (it.categorie ?: Categorie.altele) == c }.totalDe { it.dedusDirect }.takeIf { it != Bani.zero }?.let { RandDocument(c.nume, it) }
@@ -197,6 +245,7 @@ data class Evidenta(
     fun json() = format.encodeToString(serializer(), this)
 
     companion object {
+        private const val ZILE_TRECUTE = 180
         private val format = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
         fun dinJson(s: String): Evidenta = format.decodeFromString(serializer(), s)
     }

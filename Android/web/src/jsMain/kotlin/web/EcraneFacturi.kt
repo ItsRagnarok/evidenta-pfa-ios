@@ -9,6 +9,15 @@ fun scurta(z: Zi) = "${z.zi} ${z.lunaScurta}" + if (z.an == S.azi.an) "" else " 
 fun Fel.fir(titlu: String, valoare: String) = div("rand") { div("text") { t("small", null, titlu); t("span", null, valoare) } }
 fun FacturaDeIncasat.sumaText() = deLuat.text + if (inLei) "" else " $moneda"
 
+/** Banii unei facturi pot fi deja în registru, aduși din extras. Atunci încasarea de acolo ia numărul facturii, nu se pune încă una. */
+fun dinExtras(client: String, suma: Bani, emisa: Zi?, mod: Mod, leaga: (Operatiune) -> Unit, trece: (/** Cea despre care a spus că e alta. */ Int?) -> Unit) {
+    val d = if (mod == Mod.banca) S.evidenta!!.registru.incasareaFacturii(client, suma, emisa) else null
+    if (d == null) trece(null) else S.dialog = Dialog(d.titlu, d.text, inchide = "Înapoi", drumuri = listOf(d.butonE to { leaga(d.operatiune) }, d.butonAlta to { trece(d.operatiune.id) }))
+}
+/** Trecută dintr-o factură, deci omul știe că e o plată a ei: două rate egale nu sunt copii și nu se mai întreabă de ele. */
+fun Evidenta.incasareDinFactura(z: Zi, document: String, client: String, suma: Bani, mod: Mod, alta: Int?): Pair<Evidenta, Int> =
+    incasare(z, document, client, suma, mod).let { (r, i) -> r.altaPlata(i).suntDoua(i).let { if (alta != null) it.altaDecatInExtras(alta, i) else it } to i }
+
 /** Fără cont Oblio legat, ecranele de facturi trimit la conectare. */
 private fun Fel.faraOblio() { gol("description", "Leagă întâi Oblio", "Facturile se emit și se păstrează în contul tău Oblio. Îl legi o singură dată."); butonMare("Leagă Oblio") { du("oblio") } }
 suspend fun pregateste() { if (S.firmaOblio == null) S.iaFirmaOblio(); if (S.firmaOblio != null && S.facturi == null) S.reiaFacturi() }
@@ -18,7 +27,8 @@ class FacturaEcran(private val id: String) : Ecran() {
     override val inapoi = "facturi"
     private val factura get() = S.deIncasat.firstOrNull { it.id == id }
     private var pornit = false
-    private var data = S.azi; private var mod = Mod.banca; private var suma: String? = null
+    private var data = S.azi; private var mod = Mod.banca; private var suma: String? = null; private val pusa = Pusa()
+    override fun ziNoua(veche: Zi, noua: Zi) { if (data == veche) data = noua }
     override fun Fel.continut() {
         if (!pornit) { pornit = true; if (S.facturi == null) S.laDeschidere { pregateste() } }
         val f = factura
@@ -44,15 +54,26 @@ class FacturaEcran(private val id: String) : Ecran() {
                 campBani("Suma, lei", suma ?: f.rest.text) { suma = it }
                 div("camp") { segmente(mod, listOf(Mod.banca to "Bancă", Mod.numerar to "Numerar"), "Cum s-a plătit") { mod = it } }
             }
-            butonMare("Trece încasarea") { if (!S.acces) du("abonament") else S.fa {
+            butonMare("Trece încasarea") { if (!S.acces) du("abonament") else S.incearca {
+                DataRefuzata.verifica()
                 val s = Bani.citeste(suma ?: f.rest.text)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie suma primită.")
                 if (s > f.rest) throw EroareCuMesaj("Suma e mai mare decât restul de plată, ${f.rest.text} lei.")
-                S.schimba { it.incasare(data, f.document, f.client.ifEmpty { "Client" }, s, mod).first }
-                S.marcheazaToate(listOf(IncasareOblio(f.serie, f.numar, data, s, mod, f.document)))
-                if (S.eroare == null) { S.spune("Încasarea e în registru și în Oblio"); gataEcran("facturi") }
+                dinExtras(f.client, s, f.emisa, mod, { o -> leaga(f, o) }) { alta -> trece(f, s, alta) }
             } }
         }
         nota("O factură greșită se corectează sau se stornează din Oblio.")
+    }
+    /** Câte încasări la fel, din aceeași zi, avea deja factura: a doua rată egală nu e o repetare. */
+    private fun stiute(f: FacturaDeIncasat, z: Zi, s: Bani) = S.facturi.orEmpty().firstOrNull { it.id == f.id }?.laFel(z, s) ?: 0
+    private fun trece(f: FacturaDeIncasat, s: Bani, alta: Int?) { val z = data; val n = stiute(f, z, s); cuLuna(z, "Încasarea e într-o lună închisă", "Redeschide și trece-o") { inainte ->
+        S.schimba { inainte(it).let { x -> pusa.pune(x) { y -> y.incasareDinFactura(z, f.document, f.client.ifEmpty { "Client" }, s, mod, alta) } ?: x.modificaIncasare(pusa.id, z, f.document, f.client.ifEmpty { "Client" }, s, mod, true) } }
+        S.marcheazaToate(listOf(IncasareOblio(f.serie, f.numar, z, s, mod, f.document)), n)
+        pusa.gata(); if (S.eroare == null) { S.spune("Încasarea e în registru și în Oblio"); gataEcran("facturi") }
+    } }
+    private fun leaga(f: FacturaDeIncasat, o: Operatiune) = cuLuna(o.data, "Încasarea e într-o lună închisă", "Redeschide și leag-o") { inainte ->
+        val n = stiute(f, o.data, o.suma); S.schimba { inainte(it).puneFactura(o.id, f.document, o.explicatie) }
+        S.marcheazaToate(listOf(IncasareOblio(f.serie, f.numar, o.data, o.suma, o.mod, f.document)), n)
+        if (S.eroare == null) { S.spune("Încasarea din ${o.data.text} are acum factura ${f.document}"); gataEcran("facturi") }
     }
     private fun Fel.trimite(serie: String, numar: String) = randText("Trimite în SPV", "send", activ = !S.lucreaza) { S.fa { val s = trimiteSPV(serie, numar); S.reiaFacturi(); if (s.trimisa) S.spune("Factura a plecat în SPV") else throw EroareCuMesaj("Factura nu a ajuns în SPV. ${s.text}") } }
     private fun reaminteste(f: FacturaDeIncasat) {

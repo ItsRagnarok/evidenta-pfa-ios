@@ -17,7 +17,7 @@ final class ComparatieTests: XCTestCase {
     func testScrieCazuri() throws {
         guard let cale = ProcessInfo.processInfo.environment["COMPARATIE"] else { throw XCTSkip("fără COMPARATIE") }
         var g = G(s: 2026), cazuri: [Caz] = []
-        for _ in 0..<150 {
+        for n in 0..<150 {
             var e = Evidenta(nume: "Test Șț PFA", profil: .init(forma: Forma.allCases.randomElement(using: &g)!, regim: Bool.random(using: &g) || Bool.random(using: &g) ? .real : .norma))
             let an = Int.random(in: 2025...2027, using: &g), zi = { (g: inout G) in Zi(an, Int.random(in: 1...12, using: &g), Int.random(in: 1...28, using: &g)) }
             let marime: Int64 = [300_000, 2_000_000, 9_000_000].randomElement(using: &g)!
@@ -36,6 +36,8 @@ final class ComparatieTests: XCTestCase {
             if Bool.random(using: &g) { e.angajari = [Angajare(id: 1, lunar: Bani(.random(in: 100_000...900_000, using: &g)), de: zi(&g), pana: Bool.random(using: &g) ? zi(&g) : nil)] }
             e.norme[an] = Bani(.random(in: 1...15_000_000, using: &g)); e.cota = .random(in: 1...100, using: &g)
             if Bool.random(using: &g) { e.inchideLuna(an: an, luna: .random(in: 1...12, using: &g)) }
+            // Trecerea de anul viitor nu schimbă nimic în anul acesta; cea de anul acesta, da.
+            if n % 4 == 0, e.profil.forma.poateNorma { e.schimbaRegimul(e.profil.regim == .real ? .norma : .real, din: n % 8 == 0 ? an : an + 1) }
             let s = e.situatie(an: an), t = e.taxe(an: an)
             cazuri.append(Caz(evidenta: e, an: an, net: s.venitNet.valoare, nescazute: s.platiNescazute.valoare,
                               taxe: t.map { [$0.cas, $0.cass, $0.diferentaCASS, $0.pierdereFolosita, $0.venitImpozabil, $0.impozit, $0.total].map(\.valoare) },

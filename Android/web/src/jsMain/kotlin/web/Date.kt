@@ -11,8 +11,12 @@ import org.w3c.fetch.RequestInit
 import org.w3c.files.Blob
 import ro.evidentapfa.core.*
 
-class EroareCuMesaj(m: String) : Exception(m)
+open class EroareCuMesaj(m: String) : Exception(m)
+/** Cererea a plecat, dar răspunsul nu a venit: poate a ajuns la server, poate nu. */
+class FaraRaspuns : EroareCuMesaj("Nu ai internet sau serverul nu răspunde. Nu s-a pierdut nimic, încearcă din nou.")
 class Refuz(val cod: Int, m: String, /** Ce a mai spus serverul, pe lângă mesaj. */ val date: JsonObject? = null) : Exception(m)
+/** Serverul nu a spus nici da, nici nu: cererea poate să fi fost făcută. */
+val Throwable.nesigur get() = this is FaraRaspuns || this is Refuz && cod >= 500
 val Throwable.mesaj get() = if (this is EroareCuMesaj || this is Refuz || this is EroareRegistru || this is EroareExtras) message!! else "Ceva nu a mers. Încearcă din nou."
 
 data class StareCont(val email: String, val accesPana: Long, val abonament: Boolean, val seOpreste: Boolean, val stare: String?, val anual: Boolean, val seTaxeaza: Long, val admin: Boolean = false, val id: String? = null)
@@ -26,7 +30,7 @@ object Server {
         antete["X-TinCont"] = "1"
         if (corp != null) antete["Content-Type"] = tip
         S.cont?.id?.let { antete["X-Cont"] = it }
-        val r = try { window.fetch("/web$cale", RequestInit(method = metoda, headers = antete, body = corp, cache = "no-store".asDynamic())).await() } catch (_: Throwable) { throw EroareCuMesaj("Nu ai internet sau serverul nu răspunde. Nu s-a pierdut nimic, încearcă din nou.") }
+        val r = try { window.fetch("/web$cale", RequestInit(method = metoda, headers = antete, body = corp, cache = "no-store".asDynamic())).await() } catch (_: Throwable) { throw FaraRaspuns() }
         if (r.ok) return r
         val j = try { Json.parseToJsonElement(r.text().await()).jsonObject } catch (_: Throwable) { null }; val m = j?.get("eroare")?.jsonPrimitive?.contentOrNull
         if (r.status == 401.toShort()) S.iesit()
@@ -65,6 +69,8 @@ object S {
     var dinPrimita: Triple<FacturaPrimita, Blob, Int>? = null
     var azi = Zi.azi()
     var an = azi.an
+    /** Pagina poate sta deschisă peste miezul nopții. Spune dacă s-a schimbat ziua; anul ales se mută și el dacă era cel curent. */
+    fun treceZiua(): Boolean { val z = Zi.azi(); val v = azi; if (z == v) return false; azi = z; if (an == v.an) an = z.an; ziNoua(v, z); return true }
     val ani get() = evidenta?.ani(azi) ?: listOf(azi.an - 1, azi.an)
     var lucreaza = false
     var eroare: String? = null
@@ -109,7 +115,7 @@ object S {
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */
     suspend fun improspateaza() {
         if (previzualizare) return
-        azi = Zi.azi()
+        treceZiua()
         val c = Server.cere("GET", "/cont")
         val r = c.text("revizie").toInt()
         val nou = cont == null || r != revizie; if (nou) { iaEvidenta(); iaDocumente() }
@@ -123,7 +129,7 @@ object S {
         if (d != null && e == null) return
         eroareCitire = null; evidenta = e; revizie = r.text("revizie").toInt()
     }
-    suspend fun iaDocumente() { amprente = Server.cere("GET", "/documente").getValue("documente").jsonArray.associate { it.jsonObject.text("id").toInt() to it.jsonObject.text("amprenta") }; documente = amprente.keys }
+    suspend fun iaDocumente() { amprente = Server.cere("GET", "/documente").getValue("documente").jsonArray.associate { it.jsonObject.text("id").toInt() to it.jsonObject.text("amprenta") }; documente = amprente.keys; evidenta = evidenta?.dupaDocumente(documente) }
 
     /**
      * Schimbă evidența. E gata abia după ce a ajuns în cont. Dacă între timp s-a schimbat pe telefon,
@@ -134,15 +140,23 @@ object S {
         if (!acces) throw EroareCuMesaj("Contul este închis până la plată. Datele tale rămân în cont.")
         if (previzualizare) { evidenta = f(evidenta); return }
         repeat(4) {
-            val n = f(evidenta)
+            val n = f(evidenta); val j = n.json()
             try {
-                revizie = Server.cere("PUT", "/evidenta", buildJsonObject { put("baza", revizie); put("date", n.json()) }).text("revizie").toInt()
+                revizie = Server.cere("PUT", "/evidenta", buildJsonObject { put("baza", revizie); put("date", j) }).text("revizie").toInt()
                 evidenta = n
                 return
-            } catch (e: Refuz) { if (e.cod != 409) throw e; iaEvidenta(); iaDocumente(); if (eroareCitire != null) throw EroareCuMesaj(eroareCitire!!) }
+            } catch (e: FaraRaspuns) { if (aAjuns(n, j)) return; throw e
+            } catch (e: Refuz) { if (e.nesigur && aAjuns(n, j)) return; if (e.cod != 409) throw e; iaEvidenta(); iaDocumente(); if (eroareCitire != null) throw EroareCuMesaj(eroareCitire!!) }
         }
         throw EroareCuMesaj("Evidența se schimbă chiar acum pe alt dispozitiv. Încearcă din nou.")
     }
+    /** Răspunsul s-a pierdut. Dacă în cont e chiar ce am trimis, salvarea a reușit și omul nu o mai face o dată. */
+    private suspend fun aAjuns(n: Evidenta, trimis: String): Boolean { for (i in 0..1) { delay(400L + 900 * i)
+        val r = try { Server.cere("GET", "/evidenta") } catch (e: EroareCuMesaj) { continue } catch (e: Refuz) { if (e.cod == 401) throw e; continue }
+        if (r["date"]?.jsonPrimitive?.contentOrNull != trimis) return false
+        evidenta = n; revizie = r.text("revizie").toInt(); return true }
+        return false }
+    /** f poate rula de mai multe ori, pe evidența cea mai nouă, și după o încercare al cărei răspuns s-a pierdut. Ce adaugă trebuie să recunoască ce a pus deja: vezi Pusa. */
     suspend fun schimba(f: (Evidenta) -> Evidenta) = modifica { f(checkNotNull(it)) }
 
     suspend fun trimiteDocument(id: Int, b: Blob) { val r = Server.brut("PUT", "/documente/$id", b, "application/octet-stream").text().await(); amprente = amprente + (id to Json.parseToJsonElement(r).jsonObject.text("amprenta")); documente = documente + id }
@@ -158,8 +172,9 @@ object S {
     /** redeschide: din Verificare se corectează și o lună închisă, după ce omul a fost întrebat. */
     suspend fun sterge(id: Int, redeschide: Boolean = false) {
         schimba { if (redeschide) it.repara(Reparatie.Sterge(id)) else it.sterge(id) }
-        if (id in documente) { documente = documente - id; try { Server.brut("DELETE", "/documente/$id") } catch (_: Refuz) { } }
+        if (id in documente) try { stergeDocument(id) } catch (_: Refuz) { }
     }
+    suspend fun stergeDocument(id: Int) { documente = documente - id; amprente = amprente - id; Server.brut("DELETE", "/documente/$id") }
 
     // Oblio
     suspend fun iaFirmaOblio() { firmaOblio = Server.cere("GET", "/oblio")["firma"]?.let { it as? JsonObject }?.let { FirmaOblio(it.text("cif"), it.text("company")) } }
@@ -181,21 +196,21 @@ object S {
         noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, ImportOblio.aniDeAnuntat(azi), azi).takeIf { it.noi.isNotEmpty() }
         netrimiseOblio = FacturaNetrimisa.gaseste(f, azi)
     }
-    /** Marchează încasarea în Oblio. Se uită întâi dacă nu e deja acolo. */
-    suspend fun marcheaza(i: IncasareOblio) {
+    /** Marchează încasarea în Oblio. Se uită întâi dacă nu e deja acolo. [stiute]: câte la fel, din aceeași zi, avea factura când omul a cerut-o, ca a doua rată egală să nu pară o repetare. */
+    suspend fun marcheaza(i: IncasareOblio, stiute: Int = 0) {
         if (proprii.orEmpty().any { it.serie == i.serie && it.numar == i.numar }) { Server.brut("POST", "/facturi/incasare", i.json()); return }
         val f = FacturaOblio.lista(Server.brut("GET", "/oblio/factura?serie=${encodeURIComponent(i.serie)}&numar=${encodeURIComponent(i.numar)}").text().await())
         when (i.verifica(f)) {
-            IncasareOblio.Verificare.dejaMarcata -> return
+            IncasareOblio.Verificare.dejaMarcata -> { val x = f.first { it.serie == i.serie && it.numar == i.numar && it.activa }; if (x.laFel(i.data, i.suma) <= stiute && (x.rest ?: Bani.zero) >= i.suma) Server.brut("PUT", "/oblio/incasare", i.json()) }
             IncasareOblio.Verificare.platita -> throw EroareCuMesaj("Factura ${i.serie} ${i.numar} are deja altă încasare în Oblio.")
             IncasareOblio.Verificare.lipsa -> throw EroareCuMesaj("Nu mai găsesc factura ${i.serie} ${i.numar} în Oblio.")
             IncasareOblio.Verificare.sePoate -> Server.brut("PUT", "/oblio/incasare", i.json())
         }
     }
     /** Încasările sunt deja în registru; aici se marchează și în Oblio. Ce nu merge rămâne de marcat din Facturi. */
-    suspend fun marcheazaToate(l: List<IncasareOblio>) {
+    suspend fun marcheazaToate(l: List<IncasareOblio>, stiute: Int = 0) {
         if (l.isEmpty()) return
-        val picate = l.mapNotNull { i -> try { marcheaza(i); null } catch (e: Throwable) { if (e is Refuz && e.cod == 401) throw e; i to e.mesaj } }
+        val picate = l.mapNotNull { i -> try { marcheaza(i, stiute); null } catch (e: Throwable) { if (e is Refuz && e.cod == 401) throw e; i to e.mesaj } }
         try { reiaProprii(); if (firmaOblio != null) reiaFacturi() } catch (e: Refuz) { if (e.cod == 401) throw e } catch (_: EroareCuMesaj) { }
         if (picate.isNotEmpty()) eroare = "Încasarea e în registru, dar pe factură nu s-a marcat: ${picate.joinToString { "${it.first.serie} ${it.first.numar}" }}. ${picate[0].second} Încearcă din nou din Facturi."
     }
@@ -211,6 +226,23 @@ object S {
         } catch (_: Exception) { ultimaOblio = 0 }
         deseneaza()
     }
+}
+
+/** Câte încasări egale are factura în ziua dată. */
+fun FacturaOblio.laFel(z: Zi, suma: Bani) = incasari.orEmpty().count { it.data == z && it.valoare == suma }
+
+/** Operațiunea pe care o adaugă un ecran. Dacă prima încercare a ajuns în cont, dar răspunsul s-a pierdut, a doua o găsește acolo și nu o mai pune o dată. */
+class Pusa {
+    var id = 0; private set
+    /** Tot ce s-a trimis până acum: omul poate schimba ceva între încercări, iar în cont poate fi oricare. */
+    private val incercate = mutableListOf<Operatiune>()
+    /** [din]: evidența de acum; [adauga] întoarce evidența nouă și numărul operațiunii. null dacă e deja acolo. */
+    fun pune(din: Evidenta, adauga: (Evidenta) -> Pair<Evidenta, Int>): Evidenta? {
+        incercate.firstOrNull { din.registru.cu(it.id) == it }?.let { id = it.id; return null }
+        return adauga(din).let { (r, i) -> id = i; incercate += r.registru.cu(i)!!; r }
+    }
+    /** S-a terminat cu bine: ce urmează e altă operațiune. */
+    fun gata() { incercate.clear() }
 }
 
 private external fun encodeURIComponent(s: String): String

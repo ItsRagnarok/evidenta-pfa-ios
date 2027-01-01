@@ -223,19 +223,23 @@ object ReguliExtras {
             val n = aparitii.merge(baza, 1, Int::plus)!!
             (if (n == 1) baza else "$baza#$n") to l
         }
-        val actuale = cuId.map { it.first }.toSet()
+        val actuale = cuId.map { it.first }.toSet(); val scriseDeMana = ops.filter { it.sursa == null }.map { Triple(it, numarul(it.document), cheieNume(it.explicatie)) }
         return cuId.map { (id, l) ->
             val plata = l.suma < Bani.zero
+            val nume = cheieNume(l.partener.ifEmpty { l.detalii })
+            /** Scrisă deja de mână, cu ziua facturii, iar banca a plătit-o mai târziu. */
+            val scrisa = { val parti = cuvinte(l.detalii + " " + l.referinta)
+                scriseDeMana.filter { (o, nr, cine) -> val z = l.data.numar - o.data.numar; o.fel.esteIncasare != plata && o.suma == l.suma.abs && o.id !in folosite &&
+                    (nr != null && kotlin.math.abs(z) <= 366 && nr in parti || plata && z in -5..31 && nume.length >= 3 && cine == nume) }.minByOrNull { kotlin.math.abs(it.first.data.numar - l.data.numar) }?.first }
             val asemanatoare = { ops.filter { it.fel.esteIncasare != plata && it.suma == l.suma.abs && it.id !in folosite && it.sursa !in actuale && kotlin.math.abs(it.data.numar - l.data.numar) <= 5 }.minByOrNull { kotlin.math.abs(it.data.numar - l.data.numar) } }
             val existenta = ops.firstOrNull { it.sursa == id }
             val stare = when {
                 existenta != null -> { folosite += existenta.id; PropunereExtras.Stare.inRegistru }
                 l.moneda != "RON" && l.moneda != "LEI" -> PropunereExtras.Stare.valuta
                 e.registru.esteInchisa(l.data.an, l.data.luna) -> PropunereExtras.Stare.lunaInchisa
-                else -> asemanatoare()?.let { folosite += it.id; PropunereExtras.Stare.seamana } ?: PropunereExtras.Stare.noua
+                else -> (scrisa() ?: asemanatoare())?.let { folosite += it.id; PropunereExtras.Stare.seamana } ?: PropunereExtras.Stare.noua
             }
             // Ce a ales utilizatorul data trecută pentru același partener bate orice regulă.
-            val nume = cheieNume(l.partener.ifEmpty { l.detalii })
             val trecut = if (nume.length < 3) null else ops.lastOrNull { it.fel.esteIncasare != plata && cheieNume(it.explicatie) == nume }
             val propriu = titular.size >= 2 && cheieNume(l.partener).split(' ').toSet().containsAll(titular)
             val p = PropunereExtras(id, l, stare)
@@ -252,6 +256,10 @@ object ReguliExtras {
         }
     }
 
+    /** Numărul unui document, doar litere și cifre; null dacă e prea scurt ca să îl recunoști într-un text. */
+    private fun numarul(document: String) = simplu(document).filter { it.isLetterOrDigit() }.takeIf { n -> n.length >= 3 && n.any { it.isDigit() } }
+    /** Cuvintele unui text, singure și lipite câte două sau trei: „factura FF 77” îl are și pe „FF77”. */
+    private fun cuvinte(s: String): Set<String> { val b = simplu(s).bucati { !it.isLetterOrDigit() }; return b.indices.flatMap { i -> (1..3).filter { i + it <= b.size }.map { b.subList(i, i + it).joinToString("") } }.toSet() }
     /** FNV-1a: aceeași cheie ca pe iPhone. */
     internal fun amprenta(s: String): String = simplu(s).encodeToByteArray().fold(0xcbf29ce484222325uL) { h, b -> (h xor b.toUByte().toULong()) * 0x100000001b3uL }.toString(36)
 }

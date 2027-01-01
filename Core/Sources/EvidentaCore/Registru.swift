@@ -95,7 +95,7 @@ public struct Total: Equatable, Sendable {
 }
 
 /// Registrul-jurnal de încasări și plăți. Cât luna e deschisă, operațiunile se pot modifica sau șterge;
-/// după închidere se corectează doar prin stornare.
+/// după închidere se corectează prin stornare sau deschizând luna din nou.
 public struct Registru: Codable, Sendable {
     public private(set) var operatiuni: [Operatiune] = []
     /// Ultima lună închisă, ca an * 12 + (luna - 1).
@@ -129,6 +129,9 @@ public struct Registru: Codable, Sendable {
         guard document.contains(where: { !$0.isWhitespace }) else { throw .documentLipsa }
         if case .cheltuiala(.parteActivitate(let p)) = fel, !(0...100).contains(p) { throw .procentInvalid }
     }
+
+    mutating func numereDupa(_ r: Registru) { ultimulId = ([ultimulId ?? 0, r.ultimulId ?? 0] + (operatiuni + r.operatiuni).map(\.id)).max() }
+    mutating func numereDupa(_ documente: Set<Int>) { if let m = documente.max(), m > max(ultimulId ?? 0, operatiuni.map(\.id).max() ?? 0) { ultimulId = m } }
 
     /// Se poate modifica: luna e deschisă și operațiunea nu ține de o stornare.
     public func sePoateModifica(_ id: Int) -> Bool {
@@ -164,6 +167,15 @@ public struct Registru: Codable, Sendable {
         guard let o = operatiuni.first(where: { $0.id == id }) else { throw .operatiuneInexistenta }
         try modifica(id, data: z, document: o.document, explicatie: o.explicatie, suma: o.suma, mod: o.mod, fel: o.fel, categorie: o.categorie, origine: o.origine,
                      valuta: o.valuta, tvaFactura: o.tvaFactura, dataFactura: o.origine == .romania ? nil : o.ziuaFacturii)
+    }
+    /// Plata scrisă de mână și cea din extras sunt aceeași: rămâne cea scrisă, cu ziua, suma și cheia din bancă, ca extrasul să n-o mai aducă o dată.
+    mutating func uneste(_ banca: Int, in scrisa: Int) throws(EroareRegistru) {
+        guard let b = operatiuni.first(where: { $0.id == banca }), let i = operatiuni.firstIndex(where: { $0.id == scrisa }) else { throw .operatiuneInexistenta }
+        let s = operatiuni[i]
+        guard !esteInchisa(an: s.data.an, luna: s.data.luna) else { throw .lunaInchisa }
+        try sterge(banca)
+        operatiuni[operatiuni.firstIndex { $0.id == scrisa }!] = Operatiune(id: s.id, data: b.data, document: s.document, explicatie: s.explicatie, suma: b.suma, mod: b.mod, fel: s.fel, categorie: s.categorie, origine: s.origine, storneaza: nil, sursa: b.sursa,
+            valuta: s.valuta, tvaFactura: s.tvaFactura.map { $0.ori(b.suma.valoare, din: s.suma.valoare) }, dataFactura: s.origine == .romania || s.ziuaFacturii == b.data ? nil : s.ziuaFacturii, tvaInBaza: s.tvaInBaza)
     }
     public mutating func sterge(_ id: Int) throws(EroareRegistru) {
         guard let i = operatiuni.firstIndex(where: { $0.id == id }) else { throw .operatiuneInexistenta }

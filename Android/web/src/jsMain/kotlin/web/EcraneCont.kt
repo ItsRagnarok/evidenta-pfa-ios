@@ -264,22 +264,47 @@ class SetariEcran(private val parte: String? = null) : Ecran() {
     private var anPierdere = an - 1
     private var pierdere = ""
     private var cuiNou = x.firma?.cui.orEmpty()
+    /** Anul din care ține impozitarea aleasă; 0: a fost mereu așa. */
+    private var deCand = e.trecere?.first ?: 0
+    private val altaTrecere get() = x.profil.regim != e.profil.regim || deCand != (e.trecere?.first ?: 0)
     private val salariiInitial = salarii
     private val normaInitial = norma
     override val cuRenunta get() = true
-    override val schimbat get() = x != e || salarii != salariiInitial || norma != normaInitial
+    override val schimbat get() = x != e || altaTrecere || salarii != salariiInitial || norma != normaInitial
+    /** O impozitare nouă începe anul acesta, dacă nu alege omul altfel. Anii dinainte rămân cum au fost. */
+    private fun regimul(r: Regim) { if (r == x.profil.regim) return; x = x.copy(profil = x.profil.copy(regim = r)); deCand = if (r == e.profil.regim) e.trecere?.first ?: 0 else S.azi.an }
+    /** Doar ce a schimbat omul aici, pus peste evidența de acum: ce s-a schimbat între timp pe telefon rămâne. */
+    private fun scrie(v: Evidenta): Evidenta { val p = x.persoana; val q = e.persoana
+        fun <T> ales(nou: T, vechi: T, acum: T) = if (nou != vechi) nou else acum
+        val scoase = e.pierderi - x.pierderi.toSet(); val puse = x.pierderi - e.pierderi.toSet()
+        val locuri = v.angajari.filter { a -> e.angajari.none { it.id == a.id } || x.angajari.any { it.id == a.id } }.map { a -> val n = x.angajari.firstOrNull { it.id == a.id }; if (n != null && n != e.angajari.firstOrNull { it.id == a.id } && e.angajari.any { it.id == a.id }) n else a }
+        var urmeaza = (v.angajari + e.angajari).maxOfOrNull { it.id } ?: 0
+        return v.copy(nume = ales(x.nume.trim(), e.nume.trim(), v.nume), firma = ales(x.firma, e.firma, v.firma), profil = Profil(ales(x.profil.forma, e.profil.forma, v.profil.forma), v.profil.regim),
+            persoana = v.persoana.copy(pensionar = ales(p.pensionar, q.pensionar, v.persoana.pensionar), elev = ales(p.elev, q.elev, v.persoana.elev), sistemPropriuDePensii = ales(p.sistemPropriuDePensii, q.sistemPropriuDePensii, v.persoana.sistemPropriuDePensii), cassPasivLaMinim = ales(p.cassPasivLaMinim, q.cassPasivLaMinim, v.persoana.cassPasivLaMinim)),
+            pierderi = v.pierderi.filter { y -> y !in scoase && puse.none { it.an == y.an } } + puse)
+            .cuAngajari(locuri + x.angajari.filter { a -> e.angajari.none { it.id == a.id } }.map { it.copy(id = ++urmeaza) })
+            .let { if (!altaTrecere) it else (if (uitata && deCand > 0) it.cuRegimul(Regim.norma, null) else it).cuRegimul(x.profil.regim, deCand.takeIf { a -> a > 0 }) }.let { if (x.cota != e.cota && x.profil.forma.seImparte) it.cuCota(x.cota) else it }
+    }
+    /** Anul arătat e la normă, după ce e ales aici? */
+    private val laNorma get() = scrie(e).regim(an) == Regim.norma
+    /** A trecut la sistem real înainte să se țină minte anul: norma scrisă arată că a fost la normă, deci poate spune acum de când. */
+    private val uitata get() = e.trecere == null && e.profil.regim == Regim.real && x.profil.regim == Regim.real && e.norme.isNotEmpty()
+    private fun Fel.trecerea() { if (x.profil.regim == e.profil.regim && e.trecere == null && !uitata) return
+        val nume = if (x.profil.regim == Regim.real) "sistem real" else "normă de venit"; val inainte = if (x.profil.regim == Regim.real) "normă de venit" else "sistem real"
+        alegere("Din anul", deCand, (listOf(S.azi.an - 1, S.azi.an, S.azi.an + 1) + deCand).filter { it > 0 }.distinct().sorted().map { it to "$it" } + (0 to "De la început")) { deCand = it }
+        t("p", "lat2c trecere5", if (deCand == 0) "Toți anii se socotesc la $nume." else "Până în ${deCand - 1} inclusiv rămâne $inainte, iar taxele acelor ani nu se schimbă.") }
     private fun salveaza() = S.fa {
         if (salarii.isNotEmpty() && Bani.citeste(salarii) == null) throw EroareCuMesaj("Suma salariilor nu este corectă.")
-        val nume = x.nume.trim().ifEmpty { throw EroareCuMesaj("Scrie numele activității.") }
-        val ang = x.angajari.map { it.copy(lunar = Bani.citeste(lunare[it.id].orEmpty()) ?: Bani.zero) }
+        DataRefuzata.verifica(); if (x.nume.isBlank()) throw EroareCuMesaj("Scrie numele activității.")
+        val ang = x.angajari.map { it.copy(lunar = Bani.citeste(lunare[it.id].orEmpty()) ?: Bani.zero) }; if (ang != x.angajari) x = x.cuAngajari(ang)
         if (ang.any { it.lunar <= Bani.zero }) throw EroareCuMesaj("Scrie salariul pe lună sau șterge locul de muncă.")
         if (ang.any { (it.pana ?: it.de) < it.de }) throw EroareCuMesaj("Ultima zi lucrată este înainte de angajare.")
-        val n = if (x.profil.regim == Regim.norma && parte != "situatie") Bani.citeste(norma)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie norma de venit, în lei.") else null
+        val n = if (laNorma && parte != "situatie") Bani.citeste(norma)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie norma de venit, în lei.") else null
         // Doar setările: registrul rămâne cel din cont, chiar dacă s-a schimbat pe telefon.
         S.schimba { v ->
-            var r = v.copy(nume = nume, firma = x.firma, profil = x.profil, persoana = x.persoana, pierderi = x.pierderi, norme = if (n != null) v.norme + (an to n) else v.norme).cuAngajari(ang)
-            if (ang.isEmpty()) r = r.cuSalarii(Bani.citeste(salarii) ?: Bani.zero, an)
-            if (x.cota != v.cota && x.profil.forma.seImparte) r = r.cuCota(x.cota)
+            var r = scrie(v)
+            if (n != null && norma != normaInitial) r = r.copy(norme = r.norme + (an to n))
+            if (r.angajari.isEmpty() && (salarii != salariiInitial || e.angajari.isNotEmpty())) r = r.cuSalarii(Bani.citeste(salarii) ?: Bani.zero, an)
             r
         }
         S.spune("Setările sunt salvate"); gataEcran(if (pc) "acasa" else "setari")
@@ -291,14 +316,23 @@ class SetariEcran(private val parte: String? = null) : Ecran() {
     private var dispozitive: List<JsonObject>? = null; private var cerute = false
     override fun Fel.actiuniPc() { bt("Salvează", "check", "p", activ = schimbat) { salveaza() } }
     private fun iesiDePeste() = confirma("Ieși de peste tot?", "Pe celelalte telefoane și browsere se cere din nou intrarea în cont. Aici rămâi conectat.", "Ieși", false) { S.fa { val n = Server.cere("POST", "/iesire-peste-tot").text("iesite").toInt(); cerute = false; S.spune(if (n == 0) "Nu era conectat niciun alt dispozitiv" else if (n == 1) "Un dispozitiv a fost deconectat" else "$n dispozitive au fost deconectate") } }
-    private fun iaDeLaAnaf() = S.fa { val g = cautaFirma(cuiNou); if (!g.potrivit) throw EroareCuMesaj(g.mesaj!!); x = x.cuFirma(g); cuiNou = g.cui; S.spune("Datele sunt luate. Apasă Salvează.") }
+    private fun iaDeLaAnaf() = S.fa { val g = cautaFirma(cuiNou); if (!g.potrivit) throw EroareCuMesaj(g.mesaj!!); val r = x.profil.regim; val y = x.cuFirma(g); x = y.copy(profil = y.profil.copy(regim = r)); regimul(y.profil.regim); cuiNou = g.cui; S.spune("Datele sunt luate. Apasă Salvează.") }
     private fun restaureaza(f: File) = S.fa {
         val r = try { Evidenta.dinJson(f.asDynamic().text().unsafeCast<Promise<String>>().await()) } catch (_: Throwable) { throw EroareCuMesaj("Fișierul nu este o copie validă.") }
-        confirma("Înlocuiești evidența?", "Copia are ${r.registru.operatiuni.size} operațiuni. Evidența actuală are ${S.evidenta!!.registru.operatiuni.size} și se pierde dacă nu ai descărcat-o.", "Înlocuiește") { S.fa { S.modifica { r }; gataEcran("acasa") } }
+        confirma("Înlocuiești evidența?", "Copia are ${r.registru.operatiuni.size} operațiuni. Evidența actuală are ${S.evidenta!!.registru.operatiuni.size} și se pierde dacă nu ai descărcat-o. Documentele rămân în cont.", "Înlocuiește") { S.fa { inlocuieste(r); gataEcran("acasa") } }
+    }
+    /** Documentele nu sunt în copie și stau în cont după numărul operațiunii. Numerele noi merg mai departe de la cel mai mare folosit, iar un număr care e acum al altei operațiuni nu îi dă documentul celei vechi. */
+    private suspend fun inlocuieste(r: Evidenta) { val inainte = S.evidenta!!.registru
+        fun eAceeasi(a: Operatiune, b: Operatiune) = a.fel.esteIncasare == b.fel.esteIncasare && (a.document == b.document && (a.suma == b.suma || a.explicatie == b.explicatie) || a.suma == b.suma && a.data == b.data && a.explicatie == b.explicatie)
+        val straine = S.documente.filter { id -> val a = inainte.cu(id); val b = r.registru.cu(id); a != null && b != null && !eAceeasi(a, b) }.sorted()
+        var liber = (S.documente + inainte.operatiuni.map { it.id } + r.registru.operatiuni.map { it.id }).maxOrNull() ?: 0; val noi = straine.associateWith { ++liber }
+        for ((vechi, nou) in noi) S.trimiteDocument(nou, S.document(vechi))
+        S.modifica { v -> (v?.let(r::inLocul) ?: r).dupaDocumente(S.documente) }
+        for (vechi in noi.keys) S.stergeDocument(vechi)
     }
     private fun angajareNoua() { val id = (x.angajari.maxOfOrNull { it.id } ?: 0) + 1; lunare[id] = ""; x = x.cuAngajari(x.angajari + Angajare(id, Bani.zero, Zi(an, 1, 1), minOf(S.azi, Zi(an, 12, 31)))) }
     override fun Fel.continutPc() {
-        val s = S.cont!!; val real = x.profil.regim == Regim.real
+        val s = S.cont!!
         cereDispozitivele()
         div("setari2") {
             cart(null, "cuprins") {
@@ -325,12 +359,13 @@ class SetariEcran(private val parte: String? = null) : Ecran() {
     }
 
     private fun cereDispozitivele() { if (!cerute) { cerute = true; if (!S.previzualizare) S.lucru.launch { try { dispozitive = Server.cere("GET", "/dispozitive")["dispozitive"]!!.jsonArray.map { it.jsonObject } } catch (e: Throwable) { if (parte != null) S.eroare = e.mesaj }; deseneaza() } } }
-    private fun Fel.activitatea() { val real = x.profil.regim == Regim.real
+    private fun Fel.activitatea() { val real = !laNorma
                         cart("Activitatea") { div("campuri doi2") {
                         div("cu-buton") { campText("CUI", cuiNou, "text", "inputmode" to "numeric", "maxlength" to "14") { cuiNou = it }; ib("download", "Ia datele de la ANAF", activ = !S.lucreaza && cuiNou.count { it.isDigit() } >= 2) { iaDeLaAnaf() } }
                         campText("Nume", x.nume) { x = x.copy(nume = it) }
-                        alegere("Formă", x.profil.forma, Forma.entries.map { it to it.nume }) { x = x.copy(profil = Profil(it, if (it.poateNorma) x.profil.regim else Regim.real)) }
-                        if (x.profil.forma.poateNorma) alegere("Impozitare", x.profil.regim, listOf(Regim.real to "Sistem real", Regim.norma to "Normă de venit")) { x = x.copy(profil = x.profil.copy(regim = it)) }
+                        alegere("Formă", x.profil.forma, Forma.entries.map { it to it.nume }) { x = x.copy(profil = Profil(it, x.profil.regim)); if (!it.poateNorma) regimul(Regim.real) }
+                        if (x.profil.forma.poateNorma) alegere("Impozitare", x.profil.regim, listOf(Regim.real to "Sistem real", Regim.norma to "Normă de venit")) { regimul(it) }
+                        trecerea()
                         if (!real) campBani("Norma pe $an, lei", norma) { norma = it }
                     }
                         if (x.profil.forma.seImparte) pas("Partea ta din venit: ${x.cota}%", x.cota, 1..100) { x = x.cuCota(it) }
@@ -349,20 +384,25 @@ class SetariEcran(private val parte: String? = null) : Ecran() {
                         val total = if (x.angajari.isEmpty()) Bani.citeste(salarii) ?: Bani.zero else x.salarii(an)
                         ReguliFiscale.pentru(an)?.salarii(6)?.let { prag -> nota(if (total == Bani.zero) "Aproximativ, brut. De la ${prag.lei} lei brut în $an nu plătești completarea până la CASS minimă." else "În $an: circa ${total.lei} lei. " + if (total >= prag) "Ești peste pragul de ${prag.lei} lei, deci nu plătești completarea până la CASS minimă." else "Ești sub pragul de ${prag.lei} lei, deci completarea până la CASS minimă rămâne. Verifică dacă ai trecut brutul.") }
     }
-    private fun Fel.pierderile() { val real = x.profil.regim == Regim.real
+    private fun Fel.pierderile() { val real = !laNorma
                         if (real) { if (x.pierderi.isNotEmpty()) tabel("Pierderi din anii trecuți", listOf(Col("Pierdere din", 50), Col("Lei", 35, true), Col("", 15))) { for (p in x.pierderi.sortedBy { it.an }) rd("${p.an}") { nume("${p.an}"); cd(p.suma.text, "g"); cel { ib("delete", "Șterge pierderea din ${p.an}") { x = x.copy(pierderi = x.pierderi - p) } } } }
                             div("campuri trei3") { alegere("Pierdere din anul", anPierdere, (1..5).map { an - it to "${an - it}" }) { anPierdere = it }; campBani("Pierdere, lei", pierdere) { pierdere = it }; val b = Bani.citeste(pierdere)?.takeIf { it > Bani.zero }; bt("Adaugă", "add", activ = b != null) { x = x.copy(pierderi = x.pierderi.filter { it.an != anPierdere } + Pierdere(anPierdere, b!!)); pierdere = "" } }
                             nota("Din declarațiile unice depuse, ce nu ai folosit încă. Se scad 5 ani la rând, cel mult 70% din venitul net al anului.") }
     }
     private fun Fel.copia() = cart("Copie de siguranță") { t("p", null, "Copia are registrul și setările, fără documente. Nu e criptată, ține-o într-un loc sigur. Merge și în aplicațiile de telefon.")
-                        div("butoane2") { bt("Descarcă o copie", "download") { Export.copie(S.evidenta!!) }; e("label", "bt s fisier2") { simbol("restore"); t("span", null, "Restaurează"); e("input", null, "type" to "file", "accept" to ".json,application/json") { la("change") { ev -> val i = ev.target as HTMLInputElement; i.files?.item(0)?.let(::restaureaza); i.value = "" } } } } }
+                        div("butoane2") { bt("Descarcă o copie", "download") { Export.copie(S.evidenta!!) }; e("label", "bt s fisier2") { simbol("restore"); t("span", null, "Restaurează"); e("input", null, "type" to "file", "accept" to ".json,application/json") { la("change") { ev -> val i = ev.target as HTMLInputElement; i.files?.item(0)?.let(::restaureaza); i.value = "" } } } }
+                        faraOperatiune() }
+    /** Rămase după o copie restaurată: operațiunile lor nu mai sunt în registru, dar actele nu se pierd fără să știe omul. */
+    private fun Fel.faraOperatiune() { val r = S.evidenta!!.registru; val l = S.documente.filter { r.cu(it) == null }.sorted(); if (l.isEmpty() || S.previzualizare) return
+        div("ramase5") { t("b", null, if (l.size == 1) "Un document fără operațiune" else "${numarat(l.size, "", "documente")} fără operațiune"); t("p", null, "Operațiunile lor nu mai sunt în registru. Deschide-le și păstrează ce îți trebuie, apoi șterge-le.")
+            l.forEachIndexed { i, id -> div { t("span", null, "Documentul ${i + 1}"); bt("Vezi", "attach_file", eticheta = "Vezi documentul ${i + 1}") { Export.document(id) }; bt("Șterge", "delete", "r", eticheta = "Șterge documentul ${i + 1}") { confirma("Ștergi documentul?", "Nu se poate recupera.", "Șterge") { S.fa { S.stergeDocument(id) } } } } } } }
 
     // ---- pe telefon
     override val areJos get() = parte == null || parte == "activitate" || parte == "situatie"
     override fun Fel.jos() { bt("Salvează", "check", "p lat", activ = schimbat) { salveaza() } }
     override fun Fel.continut() {
         when (parte) {
-            "activitate" -> { activitatea(); if (x.profil.regim == Regim.real) cart("Pierderi din anii trecuți") { pierderile() }; nota("Pentru neplătitori de TVA, fără angajați.") }
+            "activitate" -> { activitatea(); if (!laNorma) cart("Pierderi din anii trecuți") { pierderile() }; nota("Pentru neplătitori de TVA, fără angajați.") }
             "situatie" -> { cart("Salariul tău") { salariile() }; situatia() }
             "copie" -> copia()
             // Fereastra îngustată cu setări nesalvate: rămân toate, cu butonul de salvare.
@@ -418,7 +458,9 @@ class OblioEcran : Ecran() {
     private var cautata = false
     private suspend fun tine(f: FirmaOblio) { Server.cere("POST", "/oblio/conecteaza", corp("email" to email.trim(), "cheie" to cheie.trim(), "cif" to f.cif, "company" to f.company)); S.firmaOblio = f; cheie = ""; firme = emptyList(); try { S.reiaFacturi() } catch (_: EroareCuMesaj) { }; aduOdataDinOblio() }
     override fun Fel.actiuni() { if (S.firmaOblio != null && rezultat != null) ib("refresh", "Caută din nou", activ = !S.lucreaza) { cautaIncasari() } }
-    private fun importa(r: ImportOblio) = S.fa { val a = r.propuneri.filter { it.id in alese }; S.schimba { it.importa(a) }; S.noiOblio = null; S.spune("Încasările sunt în registru"); gataEcran("registru") }
+    private fun importa(r: ImportOblio) = S.fa { val a = r.propuneri.filter { it.id in alese }; S.schimba { it.importa(a) }; S.noiOblio = null; S.spune("Încasările sunt în registru")
+        // Registrul se deschide pe luna celei mai noi, nu pe cea de acum, care poate fi goală.
+        val noi = a.map { it.id }.toSet(); val o = S.evidenta!!.registru.operatiuni.filter { it.sursa in noi }.maxWithOrNull(compareBy({ it.data }, { it.id })); S.salvata = o?.id; gataEcran(o?.let { "registru/${it.data.an * 12 + it.data.luna - 1}" } ?: "registru") }
     private fun cautaIncasari() = S.fa { rezultat = null; gasite = null; alese = emptySet(); val f = S.facturiOblio(ImportOblio.ani(S.azi).first); gasite = f; arata(f) }
     private fun conecteaza() = S.fa {
         val t = Server.brut("POST", "/oblio/firme", corp("email" to email.trim(), "cheie" to cheie.trim()).toString()).text().await()
