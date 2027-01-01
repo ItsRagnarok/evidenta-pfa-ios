@@ -49,9 +49,9 @@ adb("logcat", "-c"); adb("shell", "am", "start", "-W", "-n", f"{APP}/ro.evidenta
 apasa("Numele activității"); scrie("Ion Test"); adb("shell", "input", "keyevent", "111"); poza("l1-start")
 jos("Continuă"); jos("Începe"); gaseste("Bine ai venit"); apasa("Adaugă", exact=True); gaseste("Ce adaugi?"); poza("l1b-plus"); apasa("Plată", exact=True)
 apasa("Pune bonul sau factura"); apasa("Din fișiere"); poza("l2-alege"); apasa("bon-proba.pdf", exact=True); gaseste("Verifică datele de mai jos", s=60); gaseste("280,00"); gaseste("PETROL VEST"); poza("l3-citit")
-apasa("Număr", exact=True, sub=26); scrie("BON-7"); adb("shell", "input", "keyevent", "111"); time.sleep(1); apasa("Salvează plata", exact=True); gaseste("cheltuieli deductibile")
-# După salvare, registrul se deschide pe luna bonului, chiar dacă nu e luna de azi.
-apasa("Registru", exact=True); gaseste("PETROL VEST"); apasa("Acasă", exact=True)
+apasa("Număr", exact=True, sub=26); scrie("BON-7"); adb("shell", "input", "keyevent", "111"); time.sleep(1); apasa("Salvează plata", exact=True); gaseste("lună deschisă")
+# După salvare se deschide registrul, pe luna bonului, chiar dacă nu e luna de azi.
+gaseste("PETROL VEST"); apasa("Acasă", exact=True)
 # Oprită de tot și pornită din nou: datele sunt pe telefon. Registrul pornește de la luna de azi, iar bonul poate fi din cea dinainte.
 adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-W", "-n", f"{APP}/ro.evidentapfa.app.MainActivity"); gaseste("încasați în"); time.sleep(2); apasa("Registru", exact=True); gaseste("lună deschisă")
 if not any("PETROL VEST" in n[0] or "PETROL VEST" in n[1] for n in ecran()): apasa("Luna precedentă", exact=True)

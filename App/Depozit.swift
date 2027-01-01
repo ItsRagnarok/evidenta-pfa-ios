@@ -44,7 +44,7 @@ final class Depozit {
         Temporare.goleste()
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments
-        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); if a.contains("-facturi-straine") { e.cuFacturiStraine() }; return Depozit(evidenta: e, azi: Zi(2026, 12, 23), fisier: nil) }
+        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); if a.contains("-facturi-straine") { e.cuFacturiStraine() }; return Depozit(evidenta: e, azi: a.contains("-anul-nou") ? Zi(2027, 1, 1) : Zi(2026, 12, 23), fisier: nil) }
         if a.contains("-gol") { return Depozit(evidenta: nil, azi: Zi(2026, 12, 23), fisier: nil) }
         // Contul, cu un server de probă și un dosar separat.
         if let s = Probe.argument("-server") {

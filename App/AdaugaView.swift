@@ -9,6 +9,7 @@ struct AdaugaView: View {
     @Environment(Depozit.self) private var depozit
     @Environment(\.dismiss) private var inchide
     @Environment(Abonament.self) private var abonament
+    @Environment(Drum.self) private var drum: Drum?
     @State private var oferta = false
     @State private var plata = false
     @State private var suma = ""
@@ -338,6 +339,8 @@ struct AdaugaView: View {
                 return plata ? try e.plata(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain?.valuta, tvaFactura: tvaDeSalvat, dataFactura: dataDeSalvat)
                       : try e.incasare(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit)
             }
+            // Registrul se deschide unde se vede ce s-a salvat, chiar dacă nu e luna de azi.
+            drum?.luna = z.an * 12 + z.luna - 1
             if plata, let poza {
                 do { try depozit.salveazaPoza(poza, id: id) }
                 catch { self.poza = nil; suma = ""; eroare = "Plata a fost salvată în registru, dar documentul nu. Păstrează originalul."; return }
@@ -350,12 +353,14 @@ struct AdaugaView: View {
             if !plata, veche == nil, esteVenit, let f = legata, f.document == document {
                 lucreaza = true
                 let i = IncasareOblio(serie: f.serie, numar: f.numar, data: z, suma: bani, mod: mod, document: f.document)
-                Task { let m = await depozit.marcheaza([i]); lucreaza = false; if let m { ramas = m } else { inchide() } }
+                Task { let m = await depozit.marcheaza([i]); lucreaza = false; if let m { ramas = m } else { gata(z) } }
                 return
             }
-            inchide()
+            gata(z)
         } catch { eroare = error.localizedDescription }
     }
+    /// O operațiune nouă se vede imediat în registru. La modificare și la facturile din SPV rămâi unde erai.
+    private func gata(_ z: Zi) { if veche == nil, factura == nil, let drum { drum.registru(z.an, z.luna) }; inchide() }
 }
 
 /// De unde vine documentul: camera, pozele sau fișierele telefonului.

@@ -56,6 +56,7 @@ class EcraneTest {
         simbol("Adaugă"); apasa("Încasare"); r.waitForIdle(); r.onNodeWithText("Salvează încasarea").assertIsNotEnabled()
         r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("1.234,56"); r.onNode(hasSetTextAction() and hasText("Număr")).performTextInput("MD-99"); r.onNode(hasSetTextAction() and hasText("Client")).performTextInput("Client Nou SRL"); poza("11-incasare")
         apasa("Salvează încasarea"); r.waitForIdle()
+        r.onNodeWithText("lună deschisă", substring = true).assertExists()   // registrul se deschide singur, cu ce s-a salvat
         assertEquals(n + 1, d.evidenta!!.registru.operatiuni.size); assertEquals(Bani(123_456), d.evidenta!!.registru.operatiuni.last().suma)
     }
     @Test fun adaugaPlata() {

@@ -9,7 +9,7 @@ Aplicații native pentru iPhone și Android, pentru cei care își țin singuri 
 - `Site/`: pagina de prezentare, termenii și confidențialitatea; tot ea trece aplicația spre server, la `/api/`. `pagini.js` scrie paginile, `incarca.py` urcă paginile și APK-urile. La fiecare versiune nouă de Android se urcă ambele APK-uri și `versiune.json`.
 - `Server/`: conturile clienților, sincronizarea și abonamentul. Fiecare cont e separat și criptat cu cheia lui.
 
-Pe iPhone datele stau deocamdată doar pe telefon; pe Android se păstrează și în contul clientului. Legătura cu Oblio (încasări, facturi neplătite, emitere, trimitere în SPV) merge direct la oblio.eu și nu schimbă nimic acolo fără confirmare, iar cheia API se păstrează criptat, doar pe telefon. Documentele se citesc pe telefon; pentru facturile în valută se descarcă doar cursul BNR.
+Datele stau pe telefon și se păstrează și în contul clientului, pe iPhone, Android și în browser. Legătura cu Oblio (încasări, facturi neplătite, emitere, trimitere în SPV) merge direct la oblio.eu și nu schimbă nimic acolo fără confirmare, iar cheia API se păstrează criptat, doar pe telefon. Documentele se citesc pe telefon; pentru facturile în valută se descarcă doar cursul BNR.
 
 Calculele de taxe sunt verificate automat cu exemplele publicate de ANAF în ghidurile pentru activități independente.
 
