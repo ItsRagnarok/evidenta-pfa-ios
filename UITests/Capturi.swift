@@ -198,7 +198,7 @@ final class Capturi: XCTestCase {
 
     /// Furnizorul a pus TVA pe factură: se citește singur, suma de plată e un interval, iar după ce alegi rămâne una singură, peste tot.
     func testD301CuTVA() {
-        let a = porneste("-demo", "-factura-pdf"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40)
+        let a = porneste("-demo", "-factura-pdf", "-ramane"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40)
         func tva() { let t = a.textFields["TVA pe factură, EUR"].firstMatch; vad(a, t); XCTAssertEqual(t.value as? String, "1,05") }
         tva(); XCTAssertTrue(a.descendants(matching: .any)["data-facturii"].firstMatch.exists); let nota = el(a, "Până pe 25 ianuarie depui D301 și D390"); vad(a, nota); captura("P0"); a.buttons["salveaza"].tap(); sleep(2); captura("P1"); sleep(8); captura("P2")
         fila(a, "Acasă"); sleep(2); captura("P3"); let tt = a.buttons["toate-termenele"].firstMatch; _ = tt.waitForExistence(timeout: 3); la(a, tt); captura("P4"); print("PROBA", tt.frame, a.frame, tt.isHittable); tt.tap(); sleep(1); captura("P5"); sleep(3); captura("P6"); apare(a.navigationBars["Termene"], 5); apasa(a, buton(a, "De plătit între 71,19 și 72,24 lei")); apare(a.navigationBars["D301"], 5)

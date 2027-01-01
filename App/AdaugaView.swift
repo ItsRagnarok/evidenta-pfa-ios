@@ -368,7 +368,7 @@ struct AdaugaView: View {
         } catch { eroare = error.localizedDescription }
     }
     /// O operațiune nouă se vede imediat în registru. La modificare și la facturile din SPV rămâi unde erai.
-    private func gata(_ z: Zi) { if veche == nil, factura == nil, let drum { drum.registru(z.an, z.luna) }; inchide() }
+    private func gata(_ z: Zi) { if veche == nil, factura == nil, !ProcessInfo.processInfo.arguments.contains("-ramane"), let drum { drum.registru(z.an, z.luna) }; inchide() }
 }
 
 /// De unde vine documentul: camera, pozele sau fișierele telefonului.
