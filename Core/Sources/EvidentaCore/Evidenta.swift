@@ -16,6 +16,7 @@ public struct Evidenta: Codable, Sendable {
     private var inventare: [Int: Inventar]?
     private var termeneBifate: Set<String>?
     private var cotaIF: Int?
+    private var verificate: Set<String>?
     public var firma: Firma?
 
     /// Partea ta din venitul întreprinderii familiale, în procente. La PFA și II e mereu 100.
@@ -43,7 +44,16 @@ public struct Evidenta: Codable, Sendable {
         if gata { termeneBifate?.insert(cheie) } else { termeneBifate?.remove(cheie) }
     }
     /// Bifele sunt o mulțime, iar ordinea lor în fișier se schimbă de la o scriere la alta, deci se compară separat.
-    func fel() -> (bife: Set<String>, rest: Evidenta) { var e = self; e.termeneBifate = nil; return (termeneBifate ?? [], e) }
+    func fel() -> (bife: Set<String>, rest: Evidenta) { var e = self; e.termeneBifate = nil; e.verificate = nil; return ((termeneBifate ?? []).union((verificate ?? []).map { "v|" + $0 }), e) }
+
+    /// Ce a spus omul că e bine, ca verificarea să nu mai întrebe.
+    public func eVerificat(_ cheie: String) -> Bool { verificate?.contains(cheie) ?? false }
+    public mutating func marcheazaVerificat(_ cheie: String) { verificate = (verificate ?? []).union([cheie]) }
+    public mutating func redeschideLuna(an: Int, luna: Int) { registru.redeschideLuna(an: an, luna: luna) }
+    public mutating func mutaZiua(_ id: Int, _ z: Zi) throws(EroareRegistru) {
+        try registru.mutaZiua(id, z)
+        mijloaceFixe = mijloaceFixe.map { $0.operatiune == id ? MijlocFix(denumire: $0.denumire, valoare: $0.valoare, pusInFunctiune: z, luni: $0.luni, operatiune: id) : $0 }
+    }
 
     public var angajari: [Angajare] {
         get { locuriDeMunca ?? [] }

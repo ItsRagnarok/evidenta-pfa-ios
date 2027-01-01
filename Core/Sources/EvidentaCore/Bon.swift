@@ -11,6 +11,8 @@ public struct BonCitit: Equatable, Sendable {
     public var platita: Zi?
     /// Pe document scrie doar data facturii; ziua plății o știe omul.
     public var ziuaPlatiiLipseste = false
+    /// Cumpărătorul e trecut cu CNP, nu cu CUI: factura e a persoanei, nu a activității.
+    public var peCNP = false
     /// Moneda totalului; "RON" dacă pe document nu apare alta.
     public var moneda = "RON"
     public var origine: Origine?
@@ -61,6 +63,9 @@ public struct BonCitit: Equatable, Sendable {
         data = (emitere + mari).lazy.compactMap(Self.data).first
         platita = mari.indices.lazy.compactMap { Self.platitaLa(mari, $0) }.first
         ziuaPlatiiLipseste = data != nil && platita == nil && !mari.contains { l in ["BON FISCAL", "RECEIPT", "NUMERAR", "ORA:"].contains { l.contains($0) } }
+        // Codul de sub „CNP” are 13 cifre; un al doilea CUI valid pe document e al cumpărătorului.
+        let cuvinte = mari.flatMap { $0.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init) }
+        peCNP = mari.contains { $0.contains("CNP") } && cuvinte.contains { $0.count == 13 && $0.allSatisfy { ("0"..."9").contains($0) } } && Set(cuvinte.filter { $0.count >= 6 && $0.count <= 12 && cifValid($0) && ($0.hasPrefix("RO") || $0 == cif) }.map { $0.hasPrefix("RO") ? String($0.dropFirst(2)) : $0 }).count <= 1
         origine = Self.origine(mari)
         tva = total.flatMap { Self.tva(mari, $0, moneda) }
     }

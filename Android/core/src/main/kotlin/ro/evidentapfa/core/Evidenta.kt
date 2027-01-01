@@ -76,6 +76,7 @@ data class Evidenta(
     private val inventare: Map<Int, Inventar>? = null,
     private val termeneBifate: Set<String>? = null,
     private val cotaIF: Int? = null,
+    private val verificate: Set<String>? = null,
     val firma: Firma? = null,
 ) {
     /** Datele de la ANAF peste ce era scris de mână. Regimul rămâne cel ales, dacă forma îl permite. */
@@ -132,6 +133,11 @@ data class Evidenta(
         if (c == Categorie.echipament && suma >= Praguri.mijlocFix) listOf(MijlocFix(denumire, suma, data, maxOf(1, luni), id)) else emptyList()
     fun storneaza(id: Int, data: Zi, motiv: String) = copy(registru = registru.storneaza(id, data, motiv).first)
     fun inchideLuna(an: Int, luna: Int) = copy(registru = registru.inchideLuna(an, luna))
+    fun redeschideLuna(an: Int, luna: Int) = copy(registru = registru.redeschideLuna(an, luna))
+    fun mutaZiua(id: Int, z: Zi) = copy(registru = registru.mutaZiua(id, z), mijloaceFixe = mijloaceFixe.map { if (it.operatiune == id) it.copy(pusInFunctiune = z) else it })
+    /** Ce a spus omul că e bine, ca verificarea să nu mai întrebe. */
+    fun eVerificat(cheie: String) = verificate?.contains(cheie) ?: false
+    fun marcheazaVerificat(cheie: String) = copy(verificate = verificate.orEmpty() + cheie)
 
     private val mijloaceActive get() = mijloaceFixe.filter { m -> m.operatiune?.let { !registru.esteStornata(it) } ?: true }
     fun situatie(an: Int) = SituatieAnuala(registru, mijloaceActive, an)

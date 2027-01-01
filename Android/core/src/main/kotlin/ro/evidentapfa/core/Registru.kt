@@ -178,6 +178,11 @@ data class Registru(
     /** Se poate modifica: luna e deschisă și operațiunea nu ține de o stornare. */
     fun sePoateModifica(id: Int) = cu(id)?.let { it.storneaza == null && !inchisa(it.data) } == true && !esteStornata(id)
     /** Se poate șterge și o stornare făcută din greșeală, cât luna e deschisă. */
+    /** Deschide din nou o lună închisă și pe cele de după ea, ca o greșeală să se poată corecta la locul ei. */
+    fun redeschideLuna(an: Int, luna: Int) = if (esteInchisa(an, luna)) copy(inchisPana = an * 12 + luna - 2) else this
+    /** Schimbă doar ziua. La facturile din străinătate, ziua veche era cea de pe factură, iar D301 se ține după ea. */
+    fun mutaZiua(id: Int, z: Zi): Registru { val o = cu(id) ?: eroare(EroareRegistru.Fel.operatiuneInexistenta)
+        return modifica(id, z, o.document, o.explicatie, o.suma, o.mod, o.fel, o.categorie, o.origine, o.valuta, o.tvaFactura, if (o.origine == Origine.romania) null else o.ziuaFacturii) }
     fun sePoateSterge(id: Int) = cu(id)?.let { !inchisa(it.data) } == true && !esteStornata(id)
 
     fun modifica(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, fel: FelOperatiune, categorie: Categorie? = null, origine: Origine = Origine.romania, valuta: Valuta? = null, tvaFactura: Bani? = null, dataFactura: Zi? = null): Registru {

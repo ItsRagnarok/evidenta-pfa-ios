@@ -10,13 +10,16 @@ data class Dublura(val operatiune: Operatiune, val fel: Fel) {
     val titlu get() = if (fel == Fel.identica) "O ai deja în registru" else "E aceeași factură?"
     val text: String get() { val z = operatiune.data
         return "Ai deja ${if (operatiune.fel.esteIncasare) "încasarea" else "plata"} ${operatiune.document}, de ${operatiune.suma.text} lei, din ${z.zi} ${Zi.luni[z.luna - 1]} ${z.an}." + if (fel == Fel.identica) " Nu o mai adaug, ca să nu se socotească de două ori." else "" }
+    /** Plata există, dar cu altă zi: de obicei a fost pusă cu data facturii. */
+    fun butonMuta(z: Zi) = "Mut-o pe ${z.zi} ${Zi.luni[z.luna - 1]} ${z.an}"
     val butonAlta get() = if (operatiune.fel.esteIncasare) "E altă încasare" else "E altă plată"
 }
 
 /** Litere și cifre, fără spații și semne: „FF-431893” și „ff 431893” sunt același număr. */
 private fun cheie(s: String) = simplu(s).filter { it.isLetterOrDigit() }
 private fun acelasiNume(a: String, b: String) = a == b || minOf(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a))
-private val Registru.vii: List<Operatiune> get() { val s = operatiuni.mapNotNull { it.storneaza }.toSet(); return operatiuni.filter { it.storneaza == null && it.id !in s } }
+/** Fără stornări și fără cele stornate. */
+internal val Registru.vii: List<Operatiune> get() { val s = operatiuni.mapNotNull { it.storneaza }.toSet(); return operatiuni.filter { it.storneaza == null && it.id !in s } }
 
 /** Cea mai apropiată operațiune cu același număr; [fara] e cea care se modifică acum. */
 fun Registru.dublura(plata: Boolean, document: String, nume: String, suma: Bani, data: Zi, fara: Int? = null): Dublura? {
@@ -34,6 +37,11 @@ fun Registru.dublura(plata: Boolean, document: String, nume: String, suma: Bani,
 private val Registru.repetate get() = vii.filter { o -> cheie(o.document).any { it.isDigit() } }.groupBy { listOf<Any>(it.fel.esteIncasare, cheie(it.document), cheie(it.explicatie), it.suma, it.data) }.values.filter { x -> x.size > 1 && x.any { it.sursa == null } }
 /** Copiile care rămân de văzut de om, de exemplu dintr-o lună închisă. Prima nu e printre ele. */
 val Registru.dublate: Set<Int> get() = repetate.flatMap { x -> x.filter { it.sursa == null }.drop(if (x.any { it.sursa != null }) 0 else 1).map { it.id } }.toSet()
+/** Aceeași factură și sumă, în două zile: poate fi plătită în rate sau pusă a doua oară cu altă zi. Dacă amândouă vin din bancă, sunt chiar două. */
+internal val Registru.perechiInZileDiferite: List<Pair<Operatiune, Operatiune>> get() = vii.filter { o -> cheie(o.document).any { it.isDigit() } }.groupBy { Triple(it.fel.esteIncasare, cheie(it.document), it.suma) }.values.flatMap { x ->
+    val l = x.sortedWith(compareBy({ it.data }, { it.id }))
+    l.indices.drop(1).mapNotNull { i -> l.take(i).lastOrNull { acelasiNume(cheie(it.explicatie), cheie(l[i].explicatie)) }?.takeIf { a -> a.data != l[i].data && (a.sursa == null || l[i].sursa == null) }?.let { it to l[i] } }
+}.sortedBy { it.second.id }
 /** Copiile care se șterg singure. Rămâne cea venită din bancă, altfel prima care are document, altfel prima. Nu se pierde niciun document și nu se umblă în lunile închise. */
 fun Registru.copiiDeSters(areDocument: (Int) -> Boolean): List<Operatiune> = repetate.flatMap { x ->
     val ramane = x.firstOrNull { it.sursa != null } ?: x.firstOrNull { areDocument(it.id) } ?: x[0]

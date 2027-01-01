@@ -157,6 +157,14 @@ public struct Registru: Codable, Sendable {
         for id in ids where !operatiuni.contains(where: { $0.id == id && $0.tvaFactura != nil }) { throw .operatiuneInexistenta }
         for i in operatiuni.indices where ids.contains(operatiuni[i].id) { operatiuni[i].tvaInBaza = inBaza }
     }
+    /// Deschide din nou o lună închisă și pe cele de după ea, ca o greșeală să se poată corecta la locul ei.
+    public mutating func redeschideLuna(an: Int, luna: Int) { if esteInchisa(an: an, luna: luna) { inchisPana = an * 12 + luna - 2 } }
+    /// Schimbă doar ziua. La facturile din străinătate, ziua veche era cea de pe factură, iar D301 se ține după ea.
+    public mutating func mutaZiua(_ id: Int, _ z: Zi) throws(EroareRegistru) {
+        guard let o = operatiuni.first(where: { $0.id == id }) else { throw .operatiuneInexistenta }
+        try modifica(id, data: z, document: o.document, explicatie: o.explicatie, suma: o.suma, mod: o.mod, fel: o.fel, categorie: o.categorie, origine: o.origine,
+                     valuta: o.valuta, tvaFactura: o.tvaFactura, dataFactura: o.origine == .romania ? nil : o.ziuaFacturii)
+    }
     public mutating func sterge(_ id: Int) throws(EroareRegistru) {
         guard let i = operatiuni.firstIndex(where: { $0.id == id }) else { throw .operatiuneInexistenta }
         guard !esteStornata(id) else { throw .areStornare }

@@ -30,6 +30,8 @@ data class BonCitit(
     val platita: Zi? = null,
     /** Pe document scrie doar data facturii; ziua plății o știe omul. */
     val ziuaPlatiiLipseste: Boolean = false,
+    /** Cumpărătorul e trecut cu CNP, nu cu CUI: factura e a persoanei, nu a activității. */
+    val peCNP: Boolean = false,
 ) {
     companion object {
         fun dinFragmente(fragmente: List<Fragment>): BonCitit {
@@ -67,9 +69,12 @@ data class BonCitit(
             if (unde !in siguri) cuTVA.firstOrNull { i -> litere(mari[i]).first() !in cuvinteTVA && (total.let { it == null || i > unde && sume(mari[i]).max() > it }) }?.let { i -> total = sume(mari[i]).max(); moneda = moneda(mari[i]) ?: "RON" }
             // Data emiterii înaintea altor date (scadență, perioadă).
             val emitere = mari.filter { l -> listOf("DATE OF ISSUE", "ISSUE DATE", "INVOICE DATE", "DATE PAID", "DATA EMITERII", "DATA FACTURII", "EMISA LA", "EMIS LA").any { it in l } }
+            val cuvinteDoc = mari.flatMap { l -> l.bucati { !it.isLetterOrDigit() } }
             val data = (emitere + mari).firstNotNullOfOrNull(::data); val platita = mari.indices.firstNotNullOfOrNull { platitaLa(mari, it) }
             return BonCitit(furnizor(linii, mari), cif, mari.firstNotNullOfOrNull(::numar) ?: mari.firstNotNullOfOrNull(::numarDinTitlu), total, data, moneda, origine(mari), total?.let { tva(mari, it, moneda) },
-                platita, data != null && platita == null && mari.none { l -> listOf("BON FISCAL", "RECEIPT", "NUMERAR", "ORA:").any { it in l } })
+                platita, data != null && platita == null && mari.none { l -> listOf("BON FISCAL", "RECEIPT", "NUMERAR", "ORA:").any { it in l } },
+                // Codul de sub „CNP” are 13 cifre; un al doilea CUI valid pe document e al cumpărătorului.
+                mari.any { "CNP" in it } && cuvinteDoc.any { w -> w.length == 13 && w.all { it in '0'..'9' } } && cuvinteDoc.filter { it.length in 6..12 && cifValid(it) && (it.startsWith("RO") || it == cif) }.map { it.removePrefix("RO") }.toSet().size <= 1)
         }
 
         private fun litere(l: String) = l.bucati { !it.isLetter() }

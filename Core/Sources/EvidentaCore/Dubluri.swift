@@ -17,6 +17,8 @@ public struct Dublura: Equatable, Sendable {
     public var text: String {
         "Ai deja \(ce) \(operatiune.document), de \(operatiune.suma.text) lei, din \(zi)." + (fel == .identica ? " Nu o mai adaug, ca să nu se socotească de două ori." : "")
     }
+    /// Plata există, dar cu altă zi: de obicei a fost pusă cu data facturii.
+    public func butonMuta(_ z: Zi) -> String { "Mut-o pe \(z.zi) \(Zi.lunile[z.luna - 1]) \(z.an)" }
     public var butonAlta: String { operatiune.fel.esteIncasare ? "E altă încasare" : "E altă plată" }
 }
 
@@ -24,7 +26,8 @@ extension Registru {
     /// Litere și cifre, fără spații și semne: „FF-431893” și „ff 431893” sunt același număr.
     private static func cheie(_ s: String) -> String { BonCitit.simplu(s).filter { $0.isLetter || $0.isNumber } }
     private static func acelasiNume(_ a: String, _ b: String) -> Bool { a == b || min(a.count, b.count) >= 4 && (a.hasPrefix(b) || b.hasPrefix(a)) }
-    private var vii: [Operatiune] { let s = Set(operatiuni.compactMap(\.storneaza)); return operatiuni.filter { $0.storneaza == nil && !s.contains($0.id) } }
+    /// Fără stornări și fără cele stornate.
+    var vii: [Operatiune] { let s = Set(operatiuni.compactMap(\.storneaza)); return operatiuni.filter { $0.storneaza == nil && !s.contains($0.id) } }
 
     /// Cea mai apropiată operațiune cu același număr; `fara` e cea care se modifică acum.
     public func dublura(plata: Bool, document: String, nume: String, suma: Bani, data: Zi, fara id: Int? = nil) -> Dublura? {
@@ -47,6 +50,16 @@ extension Registru {
     }
     /// Copiile care rămân de văzut de om, de exemplu dintr-o lună închisă. Prima nu e printre ele.
     public var dublate: Set<Int> { Set(repetate.flatMap { x in x.filter { $0.sursa == nil }.dropFirst(x.contains { $0.sursa != nil } ? 0 : 1).map(\.id) }) }
+    /// Aceeași factură și sumă, în două zile: poate fi plătită în rate sau pusă a doua oară cu altă zi. Dacă amândouă vin din bancă, sunt chiar două.
+    var perechiInZileDiferite: [(Operatiune, Operatiune)] {
+        var r: [(Operatiune, Operatiune)] = [], g: [String: [Operatiune]] = [:]
+        for o in vii { let d = Self.cheie(o.document); if d.contains(where: \.isNumber) { g["\(o.fel.esteIncasare)-\(d)-\(o.suma.valoare)", default: []].append(o) } }
+        for x in g.values where x.count > 1 {
+            let l = x.sorted { ($0.data, $0.id) < ($1.data, $1.id) }
+            for i in l.indices.dropFirst() { if let a = l[..<i].last(where: { Self.acelasiNume(Self.cheie($0.explicatie), Self.cheie(l[i].explicatie)) }), a.data != l[i].data, a.sursa == nil || l[i].sursa == nil { r.append((a, l[i])) } }
+        }
+        return r.sorted { $0.1.id < $1.1.id }
+    }
     /// Copiile care se șterg singure. Rămâne cea venită din bancă, altfel prima care are document, altfel prima. Nu se pierde niciun document și nu se umblă în lunile închise.
     public func copiiDeSters(areDocument: (Int) -> Bool) -> [Operatiune] {
         repetate.flatMap { x -> [Operatiune] in
