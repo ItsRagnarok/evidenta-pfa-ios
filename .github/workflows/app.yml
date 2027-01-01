@@ -69,6 +69,12 @@ jobs:
           mkdir -p capturi/blocaj; bash Site/test/blocaj.sh capturi/blocaj & P=$!
           set +e; xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testRegistrulRaspunde -test-iterations 8 | tee r.log | grep -E 'error|Test |\*\*'; C=${PIPESTATUS[0]}
           kill $P; bash Site/test/blocaj.sh verdict capturi/blocaj r.log $C
+      # Dacă aplicația s-a închis singură, raportul spune în ce funcție.
+      - name: Închideri neașteptate
+        if: ${{ !cancelled() }}
+        run: |
+          sleep 15; mkdir -p capturi/inchideri; cp ~/Library/Logs/DiagnosticReports/*EvidentaPFA*.ips capturi/inchideri/ 2>/dev/null || true; ls capturi/inchideri
+          for f in capturi/inchideri/*.ips; do test -f "$f" && tail -n +2 "$f" | jq -r '(.exception|tostring), (.termination|tostring), (.asi|tostring), (.faultingThread as $t | .usedImages as $i | .threads[$t].frames[:45][] | "\($i[.imageIndex].name) \(.symbol // "?") \(.sourceFile // ""):\(.sourceLine // "")")' || true; done
       - name: Capturi
         if: ${{ !cancelled() }}
         run: for r in RC R; do test -d $r.xcresult && xcrun xcresulttool export attachments --path $r.xcresult --output-path capturi/$r || true; done
