@@ -30,7 +30,7 @@ private fun peste(z: Int) = when { z < 0 -> "a trecut"; z == 0 -> "azi"; z == 1 
 /** Ce scrie sub numele termenului: suma, când o știm, altfel ce e de făcut. */
 private fun Termen.peScurt(e: Evidenta) = when (fel) {
     Termen.Fel.d212 -> e.taxe(anulVenitului)?.let { "${it.total.text} lei, prin SPV" } ?: "Prin SPV"
-    Termen.Fel.d301 -> lunaDeclarata.let { (a, l) -> "TVA de circa ${e.achizitiiExterne(a, l).totalDe { it.suma }.procent(Praguri.cotaTVA).rotunjitLaLeu.text} lei" }
+    Termen.Fel.d301 -> lunaDeclarata.let { (a, l) -> "De plătit ${e.declaratiaTVA(a, l).textSuma}" }
     Termen.Fel.inventar -> "Confirmi soldurile și bunurile"; Termen.Fel.evidentaFiscala -> "Îl faci înainte de declarație"; else -> fel.detaliu
 }
 @Composable fun RandTermen(t: Termen, d: Depozit, e: Evidenta, cuZile: Boolean = false, apasa: () -> Unit) { val z = t.data.numar - d.azi.numar
@@ -79,10 +79,11 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
     val erori = rememberErori()
     if (t == null) { Ecran("Termen", { nav.inapoi() }) { item { Gol(Icons.Outlined.Event, "Termenul nu mai este în listă", "Vezi termenele care urmează în Termene.") } }; return }
     val an = t.anulVenitului
-    val (la, ll) = t.lunaDeclarata; val z = t.data.numar - d.azi.numar; val gata = e.esteGata(t); val p = t.pasi(e)
-    Ecran(t.fel.titlu, { nav.inapoi() }, "Până pe ${ziLunga(t.data, d.azi)}, " + if (z < 0) "termenul a trecut" else if (z <= 1) peste(z) else "mai sunt ${zile(z)}", jos = {
+    val eTVA = t.fel == Termen.Fel.d301 || t.fel == Termen.Fel.d390; val copiat = remember { mutableStateOf<String?>(null) }; val z = t.data.numar - d.azi.numar; val gata = e.esteGata(t); val p = t.pasi(e)
+    Ecran(t.fel.titlu, { nav.inapoi() }, (if (z < 0) "termenul a trecut" else if (z <= 1) peste(z) else "mai sunt ${zile(z)}").let { if (eTVA) mareLa(it) else "Până pe ${ziLunga(t.data, d.azi)}, $it" }, jos = {
         Buton(if (gata) "Făcut. Apasă ca să anulezi" else "Am făcut tot", Icons.Outlined.Check, if (gata) 's' else 'p', Modifier.weight(1f)) { erori.incearca { d.modifica { it.bifeaza(t, !gata) } } }
     }) {
+        if (eTVA) { declaratiaTVA(t, e, d, c, erori, copiat); return@Ecran }
         item { T(t.explicatie, Modifier.padding(horizontal = 6.dp)) }
         fun pasi() = cart("Bifezi pe rând", act = { Et("${e.pasiFacuti(t.cheie, p.size)} din ${p.size}", 'b') }) { PasiBifati(t.cheie, p, erori) }
         // La acestea pașii vorbesc despre PDF-ul „de mai sus”, deci el stă deasupra lor.
@@ -92,13 +93,7 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
                 Pereche("Sănătate (CASS)", (x.cass + x.diferentaCASS).text); Pereche("Pensie (CAS)", x.cas.text); Pereche("Impozit pe venit", x.impozit.text); RandTotal("De plătit", "${x.total.text} lei")
                 Rand("Valorile pentru formular", "De copiat, una câte una", ico = { Patrat(Icons.Outlined.Description, s = 40.dp) }, sageata = true) { nav.du("declaratie/$an") }
             } }
-            Termen.Fel.d301, Termen.Fel.d390 -> { val a = e.achizitiiExterne(la, ll, t.fel == Termen.Fel.d390); val baza = a.totalDe { it.suma }
-                cart("Valorile pentru ${t.fel.scurt}") {
-                    for (o in a) Pereche("${o.explicatie}, ${o.document}, ${scurta(o.data, d.azi)}", o.suma.text)
-                    RandTotal("Total cumpărat", baza.text)
-                    if (t.fel == Termen.Fel.d301) RandTotal("TVA de plătit, ${Praguri.cotaTVA}%", "${baza.procent(Praguri.cotaTVA).rotunjitLaLeu.text} lei")
-                }
-                item { Nota("Calculate din ce ai plătit. În declarație treci suma de pe factură, la cursul BNR din ziua facturii, aceeași în D301 și în D390.") } }
+            Termen.Fel.d301, Termen.Fel.d390 -> Unit   // au ecranul lor, mai sus
             Termen.Fel.inventar -> cart { Rand("Completează și fă PDF-ul", "Durează câteva minute. Ai nevoie de extrasul de cont din 31 decembrie.", ico = { Patrat(Icons.Outlined.EditNote, 1) }, sageata = true) { nav.du("inventar/$an") } }
             Termen.Fel.evidentaFiscala -> cart("Registrul pe $an") {
                 for (r in e.randuriEvidentaFiscala(an)) if (r.total) RandTotal(r.text, r.valoare.text) else Pereche(r.text, r.valoare.text)
@@ -111,7 +106,7 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
         t.nota?.let { item { Nota(it) } }
     }
 }
-@Composable private fun Linkuri(l: List<LinkGhid>, erori: Erori) { val c = LocalContext.current; for (x in l) Rand(x.titlu, ico = { Patrat(Icons.Outlined.OpenInNew, s = 40.dp) }, sageata = true) { erori.incearca { Export.pagina(c, x.adresa) } } }
+@Composable private fun Linkuri(l: List<LinkGhid>, erori: Erori) { val c = LocalContext.current; val cont = LocalDepozit.current.cont; for (x in l) Rand(x.titlu, ico = { Patrat(Icons.Outlined.OpenInNew, s = 40.dp) }, sageata = true) { erori.incearca { Export.pagina(c, listOf("301", "390", "700").firstOrNull { CumFac.formular(it).adresa == x.adresa }?.let(cont::formular) ?: x.adresa) } } }
 
 @Composable fun CumFacEcran(nav: NavHostController) {
     val real = LocalDepozit.current.evidenta?.profil?.regim != Regim.norma

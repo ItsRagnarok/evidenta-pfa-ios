@@ -64,14 +64,19 @@ object Atasament {
 
 /** Citește textul din document direct pe telefon. */
 object CititorBon {
-    suspend fun citeste(c: Context, d: ByteArray): BonCitit = withContext(Dispatchers.Default) {
+    /** [tva]: cât din total e TVA pus de furnizor, în moneda documentului. */
+    class Citit(val bon: BonCitit, val tva: Bani?)
+    suspend fun citeste(c: Context, d: ByteArray): Citit = bucati(c, d).let { l -> val b = BonCitit.dinFragmente(l); Citit(b, TvaFactura.dinFragmente(l, b.total)) }
+    /** Se schimbă doar în teste, unde nu există cititorul de text al telefonului. */
+    internal var bucati: suspend (Context, ByteArray) -> List<Fragment> = ::dinDocument
+    private suspend fun dinDocument(c: Context, d: ByteArray): List<Fragment> = withContext(Dispatchers.Default) {
         val pagini = if (!d.estePDF) listOf(Atasament.imagine(d)) else Atasament.cuPDF(c, d) { r ->
             (0 until minOf(r.pageCount, 5)).map { i -> r.openPage(i).use { p ->
                 val k = minOf(3f, 3_000f / maxOf(p.width, p.height))
                 Bitmap.createBitmap((p.width * k).toInt(), (p.height * k).toInt(), Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.WHITE); p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT) }
             } }
         }
-        BonCitit.dinFragmente(pagini.flatMapIndexed { i, b -> fragmente(b).map { it.copy(y = it.y + i) } })
+        pagini.flatMapIndexed { i, b -> fragmente(b).map { it.copy(y = it.y + i) } }
     }
     private suspend fun fragmente(b: Bitmap): List<Fragment> = suspendCancellableCoroutine { k ->
         val r = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -108,7 +113,8 @@ object Export {
             listOf("BEGIN:VEVENT", "UID:${y.cheie}@tincont", "DTSTAMP:${x(azi)}T000000Z", "DTSTART;VALUE=DATE:${x(y.data)}", "DTEND;VALUE=DATE:${x(y.data.plus(1))}", "SUMMARY:${t("ȚinCont: ${y.fel.titlu}")}", "DESCRIPTION:${t(y.fel.detaliu)}") + alarma("P6DT15H", y.fel.titlu) + alarma("PT15H", y.fel.titlu) + "END:VEVENT"
         } + "END:VCALENDAR").joinToString("\r\n") + "\r\n") }
     }
-    fun trimiteText(c: Context, text: String) = c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+    /** Un text pe care omul și-l trimite lui însuși; aplicația de email îl găsește gata adresat. */
+    fun trimiteText(c: Context, text: String, subiect: String? = null, email: String? = null) = c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).apply { if (subiect != null) putExtra(Intent.EXTRA_SUBJECT, subiect); if (email != null) putExtra(Intent.EXTRA_EMAIL, arrayOf(email)) }, null))
     private val BROWSERE = listOf("com.android.chrome", "com.sec.android.app.sbrowser", "org.mozilla.firefox", "com.microsoft.emmx", "com.brave.browser")
     /** Pagina se deschide peste aplicație, în browserul ales de om. Dacă nu a ales unul, telefonul nu mai întreabă cu care. */
     fun pagina(c: Context, adresa: String) = try { CustomTabsIntent.Builder().setShowTitle(true).build().apply { CustomTabsClient.getPackageName(c, BROWSERE)?.let { intent.setPackage(it) } }.launchUrl(c, Uri.parse(adresa)) } catch (_: ActivityNotFoundException) { throw EroareCuMesaj("Telefonul nu are un browser.") }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import ro.evidentapfa.core.CumFac
 import ro.evidentapfa.core.Evidenta
 import ro.evidentapfa.core.StareAbonament
 import java.io.File
@@ -106,6 +107,8 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
         if (r.first == 412 && j.optBoolean("altCont")) { schimbari++; throw AltContul() }   // sincronizarea reia datele contului
         throw Refuz(r.first, j.optString("eroare").ifEmpty { "Serverul nu a putut răspunde acum. Încearcă mai târziu." }, j)
     }
+    /** Un formular ANAF. Serverul duce direct la PDF; fără el, rămâne tabelul de la ANAF. */
+    fun formular(n: String) = if (pornit && !previzualizare) "$server/formular/$n" else CumFac.formular(n).adresa
     /** Facturarea vorbește direct în JSON-ul motorului comun. */
     val areFacturare get() = pornit
     suspend fun api(metoda: String, cale: String, corp: String? = null) = brut(metoda, cale, corp?.encodeToByteArray()).decodeToString()
