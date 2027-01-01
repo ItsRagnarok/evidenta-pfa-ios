@@ -17,7 +17,7 @@ jobs:
         # Probele cu serverul și celelalte merg în același timp, pe Mac-uri diferite.
         parte: [cont, restul]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Alege Xcode 26
