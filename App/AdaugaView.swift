@@ -245,7 +245,7 @@ struct AdaugaView: View {
             if let n = b.numar, document.isEmpty || document == documentAuto { document = n; documentAuto = n }
             // La modificare păstrăm data și suma deja verificate.
             if let z = b.data, z <= depozit.azi {
-                if dataFactura == dataFacturaAuto { dataFactura = z; dataFacturaAuto = z }
+                if dataFactura == dataFacturaAuto, veche?.dataFactura == nil { dataFactura = z; dataFacturaAuto = z }
                 if veche == nil { data = z.date }
             }
             if let o = b.origine { origine = o; if categorie == .servicii { categorie = .software } }
