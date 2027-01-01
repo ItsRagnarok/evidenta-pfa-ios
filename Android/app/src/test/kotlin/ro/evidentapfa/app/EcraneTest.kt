@@ -59,6 +59,14 @@ class EcraneTest {
         r.onNodeWithText("lună deschisă", substring = true).assertExists()   // registrul se deschide singur, cu ce s-a salvat
         assertEquals(n + 1, d.evidenta!!.registru.operatiuni.size); assertEquals(Bani(123_456), d.evidenta!!.registru.operatiuni.last().suma)
     }
+    /** Aceeași factură, a doua oară: nu se mai adaugă, iar omul o vede pe prima. */
+    @Test fun dublura() {
+        val d = porneste(); val n = d.evidenta!!.registru.operatiuni.size
+        fun adauga() { simbol("Adaugă"); apasa("Încasare"); r.waitForIdle(); for ((c, t) in listOf("Suma, lei" to "1.234,56", "Număr" to "MD-99", "Client" to "Client Nou SRL")) r.onNode(hasSetTextAction() and hasText(c)).performTextInput(t); apasa("Salvează încasarea"); r.waitForIdle() }
+        adauga(); assertEquals(n + 1, d.evidenta!!.registru.operatiuni.size)
+        adauga(); r.onNodeWithText("O ai deja în registru").assertExists(); poza("11b-dublura"); apasa("Arată-mi-o"); r.waitForIdle()
+        assertEquals(n + 1, d.evidenta!!.registru.operatiuni.size); r.onNodeWithText("Venit din activitate").assertExists()
+    }
     @Test fun adaugaPlata() {
         val d = porneste(); simbol("Adaugă"); apasa("Plată"); r.waitForIdle()
         r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("7200"); deruleaza("Categorie"); r.onNodeWithText("Categorie").performClick(); r.onNodeWithText("Echipament").performScrollTo().performClick(); deruleaza("De la 5.000 lei se scade treptat"); deruleaza("Amortizare: 36 de luni"); poza("12-plata")

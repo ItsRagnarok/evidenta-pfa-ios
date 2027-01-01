@@ -90,7 +90,7 @@ struct Radacina: View {
         .onChange(of: paznic?.blocat) { _, b in if b == false { verifica() } }
     }
 
-    private func verifica() { Task { await depozit.cont.sincronizeaza(depozit); if abonament.acces { await depozit.verificaOblio() } } }
+    private func verifica() { Task { await depozit.cont.sincronizeaza(depozit); depozit.curataCopiile(); if abonament.acces { await depozit.verificaOblio() } } }
     /// iOS mai lasă câteva secunde ca ultima schimbare să ajungă în cont.
     private func terminaInFundal() {
         let t = UIApplication.shared.beginBackgroundTask()
@@ -131,6 +131,7 @@ struct Principal: View {
         }
         .sheet(item: $drum.foaie, onDismiss: { drum.inchisa(); preia() }) { FoaieView(foaie: $0) }
         .sheet(isPresented: Bindable(abonament).arataOferta) { if abonament.dinCont { AbonamentFoaie() } else { OfertaView() } }
+        .alert("Registrul e curat", isPresented: Binding(get: { depozit.copiiSterse != nil }, set: { if !$0 { depozit.copiiSterse = nil } })) { Button("Am înțeles") {} } message: { Text(depozit.copiiSterse ?? "") }
         .onAppear(perform: preia)
         .onChange(of: depozit.primit) { preia() }
         .environment(drum)

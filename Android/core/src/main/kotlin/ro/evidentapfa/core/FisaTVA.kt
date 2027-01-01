@@ -57,6 +57,7 @@ object TexteTVA {
 
     // Ecranul de adăugare a unei plăți.
     const val DATA_FACTURII = "Data facturii"; const val SUB_TVA = "Dacă scrie VAT sau Tax pe factură. Altfel lasă gol."
+    /** Lângă ziua plății, când documentul spune doar când a fost emis. */ const val ZIUA_PLATII = "Aceasta e data facturii. Pune ziua în care ai plătit."
     const val NU_SEAMANA = "Suma în lei nu seamănă cu cea de pe factură. Dacă e bună, în D301 intră suma în lei."
     const val TVA_GRESIT = "TVA-ul de pe factură nu e scris corect."
     /** La corectarea unei plăți în valută. */

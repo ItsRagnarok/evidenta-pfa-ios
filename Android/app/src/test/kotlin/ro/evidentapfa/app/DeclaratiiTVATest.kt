@@ -71,7 +71,7 @@ class DeclaratiiTVATest {
     }
     /** La produse nu se depune nimic, iar omul vede de ce. */
     @Test fun produsulNuIntraInD301() {
-        cursuri = ::BNR; val d = cuFactura(); alegeCategoria("Echipament"); deruleaza("La produse din străinătate regula e alta, deci nu intră în D301."); nuE("depui D301"); scrie("Suma, lei", "1.234,00"); for (x in listOf("nu seamănă", "Data plății", "Data facturii", "TVA pe factură")) nuE(x); apasa("Salvează plata")
+        cursuri = ::BNR; val d = cuFactura(); alegeCategoria("Echipament"); deruleaza("La produse din străinătate regula e alta, deci nu intră în D301."); nuE("depui D301"); scrie("Suma, lei", "1.234,00"); for (x in listOf("nu seamănă", "Data facturii", "TVA pe factură")) nuE(x); apasa("Salvează plata")
         val o = strain(d, "AB12CD34-0007"); assertEquals(Categorie.echipament, o.categorie); assertNull(o.tvaFactura); assertNull(o.dataFactura); assertTrue(d.evidenta!!.declaratiaTVA(2026, 12).randuri.none { it.document == o.document })
     }
     /** Ce nu se vede nu oprește salvarea, dar nici nu se pierde dacă omul se răzgândește. */

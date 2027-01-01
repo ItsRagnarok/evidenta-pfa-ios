@@ -94,6 +94,8 @@ public enum TexteTVA {
 
     // Ecranul de adăugare a unei plăți.
     public static let dataFacturii = "Data facturii", subTVA = "Dacă scrie VAT sau Tax pe factură. Altfel lasă gol."
+    /// Lângă ziua plății, când documentul spune doar când a fost emis.
+    public static let ziuaPlatii = "Aceasta e data facturii. Pune ziua în care ai plătit."
     public static let nuSeamana = "Suma în lei nu seamănă cu cea de pe factură. Dacă e bună, în D301 intră suma în lei."
     public static let tvaGresit = "TVA-ul de pe factură nu e scris corect."
     /// La corectarea unei plăți în valută.

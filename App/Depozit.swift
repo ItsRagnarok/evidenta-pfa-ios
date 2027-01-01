@@ -44,7 +44,7 @@ final class Depozit {
         Temporare.goleste()
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments
-        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); if a.contains("-facturi-straine") { e.cuFacturiStraine() }; return Depozit(evidenta: e, azi: a.contains("-anul-nou") ? Zi(2027, 1, 1) : Zi(2026, 12, 23), fisier: nil) }
+        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); if a.contains("-facturi-straine") { e.cuFacturiStraine() }; if a.contains("-copii") { for _ in 1...3 { _ = try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii) } }; return Depozit(evidenta: e, azi: a.contains("-anul-nou") ? Zi(2027, 1, 1) : Zi(2026, 12, 23), fisier: nil) }
         if a.contains("-gol") { return Depozit(evidenta: nil, azi: Zi(2026, 12, 23), fisier: nil) }
         // Contul, cu un server de probă și un dosar separat.
         if let s = Probe.argument("-server") {
@@ -246,6 +246,16 @@ final class Depozit {
     }
     /// Termenele de arătat: întâi D301 și D390 trecute și nefăcute, apoi cele care urmează. Regula e în motor.
     var termene: [Termen] { evidenta?.termeneDeAratat(azi: azi) ?? [] }
+
+    /// Ce a șters singură din copii; se spune omului o dată.
+    var copiiSterse: String?
+    /// Aceeași operațiune pusă de mai multe ori se socotește de mai multe ori, deci rămâne una singură. Se face doar cu registrul la zi din cont.
+    func curataCopiile() {
+        guard cont.acces, !cont.previzualizare, cont.conflict == nil, let r = evidenta?.registru else { return }
+        let l = r.copiiDeSters(areDocument: areDocument); var sterse: [Operatiune] = []
+        for o in l { do { try sterge(o.id); sterse.append(o) } catch { break } }
+        if !sterse.isEmpty { copiiSterse = Registru.textCopii(sterse) }
+    }
 
     /// Golește aplicația: documente, registru, contul Oblio, notificări și fișiere exportate rămase pe telefon.
     /// Dacă ceva nu se poate șterge, se oprește și registrul rămâne.

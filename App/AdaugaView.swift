@@ -44,6 +44,10 @@ struct AdaugaView: View {
     @State private var tvaAuto = ""
     @State private var dataFacturaAuto: Zi?
     @State private var confirmaStergere = false
+    /// Data propusă e cea a facturii, nu a plății: omul trebuie să o verifice.
+    @State private var dataDeVerificat: Zi?
+    /// Seamănă cu una din registru; se întreabă la salvare.
+    @State private var dublata: Dublura?
     /// Factura pe care omul a spus că o plătește încasarea aceasta.
     @State private var legata: FacturaDeIncasat?
     @State private var lucreaza = false
@@ -106,6 +110,11 @@ struct AdaugaView: View {
             Button("Șterge", role: .destructive) { sterge() }
         } message: { Text("Se șterge și documentul atașat. Nu se poate recupera.") }
         .alertaEroare($eroare)
+        .background { Color.clear.alert(dublata?.titlu ?? "", isPresented: Binding(get: { dublata != nil }, set: { if !$0 { dublata = nil } }), presenting: dublata) { d in
+            Button("Arată-mi-o") { drum?.registru(d.operatiune.data.an, d.operatiune.data.luna); inchide() }
+            if d.fel == .altaZi { Button(d.butonAlta) { salveaza(oricum: true) } }
+            Button("Înapoi", role: .cancel) {}
+        } message: { Text($0.text) } }
         .background { Color.clear.alert("Mai e un pas", isPresented: Binding(get: { ramas != nil }, set: { if !$0 { ramas = nil } })) { Button("Am înțeles") { inchide() } } message: { Text(ramas ?? "") } }
     }
 
@@ -135,7 +144,7 @@ struct AdaugaView: View {
     private var campuri: some View {
         Section {
             Pereche {
-                Camp(intraInD301 ? "Data plății" : "Data") { DatePicker(intraInD301 ? "Data plății" : "Data", selection: $data, in: ...depozit.azi.date, displayedComponents: .date).labelsHidden().accessibilityIdentifier("data-platii") }
+                Camp(plata ? "Data plății" : "Data") { DatePicker(plata ? "Data plății" : "Data", selection: $data, in: ...depozit.azi.date, displayedComponents: .date).labelsHidden().accessibilityIdentifier("data-platii") }
                 Camp("Număr") { TextField("Factură sau bon", text: $document).font(.body.weight(.medium)).autocorrectionDisabled().accessibilityLabel("Număr").accessibilityIdentifier("document") }
             }
             Camp(plata ? "Furnizor" : "Client") { TextField("Numele", text: $explicatie).font(.body.weight(.medium)).autocorrectionDisabled().accessibilityLabel(plata ? "Furnizor" : "Client").accessibilityIdentifier("explicatie") }
@@ -143,8 +152,9 @@ struct AdaugaView: View {
             Picker("Plătit prin", selection: $mod) { Text("Bancă").tag(Mod.banca); Text("Numerar").tag(Mod.numerar) }.pickerStyle(.segmented)
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                if factura != nil, veche == nil { Text("La Data pune ziua în care ai plătit factura.") }
-                if dublura { Text("Ai deja în registru o operațiune cu numărul \(document).").foregroundStyle(Color.atentie) }
+                if factura != nil, veche == nil { Text("La Data plății pune ziua în care ai plătit factura.") }
+                else if plata, let z = dataDeVerificat, z == Zi(data) { Text(TexteTVA.ziuaPlatii).foregroundStyle(Color.atentie).accessibilityIdentifier("verifica-data") }
+                if let dublura { Text(dublura.text).foregroundStyle(Color.atentie).accessibilityIdentifier("dublura") }
             }
         }.listRowBackground(Color.card)
     }
@@ -247,8 +257,8 @@ struct AdaugaView: View {
             // La modificare păstrăm data și suma deja verificate.
             if let z = b.data, z <= depozit.azi {
                 if dataFactura == dataFacturaAuto, veche?.dataFactura == nil { dataFactura = z; dataFacturaAuto = z }
-                if veche == nil { data = z.date }
             }
+            if veche == nil, let z = b.platita ?? b.data, z <= depozit.azi { data = z.date; dataDeVerificat = b.ziuaPlatiiLipseste ? z : nil }
             if let o = b.origine { origine = o; if categorie == .servicii { categorie = .software } }
             // Un document necitit nu șterge valuta și TVA-ul unei plăți deja salvate.
             guard let t = b.total else { if veche == nil { uitaValuta() }; return }
@@ -283,10 +293,7 @@ struct AdaugaView: View {
         do { try depozit.sterge(veche.id); inchide() } catch { eroare = error.localizedDescription }
     }
 
-    private var dublura: Bool {
-        guard !document.isEmpty, let r = depozit.evidenta?.registru else { return false }
-        return r.operatiuni.contains { $0.id != veche?.id && $0.document == document && $0.storneaza == nil && !r.esteStornata($0.id) }
-    }
+    private var dublura: Dublura? { depozit.evidenta?.registru.dublura(plata: plata, document: document, nume: explicatie, suma: bani, data: Zi(data), fara: veche?.id) }
 
     private func uitaValuta() { valuta = nil; cursInfo = nil; cursD301 = nil; cursLa = nil }
 
@@ -319,7 +326,8 @@ struct AdaugaView: View {
     }
 
     /// Cât cursul e pe drum, mai așteaptă puțin, ca plata să nu se salveze fără el.
-    private func salveaza() {
+    private func salveaza(oricum: Bool = false) {
+        if !oricum, veche == nil, let d = dublura, d.fel != .altaSuma { dublata = d; return }
         if intraInD301, !tva.isEmpty, Bani(text: tva) == nil { eroare = TexteTVA.tvaGresit; return }
         guard plata, origine != .romania, cereri > 0 else { scrieInRegistru(); return }
         lucreaza = true

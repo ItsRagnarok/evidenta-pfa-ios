@@ -37,7 +37,7 @@ fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 |
     val l = index % 12 + 1
     val r = e.registru
     val ops = remember(e, index) { r.cronologic(an, l).reversed() }
-    val t = remember(e, index) { r.totaluri(an, l) }
+    val t = remember(e, index) { r.totaluri(an, l) }; val dublate = remember(e) { r.dublate }
     val inchisa = r.esteInchisa(an, l)
     var fel by rememberSaveable { mutableIntStateOf(0) }
     var meniu by remember { mutableStateOf(false) }
@@ -84,16 +84,16 @@ fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 |
         if (v.isEmpty()) item { Gol(Icons.Outlined.Inbox, if (fel == 1) "Nicio încasare" else "Nicio plată", "În luna asta nu e nimic aici.") }
         for ((z, zi) in v.groupBy { it.data }) item(z.iso) { Column {
             T((if (z == d.azi) "Azi" else ziuaSaptamanii(z)) + ", ${z.zi} ${z.numeLuna}", Modifier.padding(6.dp, 4.dp, 6.dp, 8.dp).semantics { heading() }, 14, 700, cul.stins)
-            Cart { for (o in zi) RandOperatiune(o, e, d.areDocument(o.id)) { d.deAratat = o.id } }
+            Cart { for (o in zi) RandOperatiune(o, e, d.areDocument(o.id), dublata = o.id in dublate) { d.deAratat = o.id } }
         } }
     }
 }
 
 /** Un rând din registru. Atingerea deschide fișa operațiunii. */
-@Composable fun RandOperatiune(o: Operatiune, e: Evidenta, areDocument: Boolean, detaliuLung: String? = null, apasa: () -> Unit) { val stornata = e.registru.esteStornata(o.id); val plus = o.fel.esteIncasare == (o.suma > Bani.zero)
+@Composable fun RandOperatiune(o: Operatiune, e: Evidenta, areDocument: Boolean, detaliuLung: String? = null, dublata: Boolean = false, apasa: () -> Unit) { val stornata = e.registru.esteStornata(o.id); val plus = o.fel.esteIncasare == (o.suma > Bani.zero)
     val lipsa = o.cereFactura && !stornata && !areDocument; val extern = o.termenD301?.takeIf { !stornata }
     Rand(o.explicatie, detaliuLung ?: o.document.let { x -> val y = pescurt(o); if (y.isEmpty()) x else "$x, $y" }, (if (plus) "+" else "−") + o.suma.abs.text, ico = { Patrat(if (o.fel.esteIncasare) Icons.Outlined.Download else Icons.Outlined.Payments, if (o.fel.esteIncasare) 0 else 2, 40.dp) }, plus = plus, taiat = stornata, eticheta = "Vezi detaliile",
-        sub2 = if (lipsa || extern != null || stornata) ({ Etichete { if (stornata) Et("Stornată"); if (extern != null) Et("D301 până pe ${extern.zi} ${extern.lunaScurta}", 'a'); if (lipsa) Et("Lipsește factura", 'o') } }) else null, apasa = apasa)
+        sub2 = if (lipsa || extern != null || stornata || dublata) ({ Etichete { if (stornata) Et("Stornată"); if (dublata) Et("Pare pusă de două ori", 'o'); if (extern != null) Et("D301 până pe ${extern.zi} ${extern.lunaScurta}", 'a'); if (lipsa) Et("Lipsește factura", 'o') } }) else null, apasa = apasa)
 }
 /** Categoria în câteva litere, cât încape pe rând. */
 private val Categorie.scurta get() = when (this) { Categorie.servicii -> "servicii"; Categorie.materiale -> "materiale"; Categorie.software -> "software"; Categorie.telefon -> "telefon"; Categorie.auto -> "combustibil"; Categorie.deplasari -> "transport"; Categorie.comisioane -> "comision"; Categorie.taxePlatite -> "taxe"; Categorie.altele -> "altele"; else -> nume.lowercase() }
