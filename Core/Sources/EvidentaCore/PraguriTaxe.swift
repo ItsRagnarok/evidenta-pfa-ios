@@ -22,7 +22,7 @@ extension Evidenta {
     }
     /// Pragurile CAS și CASS ale anului, față de câștigul de până acum. Gol dacă nu avem regulile sau norma.
     public func praguriTaxe(an: Int) -> [PragTaxe] {
-        let real = profil.regim == .real
+        let real = regim(an: an) == .real
         guard let r = ReguliFiscale.pentru(an), let suma = real ? venitNetPropriu(an: an) : norme[an] else { return [] }
         // Fără câștig aici nu se datorează nimic aici, ca în calculul taxelor.
         let total = suma > .zero ? suma + persoana.alteVenituriIndependente : .zero
@@ -48,7 +48,7 @@ extension Evidenta {
     }
     /// Taxele anului dacă s-ar mai scădea o sumă. Doar la sistem real.
     public func taxeleCu(an: Int, inPlus: Bani) -> Bani? {
-        guard profil.regim == .real, let reguli = ReguliFiscale.pentru(an) else { return nil }
+        guard regim(an: an) == .real, let reguli = ReguliFiscale.pentru(an) else { return nil }
         var p = persoana; p.salarii = salarii(an: an)
         return CalculTaxe.sistemReal(net: (situatie(an: an).venitNet - inPlus).procent(Int64(cota)), pierderi: pierderi, persoana: p, reguli: reguli).total
     }

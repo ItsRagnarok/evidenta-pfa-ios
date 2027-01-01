@@ -83,7 +83,7 @@ final class FisaTVATests: XCTestCase {
         func chei(_ z: Zi = Zi(2026, 12, 30)) -> [String] { e.termeneDeAratat(azi: z).map(\.cheie) }; let viitoare = (e.termene(anVenit: 2025) + e.termene(anVenit: 2026)).filter { $0.data >= zi }.sorted { $0.data < $1.data }.map(\.cheie), trecute = ["d301-2026-11-25", "d390-2026-11-25"]
         XCTAssertEqual(chei(), trecute + viitoare); XCTAssertEqual(viitoare.first, "inventar-2026-12-31"); XCTAssertEqual(e.fisaTVA(e.termeneDeAratat(azi: zi)[0], azi: zi)?.antet, "Pentru octombrie 2026. Termenul a trecut. Depune cât mai repede.")
         // 180 de zile, și peste An Nou. Celelalte termene trecute nu apar.
-        XCTAssertEqual(Array(chei(Zi(2026, 11, 25).plus(180)).prefix(2)), trecute); XCTAssertFalse(chei(Zi(2026, 11, 25).plus(181)).contains { trecute.contains($0) }); XCTAssertFalse(chei(Zi(2027, 1, 5)).contains { $0.hasPrefix("inventar-2026") })
+        XCTAssertEqual(Array(chei(Zi(2026, 11, 25).plus(180)).prefix(2)), trecute); XCTAssertFalse(chei(Zi(2026, 11, 25).plus(181)).contains { trecute.contains($0) }); XCTAssertEqual(chei(Zi(2027, 1, 5)).filter { $0.hasPrefix("inventar") }, ["inventar-2026-12-31", "inventar-2027-12-31"])
         // Ce e bifat și trecut pleacă; ce e bifat și urmează rămâne.
         e.bifeaza(e.termeneDeAratat(azi: zi)[0], gata: true); e.bifeaza(e.termene(anVenit: 2026).first { $0.fel == .inventar }!, gata: true); XCTAssertEqual(chei(), trecute.dropFirst() + viitoare)
     }

@@ -89,24 +89,29 @@ private struct BaniiAnului: View {
                 Spacer(minLength: 0)
                 AlegeAnul(evidenta: evidenta).environment(\.colorScheme, .dark)
             }.padding(.horizontal, 4)
-            if evidenta.profil.regim == .real { real(s, t?.total ?? .zero) } else { norma(s.venitBrut, t) }
+            if evidenta.regim(an: an) == .real { real(s, t?.total ?? .zero) } else { norma(s.venitBrut, t) }
         }
         .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 18).frame(maxWidth: .infinity, alignment: .leading).background(Color.cerneala)
     }
 
     private func real(_ s: SituatieAnuala, _ taxe: Bani) -> some View {
-        let ramas = s.venitNet - taxe, chelt = s.cheltuieliDeductibile
+        // La IF și la cabinete asociate taxele sunt doar pe partea ta, deci și restul pătratului: partea ta din încasări și din cheltuieli.
+        let cota = evidenta.cota, parte = cota < 100, ramas = evidenta.ramas(an: an)
+        let brut = parte ? s.venitBrut.procent(Int64(cota)) : s.venitBrut, chelt = brut - evidenta.venitNetPropriu(an: an), din = ramas < .zero ? Bani.zero : brut
         // Înălțimile și lățimile sunt după bani, cu un minim ca textul să încapă.
         let total = Double(max(1, ramas.fara.valoare + taxe.valoare + chelt.valoare))
         let sus = min(230, max(140, 326 * Double(ramas.fara.valoare) / total)), jos = min(186, max(124, 326 - sus))
         let peLat = min(0.64, max(0.4, Double(taxe.valoare) / Double(max(1, taxe.valoare + chelt.valoare))))
-        return VStack(spacing: 0) {
-            Felie(suma: ramas, din: ramas < .zero ? .zero : s.venitBrut, text: ramas < .zero ? "minus după taxe" : "îți rămân după taxe", marime: 56, fond: .cobalt, scris: .white, inaltime: sus)
-            ImpartitPeLat(parte: peLat) {
-                Felie(suma: taxe, din: ramas < .zero ? .zero : s.venitBrut, text: "pui deoparte pentru taxe", marime: 31, fond: .portocaliu, scris: .cerneala, inaltime: jos)
-                Felie(suma: chelt, din: ramas < .zero ? .zero : s.venitBrut, text: "cheltuieli deductibile", marime: 22, fond: .pal, scris: .cerneala, inaltime: jos)
-            }
-        }.clipShape(.rect(cornerRadius: 22))
+        return VStack(alignment: .leading, spacing: 14) {
+            if parte { Text("Partea ta, \(String(cota))%: \(evidenta.venitNetPropriu(an: an).text) lei din venitul net").font(.subheadline.weight(.semibold)).foregroundStyle(Color(hex: "#c9cdf0")).padding(.horizontal, 4).accessibilityIdentifier("partea-ta") }
+            VStack(spacing: 0) {
+                Felie(suma: ramas, din: din, text: ramas < .zero ? "minus după taxe" : "îți rămân după taxe", marime: 56, fond: .cobalt, scris: .white, inaltime: sus)
+                ImpartitPeLat(parte: peLat) {
+                    Felie(suma: taxe, din: din, text: "pui deoparte pentru taxe", marime: 31, fond: .portocaliu, scris: .cerneala, inaltime: jos)
+                    Felie(suma: chelt, din: din, text: parte ? "partea ta din cheltuieli" : "cheltuieli deductibile", marime: 22, fond: .pal, scris: .cerneala, inaltime: jos)
+                }
+            }.clipShape(.rect(cornerRadius: 22))
+        }
     }
 
     /// La normă contează cât ai încasat față de plafon, iar taxele sunt o sumă fixă.

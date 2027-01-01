@@ -49,7 +49,7 @@ final class Depozit {
         Temporare.goleste()
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments
-        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); if a.contains("-facturi-straine") { e.cuFacturiStraine() }; if a.contains("-copii") { for _ in 1...3 { _ = try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii) } }; let d = Depozit(evidenta: e, azi: a.contains("-anul-nou") ? Zi(2027, 1, 1) : Zi(2026, 12, 23), fisier: nil); d.cuDocumenteDeProba(a); return d }
+        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); if a.contains("-facturi-straine") { e.cuFacturiStraine() }; e.cuProbe(a); if a.contains("-copii") { for _ in 1...3 { _ = try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii) } }; let d = Depozit(evidenta: e, azi: a.contains("-anul-nou") ? Zi(2027, 1, 1) : Zi(2026, 12, 23), fisier: nil); d.cuDocumenteDeProba(a); return d }
         if a.contains("-gol") { return Depozit(evidenta: nil, azi: Zi(2026, 12, 23), fisier: nil) }
         // Contul, cu un server de probă și un dosar separat.
         if let s = Probe.argument("-server") {
@@ -156,7 +156,7 @@ final class Depozit {
     private func cuDocumenteDeProba(_ a: [String]) {
         guard a.contains("-verificare") || a.contains("-factura-achitata"), var e = evidenta else { return }
         let dosar = URL.temporaryDirectory.appending(path: "documente-proba"); try? FileManager.default.removeItem(at: dosar); dosarProba = dosar
-        let plata = try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii)
+        let plata = a.contains("-banca") ? nil : try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii)
         if a.contains("-verificare") { for z in [Zi(2025, 11, 3), Zi(2026, 2, 3)] { _ = try? e.plata(data: z, document: "B 200", explicatie: "Exemplu Hartie SRL", suma: Bani(5_000), mod: .banca, categorie: .materiale) }; e.inchideLuna(an: 2026, luna: 1) }
         evidenta = e; versiuneRegistru += 1
         guard a.contains("-verificare"), let plata else { return }
@@ -234,6 +234,14 @@ final class Depozit {
         return "Încasarea e în registru, dar pe factură nu s-a marcat: \(picate.map { "\($0.0.serie) \($0.0.numar)" }.joined(separator: ", ")). \(prima.1) Încearcă din nou din Facturi."
     }
 
+    /// Facturile, dacă nu au venit încă. Fără internet rămâne cum era.
+    func aduFacturile() async {
+        if proprii == nil { do { try await iaFacturare(); try await reiaProprii() } catch {} }
+        if facturi == nil { try? await reiaFacturi() }
+    }
+    /// Omul are facturi aici sau în Oblio, dar lista lor nu a venit: nu știm dacă vreuna e netrimisă.
+    var facturiNestiute: Bool { cont.pornit && !cont.previzualizare && proprii == nil || facturi == nil && (try? contOblio()) != nil }
+
     func verificaOblio() async {
         if cont.pornit, evidenta != nil, proprii == nil { do { try await iaFacturare(); try await reiaProprii() } catch {} }
         #if DEBUG
@@ -263,10 +271,10 @@ final class Depozit {
     }
     /// Operațiunea are document, pe telefon sau în cont? Cât nu știm ce e în cont, zicem că da, ca să nu îl înlocuim.
     func areDocument(_ id: Int) -> Bool { stareDocument(id) != .lipsa }
-    /// Plățile din bancă fără factură și fără document, nici pe telefon, nici în cont.
+    /// Plățile din bancă fără factură și fără document, nici pe telefon, nici în cont, despre care omul nu a spus că e bine așa.
     var faraFactura: [Operatiune] {
-        guard let r = evidenta?.registru else { return [] }
-        return r.operatiuni.filter { $0.cereFactura && !r.esteStornata($0.id) && !areDocument($0.id) }
+        guard let e = evidenta else { return [] }
+        return e.registru.operatiuni.filter { e.lipsesteFactura($0, areDocument: areDocument) }
     }
     /// Termenele de arătat: întâi D301 și D390 trecute și nefăcute, apoi cele care urmează. Regula e în motor.
     var termene: [Termen] { evidenta?.termeneDeAratat(azi: azi) ?? [] }
@@ -275,7 +283,10 @@ final class Depozit {
     /// Ce a găsit verificarea registrului, pe toți anii. Se calculează din nou doar când s-a schimbat ceva.
     var probleme: [Problema] {
         guard let e = evidenta else { return [] }
-        let c = CheieProbleme(registru: versiuneRegistru, citite: citite.versiune, azi: azi, lipsa: Set(faraFactura.map(\.id)))
+        // Documentul contează doar la plățile din extras și la cele scrise de mână care pot fi aceleași cu ele.
+        let ops = e.registru.operatiuni, sume = Set(ops.filter(\.cereFactura).map(\.suma))
+        let deVazut = sume.isEmpty ? [] : ops.filter { $0.cereFactura || !$0.fel.esteIncasare && $0.sursa == nil && ($0.valuta != nil || sume.contains($0.suma)) }
+        let c = CheieProbleme(registru: versiuneRegistru, citite: citite.versiune, azi: azi, lipsa: Set(deVazut.map(\.id).filter { !areDocument($0) }))
         if let g = gasite, g.cheie == c { return g.lista }
         let l = e.verifica(azi: azi, citite: citite.bonuri, areDocument: { !c.lipsa.contains($0) }); gasite = (c, l); return l
     }
@@ -284,8 +295,8 @@ final class Depozit {
     var copiiSterse: String?
     /// Aceeași operațiune pusă de mai multe ori se socotește de mai multe ori, deci rămâne una singură. Se face doar cu registrul la zi din cont.
     func curataCopiile() {
-        guard cont.acces, !cont.previzualizare, cont.conflict == nil, let r = evidenta?.registru else { return }
-        let l = r.copiiDeSters(areDocument: areDocument); var sterse: [Operatiune] = []
+        guard cont.acces, !cont.previzualizare, cont.conflict == nil, let e = evidenta else { return }
+        let l = e.copiiDeSters(areDocument: areDocument); var sterse: [Operatiune] = []
         for o in l { do { try sterge(o.id); sterse.append(o) } catch { break } }
         if !sterse.isEmpty { copiiSterse = Registru.textCopii(sterse) }
     }
@@ -333,7 +344,7 @@ extension EroareRegistru: @retroactive LocalizedError {
         case .sumaInvalida: "Suma trebuie să fie mai mare decât zero."
         case .documentLipsa: "Scrie numărul facturii sau al bonului."
         case .procentInvalid: "Procentul trebuie să fie între 0 și 100."
-        case .lunaInchisa: "Luna este închisă. Alege o dată dintr-o lună deschisă."
+        case .lunaInchisa: "Luna este închisă. Alege o dată dintr-o lună deschisă sau deschide luna din nou, din Registru, la Acțiuni."
         case .operatiuneInexistenta: "Operațiunea nu mai există sau nu poate fi schimbată."
         case .dejaStornata: "Operațiunea este deja stornată."
         case .areStornare: "Operațiunea are o stornare. Șterge întâi stornarea."
@@ -361,6 +372,17 @@ extension Evidenta {
         p(12, 17, "BON-7", "Petrol Vest SRL", 28_000, .auto); p(12, 19, "SW-1", "Abonament software", 31_240, .software, 100, .ue)
         i(12, 22, "MD-0048", "Studio Nord SRL", 650_000)
         return e
+    }
+    /// Situațiile de la sfârșit de an, fiecare cu argumentul ei.
+    mutating func cuProbe(_ a: [String]) {
+        func banca(_ z: Zi, _ x: String, _ b: Int64) { _ = try? plata(data: z, document: "Extras \(z.luna < 10 ? "0" : "")\(z.luna).\(z.an)", explicatie: x, suma: Bani(b), mod: .banca, categorie: .materiale, sursa: "banca:\(z.iso):\(b)") }
+        // Plata din ianuarie, venită din extras înaintea facturii ei.
+        if a.contains("-banca") { banca(Zi(2027, 1, 1), "PROIECTE EXEMPLU", 1_974) }
+        if a.contains("-banca-veche") { for i in 1...3 { banca(Zi(2025, 11, i), "Exemplu Vechi \(i)", Int64(i) * 1_000) } }
+        // Două bonuri la fel, într-o lună închisă.
+        if a.contains("-doua-plati") { for _ in 1...2 { _ = try? plata(data: Zi(2026, 3, 5), document: "B 200", explicatie: "Exemplu Parcare SRL", suma: Bani(1_000), mod: .banca, categorie: .deplasari) }; inchideLuna(an: 2026, luna: 3) }
+        if a.contains("-norma") { profil.regim = .norma; norme[2026] = .lei(52_000) }
+        if a.contains("-if") { profil.forma = .if; cota = 50 }
     }
     /// O factură din octombrie plătită în decembrie, una citită, în valută, și una scrisă de mână.
     mutating func cuFacturiStraine() {

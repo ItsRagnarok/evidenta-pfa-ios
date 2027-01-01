@@ -165,6 +165,15 @@ public struct Registru: Codable, Sendable {
         try modifica(id, data: z, document: o.document, explicatie: o.explicatie, suma: o.suma, mod: o.mod, fel: o.fel, categorie: o.categorie, origine: o.origine,
                      valuta: o.valuta, tvaFactura: o.tvaFactura, dataFactura: o.origine == .romania ? nil : o.ziuaFacturii)
     }
+    /// Plata scrisă de mână și cea din extras sunt aceeași: rămâne cea scrisă, cu ziua, suma și cheia din bancă, ca extrasul să n-o mai aducă o dată.
+    mutating func uneste(_ banca: Int, in scrisa: Int) throws(EroareRegistru) {
+        guard let b = operatiuni.first(where: { $0.id == banca }), let i = operatiuni.firstIndex(where: { $0.id == scrisa }) else { throw .operatiuneInexistenta }
+        let s = operatiuni[i]
+        guard !esteInchisa(an: s.data.an, luna: s.data.luna) else { throw .lunaInchisa }
+        try sterge(banca)
+        operatiuni[operatiuni.firstIndex { $0.id == scrisa }!] = Operatiune(id: s.id, data: b.data, document: s.document, explicatie: s.explicatie, suma: b.suma, mod: b.mod, fel: s.fel, categorie: s.categorie, origine: s.origine, storneaza: nil, sursa: b.sursa,
+            valuta: s.valuta, tvaFactura: s.tvaFactura.map { $0.ori(b.suma.valoare, din: s.suma.valoare) }, dataFactura: s.origine == .romania || s.ziuaFacturii == b.data ? nil : s.ziuaFacturii, tvaInBaza: s.tvaInBaza)
+    }
     public mutating func sterge(_ id: Int) throws(EroareRegistru) {
         guard let i = operatiuni.firstIndex(where: { $0.id == id }) else { throw .operatiuneInexistenta }
         guard !esteStornata(id) else { throw .areStornare }

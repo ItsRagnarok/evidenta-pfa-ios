@@ -35,6 +35,15 @@ struct Mesaje: ViewModifier {
     }
 }
 extension Depozit {
+    /// Facturile făcute aici, pagină cu pagină, cel mult ultima mie. `vine` primește ce s-a strâns după fiecare pagină. Întoarce `false` dacă au mai rămas.
+    func toateFacturile(_ vine: ([DocumentFactura]) -> Void) async throws -> Bool {
+        var f: [DocumentFactura] = [], d: String?
+        repeat {
+            let x: DocumentFactura.Lista = try await cont.api("GET", "/facturi?tip=factura" + (d.map { "&dupa=" + ($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") } ?? ""))
+            f += x.facturi; d = x.facturi.isEmpty ? nil : x.dupa; vine(f)
+        } while d != nil && f.count < 1_000
+        return d == nil
+    }
     /// Datele unei firme sau ale unei activități, de la ANAF.
     func laAnaf(_ cui: String) async throws -> ParteFactura { var c = cui.uppercased(); if c.hasPrefix("RO") { c.removeFirst(2) }; return try await cont.api("POST", "/facturare/cauta", corp: ["cui": c.trimmingCharacters(in: .whitespaces)]) }
 }

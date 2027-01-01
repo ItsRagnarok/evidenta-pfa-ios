@@ -18,7 +18,7 @@ struct GhidTermen: View {
                 if let fisa { GhidTVA(termen: termen, fisa: fisa, corecteaza: $corecteaza, eroare: $eroare) } else { obisnuit(e) }
             }
             .fondulListei()
-            .navigationTitle(termen.fel.scurt).navigationSubtitle(fisa.map { z < 0 ? $0.luna : $0.antet } ?? "Până pe \(termen.data.text), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(termen.fel.scurt).navigationSubtitle(fisa.map { z < 0 ? $0.luna : $0.antet } ?? (termen.fel == .inventar && z < 0 ? "La \(termen.data.text), îl faci acum" : "Până pe \(termen.data.text), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")")).navigationBarTitleDisplayMode(.inline)
             .baraJos { ButonPlin(gata ? "Nu e făcut încă" : "Am făcut tot", gata ? "arrow.uturn.backward" : "checkmark", fel: gata ? .contur : .plin) { bifeaza(!gata) } }
             .alertaEroare($eroare)
             // Dacă după corectare nu mai e nimic de declarat, termenul a dispărut din listă.
@@ -97,7 +97,7 @@ struct GhidTermen: View {
             var p = [
                 "Dacă nu ai cont SPV, fă-l pe CNP, pe anaf.ro, la Spațiul Privat Virtual. Nu îl lăsa pe ultima zi.",
                 "Intră în SPV și alege „Depunere declarație unică și alte formulare SPV-PF”.",
-                "Alege venituri din activități independente\(e.profil.regim == .real ? ", sistem real" : ", normă de venit") și copiază valorile din „Valorile pentru formular”.",
+                "Alege venituri din activități independente\(e.regim(an: anVenit) == .real ? ", sistem real" : ", normă de venit") și copiază valorile din „Valorile pentru formular”.",
             ]
             if let r = ReguliFiscale.pentru(anVenit), e.salarii(an: anVenit) >= r.salarii(6) { p.append("La CASS, bifează că ai avut venituri din salarii de cel puțin 6 salarii minime. Altfel ți se cere și completarea până la minim.") }
             return p + [
@@ -188,6 +188,7 @@ struct InventarView: View {
         .navigationTitle("Inventar \(String(an))").navigationSubtitle("Confirmi sumele, documentul se face singur").navigationBarTitleDisplayMode(.inline)
         .baraJos { ButonPlin("Salvează și fă PDF-ul", "doc.richtext") { salveaza() } }
         .quickLookPreview($vede).alertaEroare($eroare)
+        .modifier(Renuntare(schimbat: schimbat))
         .onAppear(perform: porneste)
     }
     private func bani(_ e: Evidenta) -> some View {
@@ -216,6 +217,11 @@ struct InventarView: View {
         guard ciorna == nil, let i = depozit.evidenta?.inventar(an: an) else { return }
         func t(_ x: Bani) -> String { x > .zero ? x.text : "" }
         ciorna = i; banca = t(i.banca); numerar = t(i.numerar); creante = t(i.creante); datorii = t(i.datorii)
+    }
+    /// Ce e scris aici și nu e încă salvat.
+    private var schimbat: Bool {
+        guard let c = ciorna, let i = depozit.evidenta?.inventar(an: an) else { return false }
+        return c.bunuri != i.bunuri || [(banca, i.banca), (numerar, i.numerar), (creante, i.creante), (datorii, i.datorii)].contains { !$0.isEmpty && Bani(text: $0) == nil || (Bani(text: $0) ?? .zero) != $1 }
     }
     private func salveaza() {
         guard var i = ciorna else { return }
@@ -284,7 +290,7 @@ enum DocumentPDF {
     static func evidentaFiscala(_ e: Evidenta, an: Int, azi: Zi) -> URL? {
         scrie("evidenta-fiscala-\(an)") { p in
             p.titlu("Registrul de evidență fiscală", "\(e.antet), anul \(an)")
-            p.text("Venituri din activități independente, \(e.profil.regim == .real ? "sistem real" : "normă de venit"). Sursa: \(e.nume).")
+            p.text("Venituri din activități independente, \(e.regim(an: an) == .real ? "sistem real" : "normă de venit"). Sursa: \(e.nume).")
             p.tabel(["Nr. crt.", "Elemente de calcul pentru stabilirea venitului net anual/pierderii nete anuale", "Valoare (lei)"], e.randuriEvidentaFiscala(an: an))
             p.text("Întocmit la \(azi.text).")
             p.semnatura()

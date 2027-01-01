@@ -5,14 +5,21 @@ data class Dublura(val operatiune: Operatiune, val fel: Fel) {
     enum class Fel {
         /** Aceeași factură, sumă și zi: nu se mai adaugă. */ identica,
         /** Aceeași factură și sumă, în altă zi: poate fi a doua rată, deci hotărăște omul. */ altaZi,
-        /** Același număr și nume, altă sumă: o altă tranșă, doar de știut. */ altaSuma
+        /** Același număr și nume, altă sumă: o altă tranșă, doar de știut. */ altaSuma,
+        /** Plata e deja adusă din extras, fără factură: cea de acum e, de obicei, chiar factura ei. */ dinExtras
     }
-    val titlu get() = if (fel == Fel.identica) "O ai deja în registru" else "E aceeași factură?"
-    val text: String get() { val z = operatiune.data
-        return "Ai deja ${if (operatiune.fel.esteIncasare) "încasarea" else "plata"} ${operatiune.document}, de ${operatiune.suma.text} lei, din ${z.zi} ${Zi.luni[z.luna - 1]} ${z.an}." + if (fel == Fel.identica) " Nu o mai adaug, ca să nu se socotească de două ori." else "" }
+    private val zi get() = operatiune.data.let { "${it.zi} ${Zi.luni[it.luna - 1]} ${it.an}" }
+    val titlu get() = when (fel) { Fel.identica -> "O ai deja în registru"; Fel.dinExtras -> "E plata din extras?"; else -> "E aceeași factură?" }
+    val text: String get() = if (fel == Fel.dinExtras) "Ai deja în registru o plată din extras: ${operatiune.explicatie}, ${operatiune.suma.text} lei, din $zi, fără factură. Dacă e aceeași, pun factura la ea, ca să nu se socotească de două ori."
+        else aiDeja + if (fel == Fel.identica) " Nu o mai adaug, ca să nu se socotească de două ori." else ""
+    private val aiDeja get() = "Ai deja ${if (operatiune.fel.esteIncasare) "încasarea" else "plata"} ${operatiune.document}, de ${operatiune.suma.text} lei, din $zi."
+    /** La modificare operațiunea există deja, deci nu se poate spune că nu se mai adaugă: omul hotărăște dacă sunt chiar două. */
+    val textLaModificare: String get() = aiDeja + if (fel == Fel.identica) " Dacă salvezi așa, rămân două la fel și se socotesc amândouă." else ""
     /** Plata există, dar cu altă zi: de obicei a fost pusă cu data facturii. */
     fun butonMuta(z: Zi) = "Mut-o pe ${z.zi} ${Zi.luni[z.luna - 1]} ${z.an}"
     val butonAlta get() = if (operatiune.fel.esteIncasare) "E altă încasare" else "E altă plată"
+    val butonDoua get() = doua(operatiune)
+    companion object { const val BUTON_PUNE = "Pune factura la ea"; internal fun doua(o: Operatiune) = if (o.fel.esteIncasare) "Sunt două încasări" else "Sunt două plăți" }
 }
 
 /** Litere și cifre, fără spații și semne: „FF-431893” și „ff 431893” sunt același număr. */
@@ -34,19 +41,63 @@ fun Registru.dublura(plata: Boolean, document: String, nume: String, suma: Bani,
     return gasit
 }
 /** Grupurile cu același număr, nume, sumă și zi, în ordinea în care au fost puse. Cele aduse din bancă sau din Oblio au regula lor și pot semăna cu adevărat, deci nu se socotesc copii. */
-private val Registru.repetate get() = vii.filter { o -> cheie(o.document).any { it.isDigit() } }.groupBy { listOf<Any>(it.fel.esteIncasare, cheie(it.document), cheie(it.explicatie), it.suma, it.data) }.values.filter { x -> x.size > 1 && x.any { it.sursa == null } }
+private fun Registru.repetate(fara: Set<Int>) = vii.filter { o -> o.id !in fara && cheie(o.document).any { it.isDigit() } }.groupBy { listOf<Any>(it.fel.esteIncasare, cheie(it.document), cheie(it.explicatie), it.suma, it.data) }.values.filter { x -> x.size > 1 && x.any { it.sursa == null } }
 /** Copiile care rămân de văzut de om, de exemplu dintr-o lună închisă. Prima nu e printre ele. */
-val Registru.dublate: Set<Int> get() = repetate.flatMap { x -> x.filter { it.sursa == null }.drop(if (x.any { it.sursa != null }) 0 else 1).map { it.id } }.toSet()
+val Registru.dublate: Set<Int> get() = dublate(emptySet())
+/** [fara]: cele despre care omul a spus că sunt chiar două. Vezi Evidenta.dublate. */
+internal fun Registru.dublate(fara: Set<Int>): Set<Int> = repetate(fara).flatMap { x -> x.filter { it.sursa == null }.drop(if (x.any { it.sursa != null }) 0 else 1).map { it.id } }.toSet()
 /** Aceeași factură și sumă, în două zile: poate fi plătită în rate sau pusă a doua oară cu altă zi. Dacă amândouă vin din bancă, sunt chiar două. */
 internal val Registru.perechiInZileDiferite: List<Pair<Operatiune, Operatiune>> get() = vii.filter { o -> cheie(o.document).any { it.isDigit() } }.groupBy { Triple(it.fel.esteIncasare, cheie(it.document), it.suma) }.values.flatMap { x ->
     val l = x.sortedWith(compareBy({ it.data }, { it.id }))
     l.indices.drop(1).mapNotNull { i -> l.take(i).lastOrNull { acelasiNume(cheie(it.explicatie), cheie(l[i].explicatie)) }?.takeIf { a -> a.data != l[i].data && (a.sursa == null || l[i].sursa == null) }?.let { it to l[i] } }
 }.sortedBy { it.second.id }
 /** Copiile care se șterg singure. Rămâne cea venită din bancă, altfel prima care are document, altfel prima. Nu se pierde niciun document și nu se umblă în lunile închise. */
-fun Registru.copiiDeSters(areDocument: (Int) -> Boolean): List<Operatiune> = repetate.flatMap { x ->
+fun Registru.copiiDeSters(areDocument: (Int) -> Boolean): List<Operatiune> = copiiDeSters(emptySet(), areDocument)
+internal fun Registru.copiiDeSters(fara: Set<Int>, areDocument: (Int) -> Boolean): List<Operatiune> = repetate(fara).flatMap { x ->
     val ramane = x.firstOrNull { it.sursa != null } ?: x.firstOrNull { areDocument(it.id) } ?: x[0]
     if (!areDocument(ramane.id) && x.any { areDocument(it.id) }) emptyList() else x.filter { it.id != ramane.id && it.sursa == null && sePoateSterge(it.id) }
 }
 /** Ce a făcut aplicația singură, pe scurt. */
 fun textCopii(l: List<Operatiune>): String { val v = l.map { "${it.document}, ${it.explicatie}" }.distinct(); val n = l.size
     return "Am șters ${if (n == 1) "o copie" else if (n % 100 in 1..19) "$n copii" else "$n de copii"} din registru: ${v.take(3).joinToString("; ")}${if (v.size > 3) " și altele" else ""}. A rămas câte una singură." }
+
+// Plata din extras și factura ei
+private class Potrivire(val numele: Boolean, val zile: Int)
+/** Banii pleacă de obicei după factură, uneori cu câteva zile înainte. La o factură în valută suma din bancă diferă puțin, deci trebuie și numele. */
+private fun potrivire(banca: Operatiune, nume: String, suma: Bani, data: Zi, v: Valuta?): Potrivire? {
+    val numele = acelasiNume(cheie(banca.explicatie), cheie(nume)); val z = banca.data.numar - data.numar
+    return if (z in -5..31 && (banca.suma == suma || numele && v?.eBuna == true && v.seamanaCu(banca.suma))) Potrivire(numele, kotlin.math.abs(z)) else null
+}
+/** Plata din extras, fără factură, care pare să fie cea care se adaugă acum. Cu numele la fel e prima, apoi cea mai apropiată. */
+fun Registru.dinExtras(nume: String, suma: Bani, data: Zi, valuta: Valuta? = null, areDocument: (Int) -> Boolean): Dublura? =
+    vii.filter { it.cereFactura && !areDocument(it.id) }.mapNotNull { o -> potrivire(o, nume, suma, data, valuta)?.let { o to it } }
+        .minWithOrNull(compareBy({ !it.second.numele }, { it.second.zile }, { it.first.id }))?.let { Dublura(it.first, Dublura.Fel.dinExtras) }
+/** O plată adusă din extras și una scrisă de mână care par aceeași. */
+internal data class DinExtras(val banca: Operatiune, val scrisa: Operatiune)
+/** Plățile care sunt și din extras, și scrise de mână. Fără același nume, doar dacă sunt la cel mult 5 zile. Fiecare intră într-o singură pereche. */
+internal fun Registru.perechiDinExtras(fara: Set<Int>, respinse: (Operatiune, Operatiune) -> Boolean): List<DinExtras> {
+    val scrise = vii.filter { !it.fel.esteIncasare && it.sursa == null && it.mod == Mod.banca && it.id !in fara }
+    val l = vii.filter { it.cereFactura }.flatMap { b -> scrise.filter { !respinse(b, it) }.mapNotNull { s ->
+        potrivire(b, s.explicatie, s.suma, s.data, s.valuta.takeIf { s.categorie != Categorie.echipament })?.takeIf { it.numele || it.zile <= 5 }?.let { DinExtras(b, s) to it } } }
+    val luate = mutableSetOf<Int>()
+    return l.sortedWith(compareBy({ !it.second.numele }, { it.second.zile }, { it.first.banca.id }, { it.first.scrisa.id })).map { it.first }
+        .filter { (b, s) -> (b.id !in luate && s.id !in luate).also { if (it) { luate += b.id; luate += s.id } } }
+}
+
+/** Cele despre care omul a spus „Sunt două plăți”: nu mai sunt copii, orice s-ar întâmpla cu luna sau cu documentele lor. */
+private val Evidenta.confirmate: Set<Int> get() = cheiVerificate.mapNotNull { k -> val p = k.split("-"); val n = p.drop(1).mapNotNull { it.toIntOrNull() }
+    // Cele „repetate” au fost confirmate când aveau zile diferite; mutate pe aceeași zi, rămân tot două.
+    when { p[0] == "copie" && n.size == 1 -> n[0]; p[0] == "repetata" && n.size == 2 -> n[1]; else -> null } }.toSet()
+/** Copiile de văzut de om, fără cele confirmate de el. */
+val Evidenta.dublate: Set<Int> get() = registru.dublate(confirmate)
+/** Copiile care se șterg singure. Ce a confirmat omul nu se șterge niciodată. */
+fun Evidenta.copiiDeSters(areDocument: (Int) -> Boolean): List<Operatiune> = registru.copiiDeSters(confirmate, areDocument)
+/** Omul a spus că operațiunea nu e o copie. */
+fun Evidenta.suntDoua(id: Int) = marcheazaVerificat("copie-$id")
+
+internal fun cheieExtras(banca: Int, scrisa: Int) = "extras-$banca-$scrisa"
+/** Omul a spus că plata scrisă acum nu e cea din extras. */
+fun Evidenta.altaDecatInExtras(banca: Int, scrisa: Int) = marcheazaVerificat(cheieExtras(banca, scrisa))
+internal val Evidenta.perechiDinExtras: List<DinExtras> get() = registru.perechiDinExtras(dublate) { b, s -> eVerificat(cheieExtras(b.id, s.id)) }
+/** Plata adusă din extras nu are nici factură, nici document, iar omul nu a spus că e bine așa. */
+fun Evidenta.lipsesteFactura(o: Operatiune, areDocument: (Int) -> Boolean) = o.cereFactura && !registru.esteStornata(o.id) && !eVerificat("document-${o.id}") && !areDocument(o.id)

@@ -193,9 +193,10 @@ private actor OblioDemo {
 extension ClientOblio {
     /// Răspunsuri fictive, în formatul din documentația Oblio.
     static let demo = ClientOblio { r in
+        if ProcessInfo.processInfo.arguments.contains("-fara-internet") { throw URLError(.notConnectedToInternet) }
         let u = r.url!.absoluteString
         func f(_ id: Int, _ client: String, _ c: String) -> String {
-            #"{"id":"\#(id)","draft":"0","canceled":"0","seriesName":"MD","number":"00\#(id)","currency":"RON","issueDate":"2026-12-\#(id == 53 ? "18" : "10")","dueDate":"2026-12-\#(id == 53 ? "20" : "27")","total":"\#([51: "2450.5", 52: "800", 48: "6500"][id] ?? "3000")","link":"https://www.oblio.eu/f/\#(id)","einvoiceStatus":{"text":"","sent":\#(id == 53 ? "false" : "true"),"code":0},"client":{"name":"\#(client)"},"collects":[\#(c)]}"#
+            #"{"id":"\#(id)","draft":"0","canceled":"0","seriesName":"MD","number":"00\#(id)","currency":"RON","issueDate":"2026-12-\#(id == 53 ? "18" : "10")","dueDate":"2026-12-\#(id == 53 ? "20" : "27")","total":"\#([51: "2450.5", 52: "800", 48: "6500"][id] ?? "3000")","link":"https://www.oblio.eu/f/\#(id)","einvoiceStatus":{"text":"","sent":\#(id == 53 || id != 48 && ProcessInfo.processInfo.arguments.contains("-oblio-netrimise") ? "false" : "true"),"code":0},"client":{"name":"\#(client)"},"collects":[\#(c)]}"#
         }
         func c(_ d: String, _ v: String, _ t: String) -> String { #"{"issueDate":"\#(d)","type":"\#(t)","number":"1","value":\#(v)}"# }
         let j: String

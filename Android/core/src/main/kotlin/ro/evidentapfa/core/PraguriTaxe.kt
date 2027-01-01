@@ -5,7 +5,7 @@ data class PragTaxe(val titlu: String, val parte: Double, val detaliu: String) {
 
 /** Pragurile CAS și CASS ale anului, față de câștigul de până acum. Gol dacă nu avem regulile sau norma. */
 fun Evidenta.praguriTaxe(an: Int): List<PragTaxe> {
-    val r = ReguliFiscale.pentru(an) ?: return emptyList(); val real = profil.regim == Regim.real
+    val r = ReguliFiscale.pentru(an) ?: return emptyList(); val real = regim(an) == Regim.real
     val baza = maxOf(Bani.zero, if (real) venitNetPropriu(an) else norme[an] ?: return emptyList())
     // Fără câștig aici nu se datorează nimic aici, ca în calculul taxelor.
     val total = if (baza > Bani.zero) baza + persoana.alteVenituriIndependente else baza

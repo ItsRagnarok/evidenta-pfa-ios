@@ -48,7 +48,7 @@ struct SetariView: View {
     }
     private func activitatea(_ e: Evidenta) -> some View {
         Section {
-            NavigationLink { ActivitateView() } label: { Rand("Activitatea", "\(e.profil.forma.nume), \(e.profil.regim == .real ? "sistem real" : "normă de venit")", simbol: "building.2") }.accessibilityIdentifier("Activitatea")
+            NavigationLink { ActivitateView() } label: { Rand("Activitatea", "\(e.profil.forma.nume), \(e.regim(an: depozit.azi.an) == .real ? "sistem real" : "normă de venit")", simbol: "building.2") }.accessibilityIdentifier("Activitatea")
             NavigationLink { SituatieView() } label: { Rand("Situația ta și salarii", situatia(e), simbol: "briefcase") }.accessibilityIdentifier("Situația ta")
             if let s = depozit.cont.stare {
                 if s.admin == true { NavigationLink { AdminView() } label: { Rand("Administrare", "Clienții și abonamentele", simbol: "person.2.badge.gearshape") } }
@@ -87,12 +87,20 @@ struct SetariView: View {
 /// Un ecran cu o parte din evidență: se lucrează pe o copie, iar butonul de jos o scrie.
 private struct Salvare: ViewModifier {
     let schimbat: Bool, salveaza: () -> Void
-    @Environment(\.dismiss) private var inapoi
-    @State private var renunta = false
     func body(content: Content) -> some View {
         content
             .fondulListei().scrollDismissesKeyboard(.interactively).navigationBarTitleDisplayMode(.inline)
             .baraJos { ButonPlin("Salvează", "checkmark", salveaza) }
+            .modifier(Renuntare(schimbat: schimbat))
+    }
+}
+/// Cât e ceva nesalvat, înapoi se merge doar după ce omul spune că renunță.
+struct Renuntare: ViewModifier {
+    let schimbat: Bool
+    @Environment(\.dismiss) private var inapoi
+    @State private var renunta = false
+    func body(content: Content) -> some View {
+        content
             .navigationBarBackButtonHidden(schimbat).interactiveDismissDisabled(schimbat)
             .toolbar { if schimbat { ToolbarItem(placement: .cancellationAction) { Button("Renunță", role: .cancel) { renunta = true } } } }
             .confirmationDialog("Renunți la modificări?", isPresented: $renunta, titleVisibility: .visible) { Button("Renunță la ele", role: .destructive) { inapoi() } } message: { Text("Ce ai completat nu se salvează.") }
@@ -105,6 +113,8 @@ struct ActivitateView: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var ciorna: Evidenta?
+    /// Anul din care se aplică impozitarea aleasă; 0 = a fost mereu așa.
+    @State private var deCand = 0
     @State private var norma = ""
     @State private var normaVeche = ""
     @State private var cui = ""
@@ -119,7 +129,7 @@ struct ActivitateView: View {
             if let b = Binding($ciorna) {
                 Group {
                     date(b)
-                    if b.wrappedValue.profil.regim == .norma {
+                    if laNorma {
                         Section { CampBani(titlu: "Norma pe \(String(depozit.an)), lei", text: $norma) } footer: { Text("Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate.") }
                     } else { pierderi(b) }
                 }.listRowBackground(Color.card)
@@ -131,7 +141,30 @@ struct ActivitateView: View {
     }
     private var schimbat: Bool {
         guard let c = ciorna, let e = depozit.evidenta else { return false }
-        return luate || c.nume != e.nume || c.profil != e.profil || c.cota != e.cota || c.pierderi != e.pierderi || norma != normaVeche
+        return luate || altaTrecere(e) || c.nume != e.nume || c.profil != e.profil || c.cota != e.cota || c.pierderi != e.pierderi || norma != normaVeche
+    }
+    private func altaTrecere(_ e: Evidenta) -> Bool { ciorna?.profil.regim != e.profil.regim || deCand != (e.trecere?.din ?? 0) }
+    /// Partea scrisă aici, pusă peste evidența de acum. Anii dinaintea trecerii rămân cum erau.
+    private func scrie(_ e: inout Evidenta) {
+        guard let c = ciorna else { return }
+        let alta = altaTrecere(e)
+        e.nume = c.nume; e.profil.forma = c.profil.forma; e.firma = c.firma; e.pierderi = c.pierderi
+        if alta { e.schimbaRegimul(c.profil.regim, din: deCand == 0 ? nil : deCand) }
+        if c.profil.forma.seImparte { e.cota = c.cota }
+    }
+    /// Anul arătat în aplicație e la normă, după ce e ales aici?
+    private var laNorma: Bool { guard var e = depozit.evidenta else { return false }; scrie(&e); return e.regim(an: depozit.an) == .norma }
+    /// O impozitare nouă se aplică, dacă nu spune omul altfel, din anul acesta.
+    private func regimul(_ r: Regim) {
+        guard ciorna?.profil.regim != r else { return }
+        ciorna?.profil.regim = r; deCand = r == depozit.evidenta?.profil.regim ? depozit.evidenta?.trecere?.din ?? 0 : depozit.azi.an
+    }
+    @ViewBuilder private func trecerea(_ c: Evidenta) -> some View {
+        if let e = depozit.evidenta, c.profil.regim != e.profil.regim || e.trecere != nil {
+            let an = depozit.azi.an, ani = Set([an - 1, an, an + 1] + (deCand == 0 ? [] : [deCand])).sorted(), inainte = c.profil.regim == .real ? "normă de venit" : "sistem real"
+            Picker("Impozitare din anul", selection: $deCand) { ForEach(ani, id: \.self) { Text(String($0)).tag($0) }; Text("De la început").tag(0) }.accessibilityIdentifier("impozitare-din")
+            Text(deCand == 0 ? "Toți anii se socotesc la \(c.profil.regim == .real ? "sistem real" : "normă de venit")." : "Până în \(String(deCand - 1)) inclusiv rămâne \(inainte).").font(.footnote).foregroundStyle(Color.stins)
+        }
     }
     private func date(_ b: Binding<Evidenta>) -> some View {
         Section {
@@ -144,10 +177,11 @@ struct ActivitateView: View {
             CampRand("Nume", b.nume)
             Picker("Forma", selection: Binding { b.wrappedValue.profil.forma } set: { f in
                 b.wrappedValue.profil.forma = f
-                if !f.poateNorma { b.wrappedValue.profil.regim = .real }
+                if !f.poateNorma { regimul(.real) }
             }) { ForEach(Forma.allCases, id: \.self) { Text($0.nume).tag($0) } }
             if b.wrappedValue.profil.forma.seImparte { Stepper("Partea ta din venit: \(String(b.wrappedValue.cota))%", value: b.cota, in: 1...100) }
-            if b.wrappedValue.profil.forma.poateNorma { Picker("Impozitare", selection: b.profil.regim) { Text("Sistem real").tag(Regim.real); Text("Normă de venit").tag(Regim.norma) } }
+            if b.wrappedValue.profil.forma.poateNorma { Picker("Impozitare", selection: Binding { b.wrappedValue.profil.regim } set: { regimul($0) }) { Text("Sistem real").tag(Regim.real); Text("Normă de venit").tag(Regim.norma) } }
+            trecerea(b.wrappedValue)
         } footer: { Text(luate ? "Datele sunt luate de la ANAF. Apasă Salvează." : b.wrappedValue.firma.flatMap { $0.cui == cui ? $0.adresa : nil } ?? "") }
     }
     private func pierderi(_ b: Binding<Evidenta>) -> some View {
@@ -168,7 +202,7 @@ struct ActivitateView: View {
     }
     private func porneste() {
         guard ciorna == nil, let e = depozit.evidenta else { return }
-        ciorna = e; anPierdere = depozit.an - 1; norma = e.norme[depozit.an]?.text ?? ""; normaVeche = norma; cui = e.firma?.cui ?? ""
+        ciorna = e; deCand = e.trecere?.din ?? 0; anPierdere = depozit.an - 1; norma = e.norme[depozit.an]?.text ?? ""; normaVeche = norma; cui = e.firma?.cui ?? ""
     }
     private func iaFirma(_ b: Binding<Evidenta>) {
         cauta = true
@@ -177,23 +211,25 @@ struct ActivitateView: View {
             do {
                 let g = try await depozit.cont.cautaFirma(cui)
                 guard g.potrivit else { throw EroareCont(g.mesaj ?? "") }
+                // Forma găsită poate schimba și impozitarea, iar anul se alege la fel ca de mână.
+                let r = b.wrappedValue.profil.regim
                 b.wrappedValue.pune(g); cui = g.cui; luate = true
+                if b.wrappedValue.profil.regim != r { b.wrappedValue.profil.regim = r; regimul(.real) }
             } catch { eroare = error.mesajCont }
         }
     }
     private func salveaza() {
         guard let c = ciorna else { return }
         // Suma scrisă, dar neadăugată, nu se pierde pe tăcute.
-        guard sumaPierdere.isEmpty || c.profil.regim == .norma else { eroare = "Apasă Adaugă pierderea sau golește suma."; return }
+        guard sumaPierdere.isEmpty || laNorma else { eroare = "Apasă Adaugă pierderea sau golește suma."; return }
         guard !c.nume.trimmingCharacters(in: .whitespaces).isEmpty else { eroare = "Scrie numele activității."; return }
-        let n = Bani(text: norma), an = depozit.an
-        if c.profil.regim == .norma { guard let n, n > .zero else { eroare = "Scrie norma de venit, în lei."; return } }
+        let n = Bani(text: norma), an = depozit.an, cuNorma = laNorma
+        if cuNorma { guard let n, n > .zero else { eroare = "Scrie norma de venit, în lei."; return } }
         do {
             // Se scrie doar partea de aici, peste evidența de acum.
             try depozit.modifica { e in
-                e.nume = c.nume; e.profil = c.profil; e.firma = c.firma; e.pierderi = c.pierderi
-                if c.profil.forma.seImparte { e.cota = c.cota }
-                if c.profil.regim == .norma, let n { e.norme[an] = n }
+                scrie(&e)
+                if cuNorma, let n { e.norme[an] = n }
             }
             inchide()
         } catch { eroare = error.localizedDescription }

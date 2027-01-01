@@ -17,6 +17,8 @@ public struct Evidenta: Codable, Sendable {
     private var termeneBifate: Set<String>?
     private var cotaIF: Int?
     private var verificate: Set<String>?
+    /// Până în ce an inclusiv a ținut fiecare fel de impozitare dinainte. Anii de după ultimul au `profil.regim`.
+    private var regimPana: [Int: Regim]?
     public var firma: Firma?
 
     /// Partea ta din venitul întreprinderii familiale, în procente. La PFA și II e mereu 100.
@@ -48,11 +50,28 @@ public struct Evidenta: Codable, Sendable {
 
     /// Ce a spus omul că e bine, ca verificarea să nu mai întrebe.
     public func eVerificat(_ cheie: String) -> Bool { verificate?.contains(cheie) ?? false }
+    var cheiVerificate: Set<String> { verificate ?? [] }
     public mutating func marcheazaVerificat(_ cheie: String) { verificate = (verificate ?? []).union([cheie]) }
     public mutating func redeschideLuna(an: Int, luna: Int) { registru.redeschideLuna(an: an, luna: luna) }
     public mutating func mutaZiua(_ id: Int, _ z: Zi) throws(EroareRegistru) {
         try registru.mutaZiua(id, z)
         mijloaceFixe = mijloaceFixe.map { $0.operatiune == id ? MijlocFix(denumire: $0.denumire, valoare: $0.valoare, pusInFunctiune: z, luni: $0.luni, operatiune: id) : $0 }
+    }
+
+    // MARK: Impozitarea, pe ani
+    /// Cum e impozitat anul dat. Trecerea de la normă la sistem real sau invers nu schimbă anii dinainte.
+    public func regim(an: Int) -> Regim { regimPana?.filter { $0.key >= an }.min { $0.key < $1.key }?.value ?? profil.regim }
+    public func profil(an: Int) -> Profil { Profil(forma: profil.forma, regim: regim(an: an)) }
+    /// Ultima trecere: din ce an e impozitarea de acum și cum era înainte. `nil` dacă a fost mereu la fel.
+    public var trecere: (din: Int, inainte: Regim)? { regimPana?.max { $0.key < $1.key }.map { ($0.key + 1, $0.value) } }
+    /// Schimbă impozitarea începând cu anul `din`; fără el, pentru toți anii. Dacă felul rămâne același, se mută doar anul trecerii.
+    public mutating func schimbaRegimul(_ nou: Regim, din an: Int?) {
+        guard let an else { profil.regim = nou; regimPana = nil; return }
+        let inainte: Regim
+        if nou == profil.regim, let t = trecere { inainte = t.inainte; regimPana?[t.din - 1] = nil } else { inainte = regim(an: an - 1) }
+        var p = (regimPana ?? [:]).filter { $0.key < an }
+        p[an - 1] = inainte; profil.regim = nou
+        regimPana = p.values.allSatisfy { $0 == nou } ? nil : p
     }
 
     public var angajari: [Angajare] {
@@ -138,18 +157,51 @@ public struct Evidenta: Codable, Sendable {
         guard let reguli = ReguliFiscale.pentru(an) else { return nil }
         var persoana = persoana
         persoana.salarii = salarii(an: an)
-        switch profil.regim {
+        switch regim(an: an) {
         case .real: return CalculTaxe.sistemReal(net: venitNetPropriu(an: an), pierderi: pierderi, persoana: persoana, reguli: reguli)
         case .norma: return norme[an].map { CalculTaxe.norma(ajustata: $0, persoana: persoana, reguli: reguli) }
         }
     }
+    /// Ce îți rămâne din anul dat, la sistem real: partea ta din venitul net, fără taxele tale.
+    public func ramas(an: Int) -> Bani { venitNetPropriu(an: an) - (taxe(an: an)?.total ?? .zero) }
     public func termene(anVenit an: Int) -> [Termen] {
-        Termene.pentru(profil, anVenit: an, achizitii: deDeclarat.map { AchizitieExterna(data: $0.ziuaTVA, dinUE: $0.origine == .ue) })
+        Termene.pentru(profil(an: an), anVenit: an, achizitii: deDeclarat.map { AchizitieExterna(data: $0.ziuaTVA, dinUE: $0.origine == .ue) })
     }
-    /// Ce arată listele de termene și Acasă: întâi D301 și D390 trecute din ultimele 180 de zile, cât nu sunt bifate, apoi tot ce urmează.
+    /// Ce arată listele de termene și Acasă: întâi cele trecute și nebifate, apoi tot ce urmează. D301 și D390 mai stau 180 de zile.
+    /// Inventarul se face cu extrasul din 31 decembrie, deci după Anul Nou; rămâne până la Declarația unică a anului lui.
     public func termeneDeAratat(azi: Zi) -> [Termen] {
         let toate = (termene(anVenit: azi.an - 1) + termene(anVenit: azi.an)).sorted { $0.data < $1.data }
-        return toate.filter { $0.data < azi && $0.pasiTVA != nil && azi.numar - $0.data.numar <= 180 && !esteGata($0) } + toate.filter { $0.data >= azi }
+        func inca(_ t: Termen) -> Bool {
+            if t.fel == .inventar { return azi <= Termene.d212(t.data.an) && registru.operatiuni.contains { $0.data.an <= t.data.an } }
+            return t.pasiTVA != nil && azi.numar - t.data.numar <= Self.zileTrecute
+        }
+        return toate.filter { $0.data < azi && !esteGata($0) && inca($0) } + toate.filter { $0.data >= azi }
+    }
+    private static let zileTrecute = 180
+    /// Anul pentru care se depune acum Declarația unică: cel încheiat, până la termen sau până o bifezi.
+    public func anDeDeclarat(azi: Zi) -> Int {
+        let an = azi.an - 1, t = Termen(fel: .d212, data: Termene.d212(an))
+        return azi <= t.data && !esteGata(t) && registru.operatiuni.contains { $0.data.an == an } ? an : azi.an
+    }
+    /// Cum stă D301 pentru o plată din străinătate.
+    public enum StareD301: Equatable, Sendable { case depusa, trecut, pana(Zi) }
+    /// `nil` dacă plata nu intră în D301, e stornată sau termenul a trecut de mult, când nu mai apare nici la termene.
+    public func stareD301(_ o: Operatiune, azi: Zi) -> StareD301? {
+        guard let z = o.termenD301, !registru.esteStornata(o.id) else { return nil }
+        if esteGata(Termen(fel: .d301, data: z)) { return .depusa }
+        return z >= azi ? .pana(z) : azi.numar - z.numar <= Self.zileTrecute ? .trecut : nil
+    }
+    /// Se închide doar o lună încheiată: în cea de acum încă se adaugă, iar după închidere nu ar mai fi nicio zi bună.
+    public func sePoateInchide(an: Int, luna: Int, azi: Zi) -> Bool { (an, luna) < (azi.an, azi.luna) && !registru.esteInchisa(an: an, luna: luna) }
+    /// Factura pusă la plata adusă din extras: se schimbă doar ce scrie pe factură. Ziua și suma din bancă rămân.
+    public mutating func puneFactura(la id: Int, document: String, explicatie: String, origine: Origine = .romania, valuta: Valuta? = nil, tvaFactura: Bani? = nil, dataFactura: Zi? = nil) throws(EroareRegistru) {
+        guard let o = registru.operatiuni.first(where: { $0.id == id }) else { throw .operatiuneInexistenta }
+        try registru.modifica(id, data: o.data, document: document, explicatie: explicatie, suma: o.suma, mod: o.mod, fel: o.fel, categorie: o.categorie, origine: origine, valuta: valuta, tvaFactura: tvaFactura, dataFactura: dataFactura)
+    }
+    mutating func uneste(_ banca: Int, in scrisa: Int) throws(EroareRegistru) {
+        try registru.uneste(banca, in: scrisa); mijloaceFixe.removeAll { $0.operatiune == banca }
+        guard let z = registru.operatiuni.first(where: { $0.id == scrisa })?.data else { return }
+        mijloaceFixe = mijloaceFixe.map { $0.operatiune == scrisa ? MijlocFix(denumire: $0.denumire, valoare: $0.valoare, pusInFunctiune: z, luni: $0.luni, operatiune: scrisa) : $0 }
     }
     /// Serviciile din străinătate, fără cele stornate.
     var deDeclarat: [Operatiune] { registru.operatiuni.filter { $0.intraInD301 && !registru.esteStornata($0.id) } }

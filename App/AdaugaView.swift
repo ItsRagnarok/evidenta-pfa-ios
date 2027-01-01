@@ -48,6 +48,12 @@ struct AdaugaView: View {
     @State private var dataDeVerificat: Zi?
     /// Seamănă cu una din registru; se întreabă la salvare.
     @State private var dublata: Dublura?
+    /// Omul a spus că modificarea rămâne la fel cu alta, fiindcă sunt chiar două.
+    @State private var suntDoua = false
+    /// Plata din extras despre care omul a spus că e alta.
+    @State private var altaDin: Int?
+    /// Categoria a ales-o omul, deci o înlocuiește pe cea de la extras.
+    @State private var categorieAleasa = false
     /// Factura citită acum e pe CNP, deci cheltuiala s-ar putea să nu fie acceptată.
     @State private var peCNP = false
     /// Factura pe care omul a spus că o plătește încasarea aceasta.
@@ -86,6 +92,8 @@ struct AdaugaView: View {
         .onChange(of: abonament.acces) { _, a in if a, let poza { proceseaza(poza) } }
         .onChange(of: zileCurs) { _, z in if valuta != nil, cursLa != z { Task { await converteste() } } }
         .onChange(of: suma) { if let f = legata, f.rest != bani { legata = nil } }
+        // Numărul altei facturi înseamnă că o plătește pe aceea. Orice alt număr e al plății, iar factura rămâne legată.
+        .onChange(of: document) { _, d in if let f = legata, f.document != d, depozit.deIncasat.contains(where: { $0.document == d }) { legata = nil } }
         .interactiveDismissDisabled(schimbat || lucreaza)
     }
     private var formular: some View {
@@ -115,8 +123,10 @@ struct AdaugaView: View {
         .background { Color.clear.alert(dublata?.titlu ?? "", isPresented: Binding(get: { dublata != nil }, set: { if !$0 { dublata = nil } }), presenting: dublata) { d in
             // Cu aceeași zi, nu e nimic de mutat: diferă doar numele.
             if d.fel == .altaZi, d.operatiune.data != Zi(data) { Button(d.butonMuta(Zi(data))) { muta(d.operatiune) } }
-            Button("Arată-mi-o") { arataFisa(d.operatiune.id, d.operatiune.data) }
+            if d.fel == .dinExtras, poza != nil || sePoateModifica(d.operatiune) { Button(Dublura.butonPune) { dupaCurs { puneFactura(la: d.operatiune) } } }
+            if veche == nil { Button("Arată-mi-o") { arataFisa(d.operatiune.id, d.operatiune.data) } } else { Button(d.butonDoua) { suntDoua = true; salveaza(oricum: true) } }
             if d.fel == .altaZi { Button(d.butonAlta) { salveaza(oricum: true) } }
+            if d.fel == .dinExtras { Button(d.butonAlta) { altaDin = d.operatiune.id; salveaza(oricum: true) } }
             Button("Înapoi", role: .cancel) {}
         } message: { Text(textDublata($0)) } }
         .background { Color.clear.alert("Mai e un pas", isPresented: Binding(get: { ramas != nil }, set: { if !$0 { ramas = nil } })) { Button("Am înțeles") { inchide() } } message: { Text(ramas ?? "") } }
@@ -152,13 +162,13 @@ struct AdaugaView: View {
                 Camp("Număr") { TextField("Factură sau bon", text: $document).font(.body.weight(.medium)).autocorrectionDisabled().accessibilityLabel("Număr").accessibilityIdentifier("document") }
             }
             Camp(plata ? "Furnizor" : "Client") { TextField("Numele", text: $explicatie).font(.body.weight(.medium)).autocorrectionDisabled().accessibilityLabel(plata ? "Furnizor" : "Client").accessibilityIdentifier("explicatie") }
-            if plata { Picker("Categorie", selection: $categorie) { ForEach(Categorie.allCases, id: \.self) { Text($0.nume).tag($0) } } }
+            if plata { Picker("Categorie", selection: Binding(get: { categorie }, set: { categorie = $0; categorieAleasa = true })) { ForEach(Categorie.allCases, id: \.self) { Text($0.nume).tag($0) } } }
             Picker("Plătit prin", selection: $mod) { Text("Bancă").tag(Mod.banca); Text("Numerar").tag(Mod.numerar) }.pickerStyle(.segmented)
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 if factura != nil, veche == nil { Text("La Data plății pune ziua în care ai plătit factura.") }
                 else if plata, let z = dataDeVerificat, z == Zi(data) { Text(TexteTVA.ziuaPlatii).foregroundStyle(Color.atentie).accessibilityIdentifier("verifica-data") }
-                if let dublura { Text(dublura.text).foregroundStyle(Color.atentie).accessibilityIdentifier("dublura") }
+                if let d = dublura ?? dinExtras { Text(veche == nil ? d.text : d.textLaModificare).foregroundStyle(Color.atentie).accessibilityIdentifier("dublura") }
             }
         }.listRowBackground(Color.card)
     }
@@ -166,16 +176,19 @@ struct AdaugaView: View {
     // MARK: Factura plătită
     /// O factură neplătită cu exact suma scrisă. Se leagă doar dacă omul apasă pe ea.
     private var potrivita: FacturaDeIncasat? {
-        if let legata { return legata }
         guard veche == nil, esteVenit, bani > .zero else { return nil }
+        if let legata { return legata }
         return depozit.deIncasat.first { $0.inLei && $0.dinRegistru == nil && $0.rest == bani }
     }
+    /// Factura care se marchează la salvare. În registru intră cu numărul ei, ca aceiași bani să nu se mai ceară o dată.
+    private var deMarcat: FacturaDeIncasat? { plata ? nil : legata == nil ? nil : potrivita }
+    private var numar: String { deMarcat?.document ?? document }
     private func sugestie(_ f: FacturaDeIncasat) -> some View {
         Section {
             Button { if legata == nil { legata = f; document = f.document; explicatie = f.client } else { legata = nil } } label: {
                 HStack(spacing: 13) {
                     Patrat(simbol: "doc.text", nuanta: .plin)
-                    VStack(alignment: .leading, spacing: 2) { Text(legata == nil ? "Pare plata facturii \(f.document)" : "Plătește factura \(f.document)").fontWeight(.bold); Text(legata == nil ? "\(f.client), aceeași sumă. Apasă dacă e ea." : "\(f.client). Factura se marchează plătită.").font(.subheadline) }.multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 2) { Text(legata == nil ? "Pare plata facturii \(f.document)" : "Plătește factura \(f.document)").fontWeight(.bold); Text(legata == nil ? "\(f.client), aceeași sumă. Apasă dacă e ea." : "\(f.client). Factura se marchează plătită" + (document == f.document ? "." : ", iar în registru intră cu numărul ei.")).font(.subheadline) }.multilineTextAlignment(.leading)
                     Spacer(minLength: 4); Image(systemName: legata == nil ? "circle" : "checkmark.circle.fill").font(.title2).foregroundStyle(Color.accent)
                 }.foregroundStyle(Color.scris).contentShape(.rect)
             }.buttonStyle(.plain).accessibilityIdentifier("factura-potrivita").accessibilityAddTraits(legata == nil ? [] : .isSelected)
@@ -185,9 +198,12 @@ struct AdaugaView: View {
     // MARK: Cât se scade
     private var deducere: some View {
         Section {
-            if categorie.cereProcent { Stepper("Pentru activitate: \(String(procent))%", value: $procent, in: 0...100, step: 5) }
-            if categorie == .auto { Toggle("Doar pentru activitate, cu foi de parcurs", isOn: $autoExclusiv).tint(Color.cobalt) }
-            if categorie == .echipament && bani >= Praguri.mijlocFix { Stepper("Amortizare: \(numarat(luni, "o lună", "luni"))", value: $luni, in: 12...240, step: 12) }
+            // La normă taxele nu depind de cheltuieli, deci nu se cere cât e pentru activitate.
+            if !laNorma {
+                if categorie.cereProcent { Stepper("Pentru activitate: \(String(procent))%", value: $procent, in: 0...100, step: 5) }
+                if categorie == .auto { Toggle("Doar pentru activitate, cu foi de parcurs", isOn: $autoExclusiv).tint(Color.cobalt) }
+                if categorie == .echipament && bani >= Praguri.mijlocFix { Stepper("Amortizare: \(numarat(luni, "o lună", "luni"))", value: $luni, in: 12...240, step: 12) }
+            }
             Picker("Furnizor din", selection: $origine) { Text("România").tag(Origine.romania); Text("UE").tag(Origine.ue); Text("Afara UE").tag(Origine.afaraUE) }
             if intraInD301 {
                 Camp(TexteTVA.dataFacturii) { DatePicker(TexteTVA.dataFacturii, selection: Binding(get: { ziuaFacturii.date }, set: { dataFactura = Zi($0) }), in: ...depozit.azi.date, displayedComponents: .date).labelsHidden().accessibilityIdentifier("data-facturii") }
@@ -200,15 +216,16 @@ struct AdaugaView: View {
             if let t = TexteTVA.nota(origine, categorie, ziuaTVA: min(ziuaFacturii, Zi(data)), azi: depozit.azi) { Text(t).accessibilityIdentifier("nota-strain") }
         }.listRowBackground(Color.card)
     }
+    private var laNorma: Bool { depozit.evidenta?.regim(an: Zi(data).an) == .norma }
     /// Cât se scade și cu cât scad taxele anului, înainte de a salva.
     private var efect: some View {
-        let d = dedus, nimic = d == .zero || bani <= .zero
+        let d = dedus, nimic = d == .zero || bani <= .zero || laNorma
         return Section {
             HStack(alignment: .top, spacing: 13) {
                 Image(systemName: nimic ? "info.circle" : "checkmark.circle").font(.title2).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(bani <= .zero ? "Cât se scade" : d == nil ? "Se scade în limita de protocol" : nimic ? "Nu se scade acum" : "Se scad \((d ?? .zero).text) lei").font(.body.weight(.bold)).accessibilityIdentifier("se-scad")
-                    Text(categorie.explicatie(suma: bani)).font(.subheadline)
+                    Text(laNorma ? "La normă, cheltuielile nu scad taxele" : bani <= .zero ? "Cât se scade" : d == nil ? "Se scade în limita de protocol" : nimic ? "Nu se scade acum" : "Se scad \((d ?? .zero).text) lei").font(.body.weight(.bold)).accessibilityIdentifier("se-scad")
+                    Text(laNorma ? "Taxele se plătesc din normă. Plata rămâne în registru, cu documentul ei." : categorie.explicatie(suma: bani)).font(.subheadline)
                 }
                 Spacer(minLength: 4)
                 if let c = castig { VStack(alignment: .trailing, spacing: 1) { Text("taxe mai mici cu circa").font(.caption).multilineTextAlignment(.trailing); SumaMare(suma: c, marime: 22) }.accessibilityElement(children: .combine).accessibilityIdentifier("castig") }
@@ -297,7 +314,18 @@ struct AdaugaView: View {
         do { try depozit.sterge(veche.id); inchide() } catch { eroare = error.localizedDescription }
     }
 
-    private var dublura: Dublura? { depozit.evidenta?.registru.dublura(plata: plata, document: document, nume: explicatie, suma: bani, data: Zi(data), fara: veche?.id) }
+    private var dublura: Dublura? {
+        guard let e = depozit.evidenta, let d = e.registru.dublura(plata: plata, document: numar, nume: explicatie, suma: bani, data: Zi(data), fara: veche?.id) else { return nil }
+        // Despre cele două omul a spus deja că sunt chiar două.
+        if let veche, d.fel == .identica, [veche.id, d.operatiune.id].contains(where: { e.eVerificat("copie-\($0)") }) { return nil }
+        return d
+    }
+    /// Plata nouă pare să fie una adusă din extras, care își așteaptă factura.
+    private var dinExtras: Dublura? {
+        guard plata, veche == nil, mod == .banca, bani > .zero, altaDin == nil, let r = depozit.evidenta?.registru else { return nil }
+        return r.dinExtras(nume: explicatie, suma: bani, data: Zi(data), valuta: strain?.valuta) { depozit.areDocument($0) }
+    }
+    private func sePoateModifica(_ o: Operatiune) -> Bool { depozit.evidenta?.registru.sePoateModifica(o.id) == true }
 
     private func uitaValuta() { valuta = nil; cursInfo = nil; cursD301 = nil; cursLa = nil }
 
@@ -331,11 +359,17 @@ struct AdaugaView: View {
 
     /// Cât cursul e pe drum, mai așteaptă puțin, ca plata să nu se salveze fără el.
     private func salveaza(oricum: Bool = false) {
-        if !oricum, veche == nil, let d = dublura, d.fel != .altaSuma { dublata = d; return }
+        if !oricum {
+            if let d = dublura, d.fel == .identica || veche == nil && d.fel == .altaZi { dublata = d; return }
+            if let d = dinExtras { dublata = d; return }
+        }
         if intraInD301, !tva.isEmpty, Bani(text: tva) == nil { eroare = TexteTVA.tvaGresit; return }
-        guard plata, origine != .romania, cereri > 0 else { scrieInRegistru(); return }
+        dupaCurs { scrieInRegistru() }
+    }
+    private func dupaCurs(_ f: @escaping () -> Void) {
+        guard plata, origine != .romania, cereri > 0 else { f(); return }
         lucreaza = true
-        Task { for _ in 0..<40 where cereri > 0 { try? await Task.sleep(for: .milliseconds(200)) }; lucreaza = false; scrieInRegistru() }
+        Task { for _ in 0..<40 where cereri > 0 { try? await Task.sleep(for: .milliseconds(200)) }; lucreaza = false; f() }
     }
     private func scrieInRegistru() {
         do {
@@ -346,10 +380,13 @@ struct AdaugaView: View {
                     let id = veche.id
                     if plata { try e.modificaPlata(id, data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain?.valuta, tvaFactura: tvaDeSalvat, dataFactura: dataDeSalvat) }
                     else { try e.modificaIncasare(id, data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit) }
+                    if suntDoua { e.suntDoua(id) }
                     return id
                 }
-                return plata ? try e.plata(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain?.valuta, tvaFactura: tvaDeSalvat, dataFactura: dataDeSalvat)
-                      : try e.incasare(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit)
+                let id = plata ? try e.plata(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain?.valuta, tvaFactura: tvaDeSalvat, dataFactura: dataDeSalvat)
+                      : try e.incasare(data: z, document: numar, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit)
+                if plata, let altaDin { e.altaDecatInExtras(altaDin, id) }
+                return id
             }
             // Registrul se deschide unde se vede ce s-a salvat, chiar dacă nu e luna de azi.
             drum.luna = z.an * 12 + z.luna - 1
@@ -359,9 +396,9 @@ struct AdaugaView: View {
             }
             if plata { facturaFolosita() }
             // Încasarea e în registru; mai trebuie trecută și pe factură.
-            if !plata, veche == nil, esteVenit, let f = legata, f.document == document {
+            if let f = deMarcat {
                 lucreaza = true
-                let i = IncasareOblio(serie: f.serie, numar: f.numar, data: z, suma: bani, mod: mod, document: f.document)
+                let i = IncasareOblio(serie: f.serie, numar: f.numar, data: z, suma: bani, mod: mod, document: document)
                 Task { let m = await depozit.marcheaza([i]); lucreaza = false; if let m { ramas = m } else { gata(z, id) } }
                 return
             }
@@ -385,6 +422,7 @@ struct AdaugaView: View {
 
     // MARK: E deja în registru
     private func textDublata(_ d: Dublura) -> String {
+        if veche != nil { return d.textLaModificare }
         guard d.fel == .altaZi, d.operatiune.data != Zi(data), let a = depozit.evidenta?.atentie(.muta(d.operatiune.id, Zi(data)), azi: depozit.azi) else { return d.text }
         return d.text + "\n\nDacă o muți: " + a
     }
@@ -397,6 +435,22 @@ struct AdaugaView: View {
         }
         if plata { facturaFolosita() }
         arataFisa(o.id, z)
+    }
+    /// Plata era deja adusă din extras: primește factura și ce scrie pe ea. Ziua și suma din bancă rămân, iar categoria aleasă la extras se schimbă doar dacă ai ales acum alta.
+    private func puneFactura(la o: Operatiune) {
+        if intraInD301, !tva.isEmpty, Bani(text: tva) == nil { eroare = TexteTVA.tvaGresit; return }
+        do {
+            // Într-o lună închisă registrul nu se schimbă; documentul se poate atașa oricum.
+            if sePoateModifica(o) {
+                let p = categorie.cereProcent ? procent : 100, tva = tvaDeSalvat?.ori(o.suma.valoare, din: bani.valoare), zi = intraInD301 ? dataFactura : nil
+                try depozit.modifica { e in
+                    if categorieAleasa || o.categorie == nil || o.categorie == .altele { try e.modificaPlata(o.id, data: o.data, document: document, explicatie: explicatie, suma: o.suma, mod: o.mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain?.valuta, tvaFactura: tva, dataFactura: zi) }
+                    else { try e.puneFactura(la: o.id, document: document, explicatie: explicatie, origine: origine, valuta: strain?.valuta, tvaFactura: tva, dataFactura: zi) }
+                }
+            }
+        } catch { eroare = error.localizedDescription; return }
+        if let poza { do { try depozit.ataseaza(poza, la: o.id) } catch { eroare = "Factura e trecută la plata din extras, dar documentul nu s-a atașat. Păstrează originalul."; return } }
+        facturaFolosita(); arataFisa(o.id, o.data)
     }
     /// Fișa se deschide abia după ce se închide foaia aceasta, fie că e a aplicației, fie a facturii din SPV.
     private func arataFisa(_ id: Int, _ z: Zi) {

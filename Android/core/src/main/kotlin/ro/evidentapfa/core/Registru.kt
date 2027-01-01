@@ -198,6 +198,13 @@ data class Registru(
         if (ids.any { cu(it)?.tvaFactura == null }) eroare(EroareRegistru.Fel.operatiuneInexistenta)
         return copy(operatiuni = operatiuni.map { if (it.id in ids) it.copy(tvaInBaza = inBaza) else it })
     }
+    /** Plata scrisă de mână și cea din extras sunt aceeași: rămâne cea scrisă, cu ziua, suma și cheia din bancă, ca extrasul să n-o mai aducă o dată. */
+    internal fun uneste(banca: Int, scrisa: Int): Registru {
+        val b = cu(banca) ?: eroare(EroareRegistru.Fel.operatiuneInexistenta); val s = cu(scrisa) ?: eroare(EroareRegistru.Fel.operatiuneInexistenta)
+        if (inchisa(s.data)) eroare(EroareRegistru.Fel.lunaInchisa)
+        val noua = s.copy(data = b.data, suma = b.suma, mod = b.mod, sursa = b.sursa, tvaFactura = s.tvaFactura?.ori(b.suma.valoare, s.suma.valoare), dataFactura = s.ziuaFacturii.takeIf { s.origine != Origine.romania && it != b.data })
+        return sterge(banca).let { r -> r.copy(operatiuni = r.operatiuni.map { if (it.id == scrisa) noua else it }) }
+    }
     fun sterge(id: Int): Registru {
         val o = cu(id) ?: eroare(EroareRegistru.Fel.operatiuneInexistenta)
         if (esteStornata(id)) eroare(EroareRegistru.Fel.areStornare)
