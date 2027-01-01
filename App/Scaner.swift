@@ -149,6 +149,9 @@ enum FacturaDemo {
     }
     /// Factura din decembrie, plătită în ianuarie și făcută pe CNP.
     static var achitata: Data { simpla(["FACTURĂ FF-431000", "Emisă la 2026-12-10", "Achitată la 2027-01-01", "Proiecte Exemplu SRL", "CUI RO1590082", "Client Ana Marin", "CNP 1900101000000", "Servicii de tipar 19,74", "Total 19,74 RON"]) }
+    /// Bonul pus cu „Schimbă” în locul primei facturi, la probe.
+    static let randuriBon = ["Carburant Exemplu SRL", "CUI RO1590082", "BON FISCAL", "Motorina 20,00 x 7,50", "TOTAL LEI 150,00", "Nr. bon 4821", "Data 20-12-2026"]
+    static var aDoua: Data? { ProcessInfo.processInfo.arguments.contains("-al-doilea-document") ? simpla(randuriBon) : nil }
     /// O pagină albă, din care nu se citește nimic.
     static var goala: Data { simpla([]) }
     static var ceruta: Data? {

@@ -136,14 +136,15 @@ struct ClientOblio: Sendable {
         return r.data
     }
     private struct Orice: Decodable {}
-    /// Marchează încasarea. Se uită întâi dacă nu e deja acolo.
-    func incaseaza(token: String, cif: String, _ i: IncasareOblio) async throws {
+    /// Marchează încasarea. Se uită întâi dacă nu e deja acolo. `stiute`: câte la fel, din aceeași zi, avea factura când omul a cerut-o, ca a doua rată egală să nu pară o repetare.
+    func incaseaza(token: String, cif: String, _ i: IncasareOblio, stiute: Int = 0) async throws {
         let f: RaspunsOblio<[FacturaOblio]> = try await cere(get("docs/invoice/list", [("cif", cif), ("seriesName", i.serie), ("number", i.numar), ("draft", "0"), ("canceled", "0"), ("withCollects", "1")], token))
+        func pune() async throws { let _: Orice = try await cere(trimitere("PUT", "docs/invoice/collect", Data(FormularOblio.codifica(i.campuri(cif: cif)).utf8), Self.formular, token)) }
         switch i.verifica(f.data) {
-        case .dejaMarcata: return
+        case .dejaMarcata: if let x = f.data.first(where: { $0.serie == i.serie && $0.numar == i.numar && $0.laFel(i.data, i.suma) > 0 }), x.laFel(i.data, i.suma) <= stiute, x.incape(i.suma) { try await pune() }
         case .platita: throw EroareOblio.refuz("Factura \(i.serie) \(i.numar) are deja altă încasare în Oblio.")
         case .lipsa: throw EroareOblio.refuz("Nu mai găsesc factura \(i.serie) \(i.numar) în Oblio.")
-        case .sePoate: let _: Orice = try await cere(trimitere("PUT", "docs/invoice/collect", Data(FormularOblio.codifica(i.campuri(cif: cif)).utf8), Self.formular, token))
+        case .sePoate: try await pune()
         }
     }
 

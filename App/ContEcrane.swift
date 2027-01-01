@@ -232,7 +232,7 @@ struct AlegeVarianta: ViewModifier {
             .alert("Ai două variante ale evidenței", isPresented: .constant(depozit.cont.conflict != nil), presenting: depozit.cont.conflict) { _ in
                 Button("Păstrează de pe telefon") { alege(true) }
                 Button("Ia din cont") { alege(false) }
-            } message: { x in Text("Pe telefon: \(descrie(depozit.evidenta)).\nÎn cont: \(descrie(x)).\n\nRămâne una singură, cu documentele ei. Dacă ai adăugat ceva doar în cealaltă, adaugi din nou după aceea.") }
+            } message: { x in Text("Pe telefon: \(descrie(depozit.evidenta)).\nÎn cont: \(descrie(x)).\n\nRămâne una singură. Dacă ai adăugat ceva doar în cealaltă, adaugi din nou după aceea." + (depozit.cont.textPierdute(depozit).map { "\n\n" + $0 } ?? "")) }
             .alertaEroare($eroare)
     }
     private func alege(_ t: Bool) { Task { do { try await depozit.cont.alege(depozit, dePeTelefon: t) } catch { eroare = error.mesajCont } } }

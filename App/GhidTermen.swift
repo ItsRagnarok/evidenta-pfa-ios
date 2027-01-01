@@ -18,7 +18,7 @@ struct GhidTermen: View {
                 if let fisa { GhidTVA(termen: termen, fisa: fisa, corecteaza: $corecteaza, eroare: $eroare) } else { obisnuit(e) }
             }
             .fondulListei()
-            .navigationTitle(termen.fel.scurt).navigationSubtitle(fisa.map { z < 0 ? $0.luna : $0.antet } ?? (termen.fel == .inventar && z < 0 ? "La \(termen.data.text), îl faci acum" : "Până pe \(termen.data.text), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")")).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(termen.titluScurt).navigationSubtitle(fisa.map { z < 0 ? $0.luna : $0.antet } ?? (termen.fel == .inventar && z < 0 ? "La \(termen.data.text), îl faci acum" : "Până pe \(termen.data.text), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")")).navigationBarTitleDisplayMode(.inline)
             .baraJos { ButonPlin(gata ? "Nu e făcut încă" : "Am făcut tot", gata ? "arrow.uturn.backward" : "checkmark", fel: gata ? .contur : .plin) { bifeaza(!gata) } }
             .alertaEroare($eroare)
             // Dacă după corectare nu mai e nimic de declarat, termenul a dispărut din listă.
@@ -36,7 +36,7 @@ struct GhidTermen: View {
     }
     private func bifeaza(_ g: Bool) { do { try depozit.modifica { $0.bifeaza(termen, gata: g) } } catch { eroare = error.localizedDescription } }
 
-    private var anVenit: Int { termen.fel == .inventar ? termen.data.an : termen.data.an - 1 }
+    private var anVenit: Int { termen.anulVenitului }
 
     private var peScurt: String {
         switch termen.fel {
@@ -79,7 +79,7 @@ struct GhidTermen: View {
 
     // MARK: Pași
     static func pasi(_ termen: Termen, _ e: Evidenta) -> [String] {
-        let anVenit = termen.fel == .inventar ? termen.data.an : termen.data.an - 1
+        let anVenit = termen.anulVenitului
         switch termen.fel {
         case .inventar: return [
             "Pe 31 decembrie sau imediat după, descarcă extrasul de cont al activității și notează soldul.",

@@ -16,6 +16,8 @@ struct FacturiView: View {
     @State private var oblio = false
     @State private var leaga = false
     @State private var operatiune: Operatiune?
+    /// La Plăți, ultima încercare de a lua facturile nu a mers; ce se vede din registru rămâne pe ecran.
+    @State private var vechi = false
 
     private var f: Facturare? { depozit.facturare }
     private var cuPrimite: Bool { f?.gata == true && f?.anaf?.disponibil == true }
@@ -32,7 +34,7 @@ struct FacturiView: View {
             .fondulListei().listSectionSpacing(14)
             .navigationTitle("Facturi").toolbarTitleDisplayMode(.inlineLarge)
             .toolbar { ToolbarItemGroup(placement: .topBarTrailing) { butoane } }
-            .refreshable { do { try await ia(deNou: true) } catch { if !(error is CancellationError) { l.eroare = error.mesajCont } } }
+            .refreshable { do { try await ia(deNou: true); vechi = false } catch is URLError where drum.parte == .plati { vechi = true } catch { if !(error is CancellationError) { l.eroare = error.mesajCont } } }
             .sheet(isPresented: $leaga, onDismiss: { reia() }) { OblioView() }
             .background { Color.clear.sheet(item: $operatiune) { AdaugaView(modifica: $0) } }
             .modifier(Mesaje(l: l))
@@ -53,13 +55,13 @@ struct FacturiView: View {
         }
     }
     @ViewBuilder private var continut: some View {
-        if f == nil, l.merge { HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear) }
-        else if f == nil { Section { Button("Încearcă din nou") { reia() } } footer: { Text("Facturile nu au venit.") }.listRowBackground(Color.card) }
+        if f == nil, l.merge, drum.parte != .plati { HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear) }
+        else if f == nil, drum.parte != .plati { Section { Button("Încearcă din nou") { reia() } } footer: { Text("Facturile nu au venit.") }.listRowBackground(Color.card) }
         else {
             switch drum.parte {
             case .emise: emise
             case .primite: if cuPrimite { PrimiteLista(l: l, primite: $primite, dupa: $dupaPrimite, ascunse: $ascunse, maiMulte: { l.fa { try await primitele(maiMult: true) } }, cauta: cautaPrimite) } else { emise }
-            case .plati: PlatiLista(primite: primite, toateVenite: dupaPrimite == nil) { operatiune = $0 }
+            case .plati: PlatiLista(primite: f == nil ? nil : primite, toateVenite: dupaPrimite == nil, lucreaza: l.merge, vechi: vechi, dinNou: reia) { operatiune = $0 }
             }
         }
     }
@@ -68,7 +70,11 @@ struct FacturiView: View {
     }
 
     // MARK: Datele
-    private func reia() { if abonament.acces { l.fa { try await ia() } } }
+    /// Plățile fără factură vin din registru, deci se văd și fără internet: acolo nu se deschide o eroare peste ele, ci se spune în pagină.
+    private func reia() {
+        guard abonament.acces else { return }
+        l.fa { do { try await ia(); vechi = false } catch is URLError where drum.parte == .plati { vechi = true } }
+    }
     private func ia(deNou: Bool = false) async throws {
         oblio = (try? depozit.contOblio()) != nil
         try await depozit.iaFacturare(); try await depozit.reiaProprii(); try await documentele()
@@ -262,7 +268,8 @@ private struct PrimiteLista: View {
 
 /// Facturile și banii, față în față: ce ai de primit, ce ai de plătit și ce s-a mișcat prin bancă fără factură.
 private struct PlatiLista: View {
-    let primite: [FacturaPrimita]?, toateVenite: Bool
+    /// `nil` cât facturile de la server nu au venit: se vede doar ce știe registrul.
+    let primite: [FacturaPrimita]?, toateVenite: Bool, lucreaza: Bool, vechi: Bool, dinNou: () -> Void
     /// Foaia o deschide lista, nu secțiunea: altfel s-ar deschide câte una pentru fiecare rând.
     let deschide: (Operatiune) -> Void
     @Environment(\.depozit) private var depozit
@@ -270,17 +277,21 @@ private struct PlatiLista: View {
     @Environment(\.abonament) private var abonament
     @State private var toate: Set<String> = []
     var body: some View {
-        if let p = primite, let e = depozit.evidenta {
-            let x = FacturiSiPlati(registru: e.registru, facturi: depozit.deIncasat, primite: p, azi: depozit.azi, bineAsa: { e.eVerificat("document-\($0)") }) { depozit.areDocument($0) }
+        if let e = depozit.evidenta {
+            let x = FacturiSiPlati(registru: e.registru, facturi: depozit.deIncasat, primite: primite ?? [], azi: depozit.azi, bineAsa: { e.eVerificat("document-\($0)") }) { depozit.areDocument($0) }
             Group {
-                if x.totulSePotriveste { Section { ContentUnavailableView("Totul se potrivește", systemImage: "checkmark.circle", description: Text("Nicio factură neplătită și nicio plată fără factură.")) } }
+                if primite == nil {
+                    if lucreaza { HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear) }
+                    else { Section { Button("Încearcă din nou", systemImage: "arrow.clockwise", action: dinNou) } header: { Text("Facturile nu au venit") } footer: { Text("Verifică internetul. Mai jos e doar ce se vede din registru.").accessibilityIdentifier("doar-din-registru") } }
+                } else if vechi, !lucreaza { Section { Avertisment("Nu am putut actualiza facturile. Sunt cele de data trecută.").listRowBackground(Color.clear) } }
+                if primite != nil, x.totulSePotriveste { Section { ContentUnavailableView("Totul se potrivește", systemImage: "checkmark.circle", description: Text("Nicio factură neplătită și nicio plată fără factură.")) } }
                 parte("De primit", x.totalDePrimit, .cobalt, .white, x.dePrimit) { f in dePrimit(f) }
                 parte("De plătit", x.totalDePlatit, .portocaliu, .cerneala, x.dePlatit) { f in dePlatit(f, x.parPlatite.contains(f.id)) }
                 parte("Încasări fără factură", x.totalIncasariFara, .palid, .scris, x.incasariFara) { o in incasare(o) }
                 parte("Plăți fără factură", x.totalPlatiFara, .palid, .scris, x.platiFara) { o in plata(o) }
                 Section { Button { drum.cuAcces(abonament, .extras) } label: { Rand("Importă extrasul bancar", "CSV, XML sau MT940", simbol: "building.columns", sageata: true) }.buttonStyle(.plain) } footer: { Text("Lista se face din facturi și din extrasul bancar. Cu cât extrasul e mai nou, cu atât e mai exactă." + (toateVenite ? "" : " Sunt foarte multe facturi primite, deci se văd doar cele mai noi.")) }
             }.listRowBackground(Color.card)
-        } else { HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear) }
+        }
     }
     @ViewBuilder private func parte<T: Identifiable>(_ titlu: String, _ total: Bani, _ fond: Color, _ c: Color, _ lista: [T], @ViewBuilder _ rand: @escaping (T) -> some View) -> some View {
         if !lista.isEmpty {

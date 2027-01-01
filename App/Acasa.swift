@@ -103,7 +103,7 @@ private struct BaniiAnului: View {
         let sus = min(230, max(140, 326 * Double(ramas.fara.valoare) / total)), jos = min(186, max(124, 326 - sus))
         let peLat = min(0.64, max(0.4, Double(taxe.valoare) / Double(max(1, taxe.valoare + chelt.valoare))))
         return VStack(alignment: .leading, spacing: 14) {
-            if parte { Text("Partea ta, \(String(cota))%: \(evidenta.venitNetPropriu(an: an).text) lei din venitul net").font(.subheadline.weight(.semibold)).foregroundStyle(Color(hex: "#c9cdf0")).padding(.horizontal, 4).accessibilityIdentifier("partea-ta") }
+            if parte { parteaTa("\(evidenta.venitNetPropriu(an: an).text) lei din venitul net") }
             VStack(spacing: 0) {
                 Felie(suma: ramas, din: din, text: ramas < .zero ? "minus după taxe" : "îți rămân după taxe", marime: 56, fond: .cobalt, scris: .white, inaltime: sus)
                 ImpartitPeLat(parte: peLat) {
@@ -118,7 +118,14 @@ private struct BaniiAnului: View {
     private func norma(_ brut: Bani, _ t: RezultatTaxe?) -> some View {
         // Curs mediu estimat, până când BNR publică media anului.
         let plafon = Bani.lei(130_000), parte = max(0, Double(brut.valoare) / Double(plafon.valoare))
-        return VStack(spacing: 0) {
+        return VStack(alignment: .leading, spacing: 14) {
+            if evidenta.cota < 100 { parteaTa("\(brut.procent(Int64(evidenta.cota)).text) lei din încasări") }
+            plafonul(parte, t)
+        }
+    }
+    private func parteaTa(_ t: String) -> some View { Text("Partea ta, \(String(evidenta.cota))%: \(t)").font(.subheadline.weight(.semibold)).foregroundStyle(Color(hex: "#c9cdf0")).padding(.horizontal, 4).accessibilityIdentifier("partea-ta") }
+    private func plafonul(_ parte: Double, _ t: RezultatTaxe?) -> some View {
+        VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("\(String(Int((parte * 100).rounded())))% din plafonul de 25.000 euro").font(.title3.weight(.heavy))
                 GeometryReader { z in ZStack(alignment: .leading) { Capsule().fill(.white.opacity(0.25)); Capsule().fill(Color.portocaliu).frame(width: z.size.width * min(1, parte)) } }.frame(height: 12).accessibilityHidden(true)

@@ -78,6 +78,9 @@ struct FacturaView: View {
     @State private var eroareFoaie: String?
 
     @State private var incaseazaAcum = false
+    @State private var intrebare: Intrebare?
+    /// Ce nu a mers în Oblio; se spune după ce s-a închis foaia.
+    @State private var ramas: String?
 
     var body: some View {
         let f = depozit.deIncasat.first { $0.id == id }, o = depozit.facturi?.first { $0.id == id }
@@ -92,7 +95,7 @@ struct FacturaView: View {
         .navigationTitle(o.map { "Factura \($0.document)" } ?? "Factură").navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden(lucreaza).interactiveDismissDisabled(lucreaza)
         .alerta("Factură", $eroare)
         .modifier(BaraIncasare(titlu: f == nil || f?.inLei == false && f?.dinRegistru == nil ? nil : f?.dinRegistru == nil ? "Trece încasarea" : "Marchează în Oblio", merge: lucreaza) { if let f { apasa(f) } })
-        .sheet(isPresented: $incaseazaAcum) { if let f { foaia(f) } }
+        .sheet(isPresented: $incaseazaAcum, onDismiss: { if let m = ramas { ramas = nil; eroare = m } }) { if let f { foaia(f) } }
         .toolbar(.hidden, for: .tabBar)
     }
     private func detaliu(_ f: FacturaDeIncasat) -> String {
@@ -120,7 +123,7 @@ struct FacturaView: View {
         } footer: { Text(f.inLei || f.dinRegistru != nil ? "O factură greșită se corectează sau se stornează din Oblio." : "Factura e în \(f.moneda). Când se plătește, adaugă încasarea cu butonul Adaugă, în lei la cursul BNR, și marcheaz-o în Oblio.") }
     }
     private func foaia(_ f: FacturaDeIncasat) -> some View {
-        FoaieIncasare(titlu: "\(f.client), \(f.document)", suma: $suma, data: $data, mod: $mod, azi: depozit.azi, merge: lucreaza, subsol: "Intră în registru ca venit și se marchează încasată în Oblio.", eroare: $eroareFoaie) { EmptyView() } trece: { incaseaza(f) }
+        FoaieIncasare(titlu: "\(f.client), \(f.document)", suma: $suma, data: $data, mod: $mod, azi: depozit.azi, merge: lucreaza, subsol: "Intră în registru ca venit și se marchează încasată în Oblio.", eroare: $eroareFoaie) { EmptyView() } trece: { incaseaza(f) }.intrebare($intrebare)
     }
     private func trimite(_ serie: String, _ numar: String) -> some View {
         Button { lucreaza = true; Task {
@@ -137,10 +140,23 @@ struct FacturaView: View {
     private func incaseaza(_ f: FacturaDeIncasat) {
         guard let s = Bani(text: suma), s > .zero else { eroareFoaie = "Scrie suma primită."; return }
         guard s <= f.rest else { eroareFoaie = "Suma e mai mare decât restul de plată, \(f.rest.text) lei."; return }
-        let z = Zi(data), m = mod
-        do { _ = try depozit.modifica { try $0.incasare(data: z, document: f.document, explicatie: f.client.isEmpty ? "Client" : f.client, suma: s, mod: m) } } catch { eroareFoaie = error.localizedDescription; return }
-        incaseazaAcum = false
-        marcheaza(IncasareOblio(serie: f.serie, numar: f.numar, data: z, suma: s, mod: m, document: f.document))
+        depozit.dinExtras(f.client, s, f.emisa, mod, intreaba: { intrebare = $0 }, leaga: { o in
+            depozit.cuLuna(o.data, "Încasarea e într-o lună închisă", "Deschide luna și leag-o", intreaba: { intrebare = $0 }) { deschide in fa { try await depozit.leaga(o, de: f, redeschide: deschide) } }
+        }) { alta in
+            let z = Zi(data), m = mod
+            depozit.cuLuna(z, "Încasarea e într-o lună închisă", "Deschide luna și trece-o", intreaba: { intrebare = $0 }) { deschide in
+                fa { try await depozit.incaseaza(f, BaniPrimiti(suma: s, lei: s, zi: z, mod: m, alta: alta, redeschide: deschide)) }
+            }
+        }
+    }
+    /// Foaia se închide când încasarea e în registru; ce nu a mers în Oblio se spune lângă factură.
+    private func fa(_ f: @escaping @MainActor () async throws -> String?) {
+        guard !lucreaza else { return }
+        lucreaza = true
+        Task {
+            defer { lucreaza = false }
+            do { ramas = try await f(); incaseazaAcum = false } catch { eroareFoaie = error.localizedDescription }
+        }
     }
     private func marcheaza(_ i: IncasareOblio) {
         lucreaza = true
@@ -196,6 +212,8 @@ struct FoaieIncasare<E: View>: View {
             .baraJos { ButonPlin("Trece încasarea", "checkmark", merge: merge, id: "trece", trece) }
             .alerta("Nu a mers", $eroare)
         }
+        // A trecut miezul nopții cu foaia deschisă: o dată neatinsă devine cea de azi.
+        .onChange(of: azi) { v, n in if Zi(data) == v { data = n.date } }
         .interactiveDismissDisabled(merge).presentationDetents([.fraction(0.7), .large]).presentationDragIndicator(.visible)
     }
 }

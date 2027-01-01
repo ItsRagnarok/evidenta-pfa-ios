@@ -81,8 +81,10 @@ struct Cautare: View {
     }
     @ViewBuilder private func intra(_ x: Loc) -> some View {
         let eticheta = Rand(x.nume, simbol: x.simbol)
+        // În ianuarie declarația de depus e cea pe anul încheiat, iar anul ales în Taxe e și el la îndemână.
+        let azi = depozit.evidenta?.anDeDeclarat(azi: depozit.azi) ?? depozit.an
         switch x {
-        case .declaratie: NavigationLink { DeclaratieView(an: depozit.evidenta?.anDeDeclarat(azi: depozit.azi) ?? depozit.an) } label: { eticheta }
+        case .declaratie: ForEach(azi == depozit.an ? [azi] : [azi, depozit.an], id: \.self) { an in NavigationLink { DeclaratieView(an: an) } label: { Rand("\(x.nume) pe \(String(an))", simbol: x.simbol) } }
         case .termene: NavigationLink { TermeneView() } label: { eticheta }
         case .verificare: NavigationLink { VerificareView() } label: { eticheta }
         case .cumFac: NavigationLink { CumFacView() } label: { eticheta }
@@ -99,7 +101,7 @@ struct Cautare: View {
         case .oblio: drum.cuAcces(abonament, .oblio)
         case .plati: drum.facturi(.plati)
         case .taxe: drum.mergi(.taxe)
-        case .registru: drum.mergi(.registru)
+        case .registru: drum.registruAzi()
         case .setari: drum.apoi { drum.foaie = .setari }
         default: break
         }

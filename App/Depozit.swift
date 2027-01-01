@@ -91,6 +91,8 @@ final class Depozit {
     @discardableResult
     func modifica<T>(_ f: (inout Evidenta) throws -> T) throws -> T {
         guard var e = evidenta else { throw CocoaError(.fileNoSuchFile) }
+        // Un document rămas pe telefon fără operațiunea lui nu ajunge la una nouă cu același număr.
+        e.numereDupa(documente: documentePeTelefon)
         let r = try f(&e)
         try inlocuieste(e)
         return r
@@ -120,9 +122,10 @@ final class Depozit {
     /// Aplicația poate rămâne deschisă în fundal zile la rând.
     func actualizeazaZiua() {
         guard fisier != nil, azi != .azi else { return }
-        if an == azi.an { an = Zi.azi.an }
-        azi = .azi
+        treciLa(.azi)
     }
+    /// Anul ales se mută și el, dacă era cel curent. Ziua spusă de server la ultima citire a facturării nu mai e cea de azi.
+    func treciLa(_ z: Zi) { if an == azi.an { an = z.an }; facturare?.azi = nil; azi = z }
 
     // MARK: Oblio, verificat singur la deschidere
     /// Încasări noi găsite în Oblio, de confirmat. Nimic nu intră în registru de aici.
@@ -141,7 +144,12 @@ final class Depozit {
     /// Facturile făcute în ȚinCont, în aceeași formă ca cele din Oblio; `nil` până la prima citire.
     private(set) var proprii: [FacturaOblio]?
     private(set) var facturare: Facturare?
-    func iaFacturare() async throws { facturare = cont.pornit && !cont.previzualizare ? try await cont.api("GET", "/facturare") : Facturare.goala }
+    func iaFacturare() async throws {
+        #if DEBUG
+        if Self.demo, ProcessInfo.processInfo.arguments.contains("-fara-internet") { throw URLError(.notConnectedToInternet) }
+        #endif
+        facturare = cont.pornit && !cont.previzualizare ? try await cont.api("GET", "/facturare") : Facturare.goala
+    }
     func reiaProprii() async throws {
         struct Lista: Decodable { let data: [FacturaOblio], netrimise: [FacturaOblio]? }
         guard facturare?.gata == true else { proprii = []; netrimiseAici = []; return }
@@ -156,7 +164,7 @@ final class Depozit {
     private func cuDocumenteDeProba(_ a: [String]) {
         guard a.contains("-verificare") || a.contains("-factura-achitata"), var e = evidenta else { return }
         let dosar = URL.temporaryDirectory.appending(path: "documente-proba"); try? FileManager.default.removeItem(at: dosar); dosarProba = dosar
-        let plata = a.contains("-banca") ? nil : try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii)
+        let plata = a.contains("-banca") || a.contains("-banca-cu-numar") ? nil : try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii)
         if a.contains("-verificare") { for z in [Zi(2025, 11, 3), Zi(2026, 2, 3)] { _ = try? e.plata(data: z, document: "B 200", explicatie: "Exemplu Hartie SRL", suma: Bani(5_000), mod: .banca, categorie: .materiale) }; e.inchideLuna(an: 2026, luna: 1) }
         evidenta = e; versiuneRegistru += 1
         guard a.contains("-verificare"), let plata else { return }
@@ -216,8 +224,8 @@ final class Depozit {
         _ = try? await aduDinOblio(odata: true)
     }
     @ObservationIgnored private var aduceDinOblio = false
-    /// Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe.
-    func marcheaza(_ toate: [IncasareOblio]) async -> String? {
+    /// Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe. `stiute`: vezi `ClientOblio.incaseaza`.
+    func marcheaza(_ toate: [IncasareOblio], stiute: Int = 0) async -> String? {
         guard !toate.isEmpty else { return nil }
         var picate: [(IncasareOblio, String)] = []
         func eAici(_ i: IncasareOblio) -> Bool { (proprii ?? []).contains { $0.serie == i.serie && $0.numar == i.numar } }
@@ -227,7 +235,7 @@ final class Depozit {
         if !l.isEmpty { do {
             guard let c = try contOblio() else { throw EroareOblio.refuz("Contul Oblio nu mai e legat.") }
             let client = ClientOblio.curent, t = try await client.autentifica(email: c.email, cheie: c.cheie)
-            for i in l { do { try await client.incaseaza(token: t, cif: c.firma.cif, i) } catch { picate.append((i, mesajOblio(error))) } }
+            for i in l { do { try await client.incaseaza(token: t, cif: c.firma.cif, i, stiute: stiute) } catch { picate.append((i, mesajOblio(error))) } }
         } catch { let m = mesajOblio(error); picate = picate.filter { p in !l.contains(p.0) } + l.map { ($0, m) } }
         try? await reiaFacturi() }
         guard let prima = picate.first else { return nil }
@@ -321,18 +329,72 @@ final class Depozit {
         try modifica { if redeschide { try $0.repara(.sterge(id)) } else { try $0.sterge(id) } }
         // Și cel care nu a coborât încă: altfel următoarea operațiune cu numărul acesta l-ar primi pe al ei.
         if areDocument(id) { cont.documentSchimbat(id) }
+        stergeDocumentul(id)
+    }
+    private func stergeDocumentul(_ id: Int) {
         defer { versiuneDocumente += 1 }
         citite.uita(id)
         while let u = pozaBon(id) { do { try FileManager.default.removeItem(at: u) } catch { return } }
     }
+
+    // MARK: O copie pusă în locul evidenței
+    /// Documentele nu sunt în copie: rămân la operațiunile care sunt aceleași. Un număr care e acum al altei operațiuni pierde documentul celei vechi, și aici, și în cont.
+    func restaureaza(_ copie: Evidenta) throws {
+        let veche = evidenta; var n = copie
+        if let veche { n.puneInLocul(veche) }
+        // Un document de pe telefon rămas fără operațiune își ține și el numărul.
+        n.numereDupa(documente: documentePeTelefon)
+        try inlocuieste(n)
+        for o in veche?.registru.operatiuni ?? [] where n.registru.operatiuni.contains(where: { $0.id == o.id && !Self.aceeasi($0, o) }) { stergeDocumentul(o.id); cont.documentSchimbat(o.id) }
+    }
+    /// Operațiunile cu document care nu mai sunt în copie: documentele lor nu se mai văd după restaurare.
+    func documenteFaraLoc(_ copie: Evidenta) -> Int {
+        (evidenta?.registru.operatiuni ?? []).filter { o in [.aici, .inCont].contains(stareDocument(o.id)) && !copie.registru.operatiuni.contains { $0.id == o.id && Self.aceeasi($0, o) } }.count
+    }
+    private static func aceeasi(_ a: Operatiune, _ b: Operatiune) -> Bool {
+        a.fel.esteIncasare == b.fel.esteIncasare && (a.document == b.document && (a.suma == b.suma || a.explicatie == b.explicatie) || a.suma == b.suma && a.data == b.data && a.explicatie == b.explicatie)
+    }
+    private var documentePeTelefon: Set<Int> {
+        guard let d = dosarBonuri, let l = try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil) else { return [] }
+        return Set(l.compactMap { Int($0.deletingPathExtension().lastPathComponent) })
+    }
+
+    // MARK: Plățile fără document
+    /// Plățile unei luni care trebuie dovedite cu un document. Comisioanele, taxele, amenzile și retragerile se văd în extras.
+    /// `verificate`: cele despre care omul a spus că e bine așa. `nestiute`: nu știm încă ce documente sunt în cont.
+    func faraDocument(an: Int, luna: Int) -> (lipsa: Int, verificate: Int, nestiute: Int) {
+        guard let e = evidenta else { return (0, 0, 0) }
+        var r = (lipsa: 0, verificate: 0, nestiute: 0)
+        for o in e.registru.cronologic(an: an, luna: luna) where o.cereDocument && !e.registru.esteStornata(o.id) {
+            switch stareDocument(o.id) {
+            case .aici, .inCont: break
+            case .nestiut: r.nestiute += 1
+            case .lipsa: if e.eVerificat("document-\(o.id)") { r.verificate += 1 } else { r.lipsa += 1 }
+            }
+        }
+        return r
+    }
+}
+
+extension Operatiune {
+    /// Comisioanele, taxele, amenzile și retragerile se dovedesc cu extrasul.
+    var cereDocument: Bool { !fel.esteIncasare && storneaza == nil && ![.comisioane, .taxePlatite, .retragere, .amenzi].contains(categorie) }
 }
 
 extension Depozit: RegistruLocal {
     func dinCont(_ e: Evidenta) throws { try scrie(e); eroareCitire = nil }
     func document(_ id: Int) throws -> Data? { try pozaBon(id).map { try Data(contentsOf: $0) } }
     func documentDinCont(_ d: Data, id: Int) throws { try scrieDocument(d, id: id) }
-    func stergeDocumentele() throws {
+    func stergeDocumentele(fara raman: Set<Int>) throws {
         defer { versiuneDocumente += 1 }
+        guard raman.isEmpty else {
+            let fm = FileManager.default
+            for u in try dosarBonuri.map({ fm.fileExists(atPath: $0.path) ? try fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) : [] }) ?? [] {
+                guard let id = Int(u.deletingPathExtension().lastPathComponent), !raman.contains(id) else { continue }
+                try fm.removeItem(at: u); citite.uita(id)
+            }
+            return
+        }
         try citite.goleste()
         if let d = dosarBonuri, FileManager.default.fileExists(atPath: d.path) { try FileManager.default.removeItem(at: d) }
     }
@@ -381,6 +443,10 @@ extension Evidenta {
         if a.contains("-banca-veche") { for i in 1...3 { banca(Zi(2025, 11, i), "Exemplu Vechi \(i)", Int64(i) * 1_000) } }
         // Două bonuri la fel, într-o lună închisă.
         if a.contains("-doua-plati") { for _ in 1...2 { _ = try? plata(data: Zi(2026, 3, 5), document: "B 200", explicatie: "Exemplu Parcare SRL", suma: Bani(1_000), mod: .banca, categorie: .deplasari) }; inchideLuna(an: 2026, luna: 3) }
+        if a.contains("-banca-cu-numar") { _ = try? plata(data: Zi(2026, 12, 28), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii, sursa: "banca:cu-numar") }
+        // O încasare adusă din extras înaintea facturii ei, și luna de acum închisă cu o versiune mai veche.
+        if a.contains("-incasare-banca") { _ = try? incasare(data: Zi(2026, 12, 21), document: "Extras 12.2026", explicatie: "ATELIER BRAD", suma: Bani(300_000), mod: .banca, sursa: "banca:brad") }
+        if a.contains("-luna-inchisa") { inchideLuna(an: 2026, luna: 12) }
         if a.contains("-norma") { profil.regim = .norma; norme[2026] = .lei(52_000) }
         if a.contains("-if") { profil.forma = .if; cota = 50 }
     }

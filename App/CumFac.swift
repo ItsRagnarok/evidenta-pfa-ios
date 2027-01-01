@@ -39,7 +39,7 @@ enum CumFac {
                 "Atașează facturile lipsă. Plățile fără factură au un semn portocaliu în Registru.",
                 "Dacă ai plătit furnizori din străinătate, depune D301, și D390 pentru cei din UE, până pe 25.",
                 "Compară soldul din registru cu extrasul de cont.",
-                "Închide luna din Registru, cele trei puncte. După aceea corectezi doar prin stornare."],
+                "Închide luna din Registru, cele trei puncte. După aceea corectezi prin stornare sau deschizi luna din nou, tot de acolo."],
                 sursa: "OMFP 170/2015, registrul-jurnal de încasări și plăți"),
             Subiect(id: "factura", titlu: "Emit o factură", simbol: "doc.text", cand: "Când livrezi sau prestezi, cel târziu pe 15 a lunii următoare. Pentru avansuri, la fel, după încasare.", pasi: [
                 "Emite factura cu serie și număr în ordine, fără goluri.",
@@ -234,10 +234,12 @@ struct DeFacut: View {
         let e = evidenta, azi = depozit.azi, fara = depozit.faraFactura, gresite = depozit.deVerificat
         let luna = azi.zi >= 5 ? e.lunaDeInchis(azi: azi) : nil
         let brut = e.situatie(an: azi.an).venitBrut, tva = brut >= Praguri.tva.procent(80)
-        let cate = [!depozit.netrimise.isEmpty, tva, gresite > 0, !fara.isEmpty, luna != nil].filter { $0 }.count
+        let inventar = depozit.termene.first { $0.fel == .inventar && $0.data < azi && !e.esteGata($0) }
+        let trecut = depozit.termene.contains { $0.data < azi && !e.esteGata($0) }
+        let cate = [inventar != nil, !depozit.netrimise.isEmpty, tva, gresite > 0, !fara.isEmpty, luna != nil].filter { $0 }.count
         Cartela {
             TitluCartela("De făcut") { if cate > 0 { Chip(String(cate)) } }
-            if cate == 0 { Text("Nimic acum. Totul e la zi.").foregroundStyle(Color.stins).randCartela() }
+            if cate == 0 { Text(trecut ? "Ai un termen trecut. Îl vezi mai jos, la Urmează." : "Nimic acum. Totul e la zi.").foregroundStyle(Color.stins).randCartela() }
             if let f = depozit.netrimise.first { netrimise(f, azi) }
             if tva, let s = CumFac.subiect("tva") {
                 NavigationLink { SubiectView(subiect: s) } label: { desen(brut >= Praguri.tva ? "Ai trecut de plafonul de TVA" : "Te apropii de plafonul de TVA", "\(brut.lei) din \(Praguri.tva.lei) lei", s.simbol, brut >= Praguri.tva) }.buttonStyle(.plain).accessibilityIdentifier("defacut-tva")
@@ -246,8 +248,11 @@ struct DeFacut: View {
                 Button { verifica = true } label: { desen("De verificat în registru", numarat(gresite, "Un lucru de văzut", "lucruri de văzut"), "checklist", false) }.buttonStyle(.plain).accessibilityIdentifier("defacut-verificare")
             }
             if let o = fara.first { faraFactura(o, fara.count) }
+            if let t = inventar {
+                NavigationLink { GhidTermen(termen: t) } label: { desen("Fă inventarul pe \(t.data.an)", "Cu extrasul din 31 decembrie. Îl păstrezi, nu se trimite.", "archivebox", false) }.buttonStyle(.plain).accessibilityIdentifier("defacut-inventar")
+            }
             if let luna {
-                Button { drum.registru(luna.an, luna.luna) } label: { desen("Închide luna \(Zi.luni[luna.luna - 1])", "După ce ai verificat-o", "lock", false) }.buttonStyle(.plain).accessibilityIdentifier("defacut-lunar")
+                Button { drum.registru(luna.an, luna.luna) } label: { desen("Închide luna \(Zi.luni[luna.luna - 1]) \(luna.an)", "După ce ai verificat-o", "lock", false) }.buttonStyle(.plain).accessibilityIdentifier("defacut-lunar")
             }
         }
         .sheet(item: $operatiune) { OperatiuneView(id: $0.id) }

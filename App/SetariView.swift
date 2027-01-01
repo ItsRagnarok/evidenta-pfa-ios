@@ -109,10 +109,39 @@ struct Renuntare: ViewModifier {
 
 // MARK: Activitatea
 
+/// Cât sunt setările deschise, evidența se poate schimba de pe alt dispozitiv. Se scrie doar ce a schimbat omul aici, față de `i`, cu care s-a deschis ecranul.
+extension Evidenta {
+    private static func ales<T: Equatable>(_ nou: T, _ vechi: T, _ acum: T) -> T { nou != vechi ? nou : acum }
+    /// Trecerea de la normă la sistem real făcută înainte să se țină minte anul: norma scrisă arată că a fost la normă, deci se poate spune acum de când.
+    static func trecereUitata(_ n: Evidenta, _ i: Evidenta) -> Bool { i.trecere == nil && i.profil.regim == .real && n.profil.regim == .real && !i.norme.isEmpty }
+    /// `deCand`: din ce an ține impozitarea aleasă; 0 = a fost mereu așa.
+    mutating func preiaActivitatea(_ n: Evidenta, fata i: Evidenta, deCand: Int) {
+        nume = Self.ales(n.nume, i.nume, nume); firma = Self.ales(n.firma, i.firma, firma); profil.forma = Self.ales(n.profil.forma, i.profil.forma, profil.forma)
+        let scoase = i.pierderi.filter { !n.pierderi.contains($0) }, puse = n.pierderi.filter { !i.pierderi.contains($0) }
+        pierderi = pierderi.filter { p in !scoase.contains(p) && !puse.contains { $0.an == p.an } } + puse
+        if n.profil.regim != i.profil.regim || deCand != (i.trecere?.din ?? 0) {
+            if Self.trecereUitata(n, i), deCand > 0 { schimbaRegimul(.norma, din: nil) }
+            schimbaRegimul(n.profil.regim, din: deCand == 0 ? nil : deCand)
+        }
+        if n.cota != i.cota, n.profil.forma.seImparte { cota = n.cota }
+    }
+    mutating func preiaSituatia(_ n: Evidenta, fata i: Evidenta) {
+        for k in [\SituatiePersonala.pensionar, \.elevSauStudent, \.sistemPropriuDePensii, \.cassPasivLaMinim] where n.persoana[keyPath: k] != i.persoana[keyPath: k] { persoana[keyPath: k] = n.persoana[keyPath: k] }
+        func loc(_ l: [Angajare], _ id: Int) -> Angajare? { l.first { $0.id == id } }
+        var l = angajari.filter { a in loc(i.angajari, a.id) == nil || loc(n.angajari, a.id) != nil }
+            .map { a in if let v = loc(i.angajari, a.id), let x = loc(n.angajari, a.id), x != v { return x }; return a }
+        var urmeaza = (angajari + i.angajari).map(\.id).max() ?? 0
+        for var x in n.angajari where loc(i.angajari, x.id) == nil { urmeaza += 1; x.id = urmeaza; l.append(x) }
+        if l != angajari { angajari = l }
+    }
+}
+
 struct ActivitateView: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var ciorna: Evidenta?
+    /// Evidența cu care s-a deschis ecranul.
+    @State private var inceput: Evidenta?
     /// Anul din care se aplică impozitarea aleasă; 0 = a fost mereu așa.
     @State private var deCand = 0
     @State private var norma = ""
@@ -140,30 +169,24 @@ struct ActivitateView: View {
         .navigationTitle("Activitatea").alertaEroare($eroare).onAppear(perform: porneste)
     }
     private var schimbat: Bool {
-        guard let c = ciorna, let e = depozit.evidenta else { return false }
+        guard let c = ciorna, let e = inceput else { return false }
         return luate || altaTrecere(e) || c.nume != e.nume || c.profil != e.profil || c.cota != e.cota || c.pierderi != e.pierderi || norma != normaVeche
     }
     private func altaTrecere(_ e: Evidenta) -> Bool { ciorna?.profil.regim != e.profil.regim || deCand != (e.trecere?.din ?? 0) }
     /// Partea scrisă aici, pusă peste evidența de acum. Anii dinaintea trecerii rămân cum erau.
-    private func scrie(_ e: inout Evidenta) {
-        guard let c = ciorna else { return }
-        let alta = altaTrecere(e)
-        e.nume = c.nume; e.profil.forma = c.profil.forma; e.firma = c.firma; e.pierderi = c.pierderi
-        if alta { e.schimbaRegimul(c.profil.regim, din: deCand == 0 ? nil : deCand) }
-        if c.profil.forma.seImparte { e.cota = c.cota }
-    }
+    private func scrie(_ e: inout Evidenta) { if let c = ciorna, let i = inceput { e.preiaActivitatea(c, fata: i, deCand: deCand) } }
     /// Anul arătat în aplicație e la normă, după ce e ales aici?
     private var laNorma: Bool { guard var e = depozit.evidenta else { return false }; scrie(&e); return e.regim(an: depozit.an) == .norma }
     /// O impozitare nouă se aplică, dacă nu spune omul altfel, din anul acesta.
     private func regimul(_ r: Regim) {
         guard ciorna?.profil.regim != r else { return }
-        ciorna?.profil.regim = r; deCand = r == depozit.evidenta?.profil.regim ? depozit.evidenta?.trecere?.din ?? 0 : depozit.azi.an
+        ciorna?.profil.regim = r; deCand = r == inceput?.profil.regim ? inceput?.trecere?.din ?? 0 : depozit.azi.an
     }
     @ViewBuilder private func trecerea(_ c: Evidenta) -> some View {
-        if let e = depozit.evidenta, c.profil.regim != e.profil.regim || e.trecere != nil {
+        if let e = inceput, c.profil.regim != e.profil.regim || e.trecere != nil || Evidenta.trecereUitata(c, e) {
             let an = depozit.azi.an, ani = Set([an - 1, an, an + 1] + (deCand == 0 ? [] : [deCand])).sorted(), inainte = c.profil.regim == .real ? "normă de venit" : "sistem real"
             Picker("Impozitare din anul", selection: $deCand) { ForEach(ani, id: \.self) { Text(String($0)).tag($0) }; Text("De la început").tag(0) }.accessibilityIdentifier("impozitare-din")
-            Text(deCand == 0 ? "Toți anii se socotesc la \(c.profil.regim == .real ? "sistem real" : "normă de venit")." : "Până în \(String(deCand - 1)) inclusiv rămâne \(inainte).").font(.footnote).foregroundStyle(Color.stins)
+            Text(deCand == 0 ? "Toți anii se socotesc la \(c.profil.regim == .real ? "sistem real" : "normă de venit")." : "Până în \(String(deCand - 1)) inclusiv rămâne \(inainte), iar taxele acelor ani nu se schimbă.").font(.footnote).foregroundStyle(Color.stins)
         }
     }
     private func date(_ b: Binding<Evidenta>) -> some View {
@@ -202,7 +225,7 @@ struct ActivitateView: View {
     }
     private func porneste() {
         guard ciorna == nil, let e = depozit.evidenta else { return }
-        ciorna = e; deCand = e.trecere?.din ?? 0; anPierdere = depozit.an - 1; norma = e.norme[depozit.an]?.text ?? ""; normaVeche = norma; cui = e.firma?.cui ?? ""
+        ciorna = e; inceput = e; deCand = e.trecere?.din ?? 0; anPierdere = depozit.an - 1; norma = e.norme[depozit.an]?.text ?? ""; normaVeche = norma; cui = e.firma?.cui ?? ""
     }
     private func iaFirma(_ b: Binding<Evidenta>) {
         cauta = true
@@ -229,7 +252,7 @@ struct ActivitateView: View {
             // Se scrie doar partea de aici, peste evidența de acum.
             try depozit.modifica { e in
                 scrie(&e)
-                if cuNorma, let n { e.norme[an] = n }
+                if cuNorma, norma != normaVeche, let n { e.norme[an] = n }
             }
             inchide()
         } catch { eroare = error.localizedDescription }
@@ -243,6 +266,7 @@ struct SituatieView: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var ciorna: Evidenta?
+    @State private var inceput: Evidenta?
     @State private var salarii = ""
     @State private var salariiVechi = ""
     @State private var eroare: String?
@@ -258,7 +282,7 @@ struct SituatieView: View {
         .navigationTitle("Situația ta").alertaEroare($eroare).onAppear(perform: porneste)
     }
     private var schimbat: Bool {
-        guard let c = ciorna, let e = depozit.evidenta else { return false }
+        guard let c = ciorna, let e = inceput else { return false }
         return c.persoana != e.persoana || c.angajari != e.angajari || salarii != salariiVechi
     }
     private func persoana(_ b: Binding<Evidenta>) -> some View {
@@ -300,18 +324,18 @@ struct SituatieView: View {
     }
     private func porneste() {
         guard ciorna == nil, let e = depozit.evidenta else { return }
-        ciorna = e; let t = e.salarii(an: depozit.an); salarii = t > .zero ? t.text : ""; salariiVechi = salarii
+        ciorna = e; inceput = e; let t = e.salarii(an: depozit.an); salarii = t > .zero ? t.text : ""; salariiVechi = salarii
     }
     private func salveaza() {
-        guard let c = ciorna else { return }
+        guard let c = ciorna, let i = inceput else { return }
         guard salarii.isEmpty || Bani(text: salarii) != nil else { eroare = "Suma salariilor nu este corectă."; return }
         guard c.angajari.allSatisfy({ $0.lunar > .zero }) else { eroare = "Scrie salariul pe lună sau șterge locul de muncă."; return }
         guard c.angajari.allSatisfy({ ($0.pana ?? $0.de) >= $0.de }) else { eroare = "Ultima zi lucrată este înainte de angajare."; return }
         let an = depozit.an, s = Bani(text: salarii) ?? .zero
         do {
             try depozit.modifica { e in
-                e.persoana = c.persoana; e.angajari = c.angajari
-                if c.angajari.isEmpty { e.puneSalarii(s, an: an) }
+                e.preiaSituatia(c, fata: i)
+                if e.angajari.isEmpty, salarii != salariiVechi || !i.angajari.isEmpty { e.puneSalarii(s, an: an) }
             }
             inchide()
         } catch { eroare = error.localizedDescription }
@@ -398,10 +422,12 @@ struct CopieView: View {
             } catch { eroare = "Fișierul nu este o copie validă." }
         }
         .confirmationDialog("Înlocuiești evidența de pe telefon?", isPresented: Binding(get: { deRestaurat != nil }, set: { if !$0 { deRestaurat = nil } }), titleVisibility: .visible, presenting: deRestaurat) { e in
-            Button("Înlocuiește", role: .destructive) { do { try depozit.inlocuieste(e); inchide() } catch { eroare = error.localizedDescription } }
-        } message: { e in Text("Copia are \(numarat(e.registru.operatiuni.count, "o operațiune", "operațiuni")). Evidența actuală are \(String(depozit.evidenta?.registru.operatiuni.count ?? 0)) și se pierde dacă nu ai exportat-o.") }
+            Button("Înlocuiește", role: .destructive) { do { try depozit.restaureaza(e); inchide() } catch { eroare = error.localizedDescription } }
+        } message: { e in Text("Copia are \(numarat(e.registru.operatiuni.count, "o operațiune", "operațiuni")). Evidența actuală are \(String(depozit.evidenta?.registru.operatiuni.count ?? 0)) și se pierde dacă nu ai exportat-o." + faraLoc(e)) }
         .alertaEroare($eroare)
     }
+    /// Documentele nu sunt în copie, deci se văd doar cele ale operațiunilor care sunt și în ea.
+    private func faraLoc(_ e: Evidenta) -> String { let n = depozit.documenteFaraLoc(e); return n == 0 ? "" : " " + numarat(n, "O operațiune cu document nu e în copie, deci documentul ei se pierde.", "operațiuni cu document nu sunt în copie, deci documentele lor se pierd.") }
 }
 
 // MARK: Ștergerea

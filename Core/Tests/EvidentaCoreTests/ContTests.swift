@@ -9,12 +9,15 @@ private actor ServerFals {
     func numere() { cuNumere = true; for e in conturi.keys { iduri[e] = "id-" + e } }
     func refa(_ e: String) { conturi[e] = (0, nil, [:]); iduri[e] = "alt-" + e; sesiuni = [:] }
     func mutaSesiunile(_ e: String) { for k in sesiuni.keys { sesiuni[k] = e } }
+    private var pierde = false
+    func pierdeRaspunsul() { pierde = true }
     func laRaspuns(_ f: @escaping @Sendable () async -> Void) { inainteDeRaspuns = f }
     func cere(_ m: String, _ cale: String, _ b: Data?, _ t: String?, cont: String?) async throws -> (Int, Data) {
         if m != "GET" { scrise.append("\(m) \(cale) \(cont ?? "-")") }
         if let cont, let e = t.flatMap({ sesiuni[$0] }), let al = iduri[e], al != cont { return (412, Data(#"{"eroare":"alt cont","altCont":true}"#.utf8)) }
         let r = try cere(m, cale, b, t)
         if let f = inainteDeRaspuns { inainteDeRaspuns = nil; await f() }
+        if pierde, m == "PUT", cale == "/evidenta" { pierde = false; throw URLError(.networkConnectionLost) }
         return r
     }
     func pune(acces: Int64? = nil, retea: Bool? = nil) { if let acces { accesPana = acces }; if let retea { faraRetea = !retea } }
@@ -69,7 +72,7 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
     var incuiat = false
     func document(_ id: Int) throws -> Data? { if incuiat, bonuri[id] != nil { throw CocoaError(.fileReadNoPermission) }; return bonuri[id] }
     func documentDinCont(_ d: Data, id: Int) throws { bonuri[id] = d }
-    func stergeDocumentele() throws { bonuri = [:] }
+    func stergeDocumentele(fara raman: Set<Int>) throws { bonuri = bonuri.filter { raman.contains($0.key) } }
     func intra(_ e: String) async throws { try await cont.intra(bilet: "a." + Data(#"{"email":"\#(e)"}"#.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "") + ".semn", dispozitiv: "Test", areEvidenta: evidenta != nil); await sinc() }
     func sinc() async { await cont.sincronizeaza(self) }
     @discardableResult func plata(_ nume: String, bon: Data? = nil) throws -> Int {
@@ -199,6 +202,21 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
         b.bonuri[id] = Data("pc".utf8); b.cont.documentSchimbat(id); try b.plata("Doi"); await b.sinc()
         try a.evidenta!.modificaPlata(id, data: Zi(2026, 5, 5), document: "Unu", explicatie: "Unu", suma: .lei(20), mod: .banca, categorie: .servicii); a.cont.schimbat(); await a.sinc(); XCTAssertEqual(a.cont.sincron, .conflict)
         try await a.cont.alege(a, dePeTelefon: true); XCTAssertEqual(a.bonuri[id], Data("pc".utf8)); let d = await s.documente("ana@x.ro"); XCTAssertEqual(d[id], Data("pc".utf8))
+    }
+    /// „Ia din cont”: poza pusă pe telefon la o operațiune care e și în cont rămâne și pleacă. Cea a uneia care nu e acolo se spune înainte.
+    func testIaDinContPastreazaPozele() async throws {
+        let s = ServerFals(), a = Telefon(s), b = Telefon(s); a.evidenta = gol; try await a.intra("ana@x.ro"); let unu = try a.plata("Unu"), doi = try a.plata("Doi", bon: Data("urcat".utf8)); await a.sinc(); try await b.intra("ana@x.ro")
+        await s.pune(retea: false); a.bonuri[unu] = Data("poza".utf8); a.cont.documentSchimbat(unu); let trei = try a.plata("Trei", bon: Data("doar aici".utf8)); await a.sinc(); XCTAssertEqual(a.cont.sincron, .faraInternet)
+        await s.pune(retea: true); try b.evidenta!.plata(data: Zi(2026, 6, 6), document: "PC", explicatie: "De pe calculator", suma: .lei(77), mod: .banca, categorie: .servicii); b.cont.schimbat(); await b.sinc(); await a.sinc(); XCTAssertEqual(a.cont.sincron, .conflict)
+        XCTAssertEqual(a.cont.documentePierdute(a).map(\.id), [trei]); XCTAssertEqual(a.cont.textPierdute(a), "Dacă iei din cont, se pierde și documentul pus doar pe telefon la: Trei (Trei).")
+        try await a.cont.alege(a, dePeTelefon: false); XCTAssertEqual(a.nume, ["Unu", "Doi", "De pe calculator"]); XCTAssertEqual(a.cont.sincron, .salvat)
+        // Documentul plății „Trei” nu se lipește de plata de pe calculator, care are același număr.
+        XCTAssertEqual(a.bonuri, [unu: Data("poza".utf8), doi: Data("urcat".utf8)]); let d = await s.documente("ana@x.ro"); XCTAssertEqual(d, a.bonuri); XCTAssertNil(a.cont.textPierdute(a))
+    }
+    /// Serverul a scris, dar răspunsul s-a pierdut, iar omul a mai adăugat ceva: nu sunt două variante și nimic nu se pune de două ori.
+    func testRaspunsulPierdut() async throws {
+        let s = ServerFals(), a = Telefon(s); a.evidenta = gol; try await a.intra("ana@x.ro"); try a.plata("Unu"); await s.pierdeRaspunsul(); await a.sinc(); XCTAssertEqual(a.cont.sincron, .faraInternet); XCTAssertTrue(a.cont.nesalvat)
+        try a.plata("Doi"); a.reporneste(s); await a.sinc(); XCTAssertNil(a.cont.conflict); XCTAssertEqual(a.cont.sincron, .salvat); let e = await s.evidenta("ana@x.ro"); XCTAssertEqual(e?.registru.operatiuni.map(\.explicatie), ["Unu", "Doi"])
     }
     /// Lista documentelor din cont se ține minte: și fără internet se știe ce lipsește și ce doar nu a coborât.
     func testCeDocumenteSuntInCont() async throws {

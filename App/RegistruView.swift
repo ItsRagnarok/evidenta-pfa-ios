@@ -45,6 +45,8 @@ struct RegistruView: View {
             .onChange(of: drum.deAratat, initial: true) { _, n in if let n { aratata = n; drum.deAratat = nil } }
             .onChange(of: drum.mesaj, initial: true) { _, n in if let n { spus.mesaj = n; drum.mesaj = nil } }
             .onChange(of: drum.laRegistru) { verifica = false }
+            // „Registru” apăsat încă o dată sau ales din căutare: luna de azi.
+            .onChange(of: drum.acum) { luna = 0; fel = .toate; verifica = false }
         }
     }
     /// A doua derulare prinde și cazul în care luna sau foaia de deasupra încă se schimbau. Culoarea așteaptă să se închidă fișa.
@@ -249,10 +251,10 @@ struct OperatiuneView: View {
                 SumaMare(suma: o.suma.fara, marime: 46, semn: o.plus ? "" : "−").foregroundStyle(Color.scris).padding(.top, 4)
             }
             if document == .inCont { Avertisment("Documentul e în cont și nu a coborât încă pe telefon.") }
-            else if o.cereFactura, !stornata {
+            // Documentul se poate pune la orice plată, și într-o lună închisă: registrul nu se schimbă.
+            else if !o.fel.esteIncasare, o.storneaza == nil, !stornata {
                 if e.lipsesteFactura(o, areDocument: depozit.areDocument) { LipsesteFactura(id: o.id) }
-                // „E bine așa”, dar factura se mai poate pune.
-                else if document == .lipsa { AtaseazaFactura(id: o.id, scurt: true) } else if document == .nestiut { Avertisment("Nu știm încă dacă plata are document în cont. Aflăm când ai internet.") }
+                else if document == .lipsa { LipsesteFactura(id: o.id, ceruta: false) } else if document == .nestiut { Avertisment("Nu știm încă dacă plata are document în cont. Aflăm când ai internet.") }
             }
             VStack(spacing: 0) { ForEach(Array(detalii(o, e, stornata).enumerated()), id: \.offset) { i, r in perechea(r.0, r.1, i > 0) } }.cartela()
             if let poza { ButonPlin("Vezi documentul", "paperclip", fel: .contur) { deVazut = poza } }
@@ -308,18 +310,20 @@ struct OperatiuneView: View {
 /// Plata fără document: se fotografiază sau se alege un fișier, fără să se deschidă toată plata.
 struct LipsesteFactura: View {
     let id: Int
+    /// La plata din extras factura se cere; la celelalte doar se poate pune.
+    var ceruta = true
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Lipsește factura").font(.headline.weight(.bold)).foregroundStyle(Color.atentie)
-            Text("Fără ea, plata nu e cheltuială.").font(.subheadline).foregroundStyle(Color.atentie)
-            AtaseazaFactura(id: id).padding(.top, 6)
-        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.atentiePal, in: .rect(cornerRadius: 20))
+            Text(ceruta ? "Lipsește factura" : "Nu are document").font(.headline.weight(.bold)).foregroundStyle(ceruta ? Color.atentie : Color.scris)
+            Text(ceruta ? "Fără ea, plata nu e cheltuială." : "Pune poza sau PDF-ul bonului ori al facturii, ca să poți dovedi plata.").font(.subheadline).foregroundStyle(ceruta ? Color.atentie : Color.stins)
+            AtaseazaFactura(id: id, tare: ceruta).padding(.top, 6)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(ceruta ? Color.atentiePal : Color.card2, in: .rect(cornerRadius: 20))
     }
 }
 /// Butoanele care pun un document la o plată din registru.
 struct AtaseazaFactura: View {
     let id: Int
-    var scurt = false
+    var scurt = false, tare = true
     @Environment(\.depozit) private var depozit
     @State private var camera = false
     @State private var fisier = false
@@ -328,7 +332,7 @@ struct AtaseazaFactura: View {
     @State private var eroare: String?
     var body: some View {
         HStack(spacing: 10) {
-            Button { if Scaner.disponibil { camera = true } else { galerie = true } } label: { Label(scurt ? "Fotografiază factura" : "Fotografiază", systemImage: "camera") }.buttonStyle(StilButon(scurt ? .contur : .portocaliu, intins: !scurt))
+            Button { if Scaner.disponibil { camera = true } else { galerie = true } } label: { Label(scurt ? "Fotografiază factura" : "Fotografiază", systemImage: "camera") }.buttonStyle(StilButon(scurt || !tare ? .contur : .portocaliu, intins: !scurt))
             Button { fisier = true } label: { if scurt { Image(systemName: "paperclip") } else { Label("Fișier", systemImage: "paperclip") } }.buttonStyle(StilButon(.contur, intins: !scurt)).accessibilityLabel("Alege un fișier")
         }
         .fullScreenCover(isPresented: $camera) { Scaner { d in camera = false; if let d { pune(d) } }.ignoresSafeArea() }
@@ -375,10 +379,12 @@ struct InchideLuna: View {
     private var verificari: [(bun: Bool, text: String)] {
         guard let e = depozit.evidenta else { return [] }
         let ops = e.registru.cronologic(an: an, luna: luna)
-        let fara = ops.filter { e.lipsesteFactura($0, areDocument: depozit.areDocument) }.count
+        let d = depozit.faraDocument(an: an, luna: luna)
         let net = depozit.netrimise.filter { $0.emisa.an == an && $0.emisa.luna == luna }.count
         let banca = ops.contains { $0.sursa?.hasPrefix("banca:") == true }
-        return [(fara == 0, fara == 0 ? "Fiecare plată are factură" : numarat(fara, "O plată nu are factură", "plăți nu au factură")),
+        return [d.lipsa > 0 ? (false, numarat(d.lipsa, "O plată nu are document", "plăți nu au document"))
+                    : d.nestiute > 0 ? (false, "Nu am putut verifica documentele. Încearcă cu internet.")
+                    : (true, d.verificate == 0 ? "Fiecare plată are document" : "Plățile fără document le-ai verificat"),
                 // Cât lista nu a venit, zero înseamnă doar că nu știm.
                 net == 0 && depozit.facturiNestiute ? (false, cauta ? "Verific facturile" : "Nu am putut verifica facturile. Încearcă cu internet.") : (net == 0, net == 0 ? "Nicio factură netrimisă în SPV" : numarat(net, "O factură nu e trimisă în SPV", "facturi nu sunt trimise în SPV")),
                 (banca, banca ? "Extrasul bancar e adus" : "Nu ai adus extrasul bancar pe luna asta")]

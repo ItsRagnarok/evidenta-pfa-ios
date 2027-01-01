@@ -20,6 +20,8 @@ struct DocumentView: View {
     @State private var storno = false
     @State private var factura = false
     @State private var incaseaza = false
+    /// Cum s-a terminat încasarea. Se spune abia după ce s-a închis foaia ei.
+    @State private var incasat: Result<String, LangaFactura>?
     @State private var email = false
     @State private var spus = false
 
@@ -44,7 +46,7 @@ struct DocumentView: View {
         .toolbar(.hidden, for: .tabBar)
         .quickLookPreview($pdf)
         .sheet(item: $deTrimis) { FoaieTrimitere(adresa: $0.adresa).presentationDetents([.medium, .large]) }
-        .background { Color.clear.sheet(isPresented: $incaseaza) { if let f { Incaseaza(f: f, id: id) { m in l.mesaj = m; l.fa { try await ia(); try await depozit.reiaProprii() } } } } }
+        .background { Color.clear.sheet(isPresented: $incaseaza, onDismiss: dupaIncasare) { if let f { Incaseaza(f: f) { incasat = $0 } } } }
         .background { Color.clear.sheet(isPresented: $email) { if let f, let x { TrimiteEmail(f: f, catre: f.trimisa?.catre ?? x.continut.client.email) { a in l.fa { pune(try await depozit.cont.fisier("POST", "/facturi/\(id)/trimite", corp: ["catre": a])); l.mesaj = "Emailul a plecat la \(a)" } } } } }
         .background { Color.clear.sheet(isPresented: $factura, onDismiss: { l.fa { try await ia() } }) { NavigationStack { DocumentNouView(pornire: PornireFactura(dinProforma: id)) } } }
         .task(id: id) { l.fa { try await ia() }; if !spus { spus = true; if let mesaj { l.mesaj = mesaj }; if let eroare { l.eroare = eroare } } }
@@ -162,6 +164,12 @@ struct DocumentView: View {
         else if let r = inRegistru { l.fa { if let m = await depozit.marcheaza([IncasareOblio(serie: f.serie, numar: f.numar, data: r.data, suma: r.suma, mod: r.mod, document: f.document)]) { throw EroareCont(m) }; try await ia() } }
         else { incaseaza = true }
     }
+    private func dupaIncasare() {
+        guard let r = incasat else { return }
+        incasat = nil
+        // Totul e deja salvat: dacă reîncărcarea nu merge, nu se cere nimic din nou.
+        l.fa { try? await ia(); try? await depozit.reiaProprii(); l.mesaj = try r.get() }
+    }
     private func scoate(_ i: Int) { l.fa { pune(try await depozit.cont.fisier("DELETE", "/facturi/\(id)/incasare?i=\(i)")); try await depozit.reiaProprii() } }
     private func storneaza() { l.fa { let y: DocumentFactura = try await depozit.cont.api("POST", "/facturi/\(id)/storno"); try? await depozit.reiaProprii(); l.mesaj = "\(y.document) e emisă"; f = nil; x = nil; id = y.id; try await ia() } }
 }
@@ -184,10 +192,10 @@ private struct IntrebariDocument: ViewModifier {
 
 // MARK: A plătit?
 
-/// Încasarea unei facturi făcute aici: întâi pe factură, apoi în registru.
+/// Încasarea unei facturi făcute aici. Ce se scrie și în ce ordine hotărăște `Depozit.incaseaza`.
 private struct Incaseaza: View {
-    let f: DocumentFactura, id: String
-    let gata: (String) -> Void
+    let f: DocumentFactura
+    let gata: (Result<String, LangaFactura>) -> Void
     @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var suma = ""
@@ -199,9 +207,8 @@ private struct Incaseaza: View {
     @State private var pregatita = false
     @State private var lucreaza = false
     @State private var eroare: String?
+    @State private var intrebare: Intrebare?
     private var inLei: Bool { f.moneda == "RON" }
-    private struct DeIncasat: Encodable { let data: String, suma: Int64, tip: String, document: String }
-    private struct DeChitanta: Encodable { let suma: Int64, emisa: String, cheie: String }
     var body: some View {
         FoaieIncasare(titlu: "\(f.client), \(f.document)", suma: $suma, data: $data, mod: $mod, azi: depozit.facturare?.ziua(depozit.azi) ?? depozit.azi, merge: lucreaza, moneda: inLei ? "lei" : f.moneda,
                       subsol: inLei ? "Intră în registru ca venit." : "În registru intră suma în lei, cât ți-a ajuns în cont sau la cursul BNR din ziua plății.", eroare: $eroare) {
@@ -210,24 +217,35 @@ private struct Incaseaza: View {
                 Toggle(isOn: $chitanta) { VStack(alignment: .leading, spacing: 2) { Text("Fă și chitanța").fontWeight(.semibold); if let s = depozit.facturare?.seriiDe("chitanta").first { Text(s.text).font(.subheadline).foregroundStyle(Color.stins) } } }.tint(Color.cobalt).accessibilityIdentifier("Fă și chitanța")
             }
         } trece: { trece() }
+        .intrebare($intrebare)
         .onAppear { if !pregatita { pregatita = true; suma = Bani(f.rest).text; data = (depozit.facturare?.ziua(depozit.azi) ?? depozit.azi).date } }
     }
     private func trece() {
         guard let s = Bani(text: suma), s > .zero else { eroare = "Scrie suma primită."; return }
         guard s.valoare <= f.rest else { eroare = "Suma e mai mare decât restul de plată, \(Bani(f.rest).text)."; return }
         guard let b = inLei ? s : Bani(text: lei), b > .zero else { eroare = "Scrie și suma în lei."; return }
-        let z = Zi(data), m = mod, c = mod == .numerar && inLei && chitanta
-        guard depozit.evidenta?.registru.esteInchisa(an: z.an, luna: z.luna) != true else { eroare = "Luna este închisă. Alege o dată dintr-o lună deschisă."; return }
+        depozit.dinExtras(f.client, b, Zi(iso: f.emisa), mod, intreaba: { intrebare = $0 }, leaga: { o in leaga(o, s) }) { alta in trece(s, b, alta) }
+    }
+    private func trece(_ s: Bani, _ b: Bani, _ alta: Int?) {
+        let z = Zi(data), m = mod, c = mod == .numerar && inLei && chitanta ? cheie : nil
+        depozit.cuLuna(z, "Încasarea e într-o lună închisă", "Deschide luna și trece-o", intreaba: { intrebare = $0 }) { deschide in
+            fa(c == nil ? "Încasarea e în registru" : "Chitanța e gata, iar încasarea e în registru") { try await depozit.incaseaza(f, BaniPrimiti(suma: s, lei: b, zi: z, mod: m, chitanta: c, alta: alta, redeschide: deschide)) }
+        }
+    }
+    /// Banii au venit deja prin extras: nu se mai pune încă o încasare.
+    private func leaga(_ o: Operatiune, _ s: Bani) {
+        depozit.cuLuna(o.data, "Încasarea e într-o lună închisă", "Deschide luna și leag-o", intreaba: { intrebare = $0 }) { deschide in
+            fa("Încasarea din \(o.data.text) are acum factura \(f.document)") { try await depozit.leaga(o, de: f, suma: s, redeschide: deschide) }
+        }
+    }
+    private func fa(_ mesaj: String, _ f: @escaping @MainActor () async throws -> Void) {
+        guard !lucreaza else { return }
         lucreaza = true
         Task {
             defer { lucreaza = false }
-            do {
-                // Întâi pe factură: aceeași plată trimisă din nou rămâne una singură, deci o reluare nu încurcă nimic.
-                if c { _ = try await depozit.cont.fisier("POST", "/facturi/\(id)/chitanta", corp: DeChitanta(suma: s.valoare, emisa: z.iso, cheie: cheie)) }
-                else { _ = try await depozit.cont.fisier("POST", "/facturi/\(id)/incasare", corp: DeIncasat(data: z.iso, suma: s.valoare, tip: m == .numerar ? "Alta incasare numerar" : "Ordin de plata", document: f.document)) }
-                _ = try depozit.modifica { try $0.incasare(data: z, document: f.document, explicatie: f.client, suma: b, mod: m) }
-                inchide(); gata(c ? "Chitanța e gata, iar încasarea e în registru" : "Încasarea e în registru")
-            } catch { if !(error is CancellationError) { eroare = error.mesajCont } }
+            do { try await f(); gata(.success(mesaj)); inchide() }
+            catch let e as LangaFactura { gata(.failure(e)); inchide() }
+            catch { if !(error is CancellationError) { eroare = error.mesajCont } }
         }
     }
 }

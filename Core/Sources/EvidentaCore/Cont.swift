@@ -66,7 +66,8 @@ public struct EroareCont: LocalizedError, Sendable {
     /// nil doar când documentul nu există. Un fișier care există, dar nu se poate citi (telefonul e blocat), e o eroare: altfel ar trece drept șters.
     func document(_ id: Int) throws -> Data?
     func documentDinCont(_ d: Data, id: Int) throws
-    func stergeDocumentele() throws
+    /// Șterge documentele de pe telefon, fără cele ale operațiunilor `raman`.
+    func stergeDocumentele(fara raman: Set<Int>) throws
 }
 
 /// Unde își ține contul lucrurile. Cheia stă în Keychain, restul în fișiere.
@@ -86,7 +87,10 @@ public struct EroareCont: LocalizedError, Sendable {
 @MainActor @Observable public final class Cont {
     public enum Sincron: Sendable { case salvat, seSalveaza, faraInternet, conflict, oprit, faraAcces }
     public typealias Trimite = @Sendable (_ metoda: String, _ cale: String, _ corp: Data?, _ tip: String, _ token: String?, _ cont: String?) async throws -> (Int, Data)
-    private struct Meta: Codable { var baza = 0, murdar = false, deTrimis: Set<Int> = [], stiute: [Int: String] = [:], stare: StareCont?, documente: Set<Int>? }
+    private struct Meta: Codable { var baza = 0, murdar = false, deTrimis: Set<Int> = [], stiute: [Int: String] = [:], stare: StareCont?, documente: Set<Int>?
+        /// Amprenta variantei trimise ultima oară, fără răspuns încă: dacă o găsim în cont, e a noastră, nu a altui dispozitiv.
+        var trimisa: String?
+    }
 
     /// Fără server configurat, aplicația rămâne doar pe telefon.
     public let pornit: Bool
@@ -311,16 +315,18 @@ public struct EroareCont: LocalizedError, Sendable {
                 let dinCont = try JSONDecoder().decode(Evidenta.self, from: Data(text.utf8)), laFel = Self.laFel(d.evidenta, dinCont)
                 if !meta.murdar || d.evidenta == nil || laFel {
                     if !laFel { try d.dinCont(dinCont) }
-                    meta.baza = r.revizie; meta.murdar = false
-                } else { conflict = dinCont; revizieConflict = r.revizie; return false }
+                    meta.baza = r.revizie; meta.murdar = false; meta.trimisa = nil
+                } else if meta.trimisa != nil, meta.trimisa == sha(Data(text.utf8)) { meta.baza = r.revizie; meta.trimisa = nil } else { conflict = dinCont; revizieConflict = r.revizie; return false }
             } else { meta.baza = 0; meta.murdar = d.evidenta != nil }
             tineMinte()
         }
         if meta.murdar, let e = d.evidenta, acces {
-            let acum = schimbari
+            let acum = schimbari, d0 = try JSONEncoder().encode(e)
             do {
-                let r: Scrisa = try await cere("PUT", "/evidenta", DeScris(baza: meta.baza, date: String(decoding: JSONEncoder().encode(e), as: UTF8.self)))
-                meta.baza = r.revizie
+                // Răspunsul se poate pierde după ce serverul a scris, iar între timp omul mai adaugă ceva: nu e o a doua variantă.
+                meta.trimisa = sha(d0); tineMinte()
+                let r: Scrisa = try await cere("PUT", "/evidenta", DeScris(baza: meta.baza, date: String(decoding: d0, as: UTF8.self)))
+                meta.baza = r.revizie; meta.trimisa = nil
             } catch let x as RefuzServer where x.cod == 409 && incercari > 0 { return try await evidenta(d, x.revizie ?? -1, incercari: incercari - 1) }
             // Dacă s-a schimbat între timp, mai pleacă o dată.
             meta.murdar = schimbari != acum && !Self.laFel(d.evidenta, e)
@@ -376,11 +382,28 @@ public struct EroareCont: LocalizedError, Sendable {
     public func alege(_ d: any RegistruLocal, dePeTelefon: Bool) async throws {
         guard let c = conflict else { return }
         if dePeTelefon { try pastreazaDocumentele(d, c); meta.murdar = true } else {
-            try d.dinCont(c); try d.stergeDocumentele()
-            meta.deTrimis = []; meta.stiute = [:]; meta.murdar = false
+            // Documentele puse aici la operațiuni care sunt și în cont rămân și pleacă după ele; restul coboară din nou din cont.
+            let raman = Set(doarPeTelefon(d).filter { Self.oAre(c, $0) }.map(\.id))
+            try d.dinCont(c); try d.stergeDocumentele(fara: raman)
+            meta.deTrimis.formIntersection(raman); meta.stiute = [:]; meta.murdar = false
         }
-        meta.baza = revizieConflict; conflict = nil; tineMinte()
+        meta.baza = revizieConflict; meta.trimisa = nil; conflict = nil; tineMinte()
         await sincronizeaza(d)
+    }
+    /// Documentele puse pe telefon care nu se știe să fi ajuns în cont. Unul care nu se poate citi acum tot există.
+    private func doarPeTelefon(_ d: any RegistruLocal) -> [Operatiune] {
+        (d.evidenta?.registru.operatiuni ?? []).filter { o in
+            guard meta.deTrimis.contains(o.id) || meta.stiute[o.id] == nil else { return false }
+            do { return try d.document(o.id) != nil } catch { return true }
+        }
+    }
+    private static func oAre(_ c: Evidenta, _ o: Operatiune) -> Bool { c.registru.operatiuni.contains { $0.id == o.id && aceeasi($0, o) } }
+    /// Operațiunile care lipsesc din varianta din cont și al căror document e doar pe telefon: s-ar pierde la „Ia din cont”.
+    public func documentePierdute(_ d: any RegistruLocal) -> [Operatiune] { conflict.map { c in doarPeTelefon(d).filter { !Self.oAre(c, $0) } } ?? [] }
+    /// Ce se spune despre ele înainte de alegere; `nil` dacă nu se pierde niciun document.
+    public func textPierdute(_ d: any RegistruLocal) -> String? {
+        let l = documentePierdute(d).map { "\($0.document) (\($0.explicatie))" }
+        return l.isEmpty ? nil : "Dacă iei din cont, se \(l.count == 1 ? "pierde și documentul pus" : "pierd și documentele puse") doar pe telefon la: \(l.prefix(3).joined(separator: ", "))\(l.count > 3 ? " și încă \(l.count - 3)" : "")."
     }
     /// Rămâne registrul de pe telefon, deci și documentele lui. Același număr poate fi altă operațiune în cont: documentul ei nu are ce căuta la a noastră.
     /// Dacă e aceeași operațiune, un document mai nou din cont rămâne.

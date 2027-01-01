@@ -10,27 +10,33 @@ extension Termen.Fel {
         case .evidentaFiscala: "Registrul de evidență fiscală"
         case .d301: TexteTVA.d301
         case .d390: TexteTVA.d390
-        case .d204: "D204, împărțirea venitului în IF"
+        case .d204: "D204, împărțirea venitului"
         }
     }
     var detaliu: String {
         switch self {
         case .d212: "Depui în SPV și plătești CAS, CASS și impozitul"
-        case .inventar: "Confirmi soldurile și bunurile"
-        case .evidentaFiscala: "Îl faci înainte de declarație"
+        case .inventar: "Confirmă soldurile și bunurile activității"
+        case .evidentaFiscala: "Completat până la Declarația unică"
         // La ele vorbește motorul: cât e de plătit.
         case .d301, .d390: ""
-        case .d204: "O depune întreprinderea familială"
+        case .d204: "O depune întreprinderea familială sau asocierea"
         }
     }
 }
 extension Termen {
+    /// Anul de venit la care se referă termenul.
+    var anulVenitului: Int { fel == .inventar ? data.an : data.an - 1 }
+    /// Numele termenului cu anul lui: în ianuarie sunt în listă și cel pe anul încheiat, și cel pe anul care începe. D301 și D390 își spun luna sub nume.
+    var titlu: String {
+        switch fel { case .d212: "Declarația unică pe \(anulVenitului)"; case .inventar: "Inventar pe \(anulVenitului)"; case .evidentaFiscala, .d204: "\(fel.titlu) pe \(anulVenitului)"; case .d301, .d390: fel.titlu }
+    }
+    /// La fel, cât încape în bara de sus.
+    var titluScurt: String { pasiTVA == nil ? "\(fel.scurt) pe \(anulVenitului)" : fel.scurt }
     /// Ce e de spus lângă nume, cu suma când o știm.
     func detaliu(_ e: Evidenta) -> String {
         switch fel {
         case .d212: return e.taxe(an: data.an - 1).map { $0.total > .zero ? "\($0.total.text) lei, prin SPV" : "Se depune prin SPV" } ?? fel.detaliu
-        // Doi ani la rând pot fi amândoi în listă.
-        case .inventar: return "\(fel.detaliu) pe \(data.an)"
         default: return e.detaliuTVA(self) ?? fel.detaliu
         }
     }
@@ -58,7 +64,7 @@ struct RandTermen: View {
         HStack(spacing: 14) {
             if gata { Patrat(simbol: "checkmark", nuanta: .neutru, latura: 50) } else { FilaZi(zi: termen.data, urgent: z <= 14) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(termen.fel.titlu).font(.body.weight(.semibold)).foregroundStyle(Color.scris)
+                Text(termen.titlu).font(.body.weight(.semibold)).foregroundStyle(Color.scris)
                 Text(gata ? "Făcut" : sageata && z < 2 ? "\(mareLa(termen.catMaiEste(azi))). \(termen.detaliu(evidenta))" : termen.detaliu(evidenta)).font(.subheadline).foregroundStyle(Color.stins)
             }.multilineTextAlignment(.leading)
             Spacer(minLength: 6)
@@ -123,7 +129,7 @@ enum Amintiri {
         for x in t.prefix(30) {
             for zile in [7, 1] where x.data.plus(-zile) > Zi.azi {
                 let z = x.data.plus(-zile), m = UNMutableNotificationContent()
-                m.title = x.fel.titlu; m.body = zile == 1 ? "Termenul este mâine." : "Mai sunt 7 zile, până pe \(x.data.text)."; m.sound = .default
+                m.title = x.titlu; m.body = zile == 1 ? "Termenul este mâine." : "Mai sunt 7 zile, până pe \(x.data.text)."; m.sound = .default
                 let tr = UNCalendarNotificationTrigger(dateMatching: DateComponents(year: z.an, month: z.luna, day: z.zi, hour: 9), repeats: false)
                 if (try? await c.add(UNNotificationRequest(identifier: "\(x.fel.rawValue)-\(x.data.iso)-\(zile)", content: m, trigger: tr))) != nil { n += 1 }
             }

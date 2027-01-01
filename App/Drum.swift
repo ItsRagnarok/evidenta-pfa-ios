@@ -44,6 +44,8 @@ enum Foaie: Identifiable {
     var mesaj: String?
     /// Crește la fiecare mers în registru, ca ecranele deschise peste el să se închidă.
     private(set) var laRegistru = 0
+    /// Crește când registrul se cere pe luna de azi.
+    private(set) var acum = 0
     @ObservationIgnored private var dupa: (() -> Void)?
 
     /// Face ceva după ce se închide foaia de acum: două foi nu se pot deschide una peste alta din același loc.
@@ -54,6 +56,7 @@ enum Foaie: Identifiable {
     func mergi(_ f: Fila) { foaie = nil; fila = f }
     func facturi(_ p: ParteFacturi, _ f: FiltruFacturi = .toate) { parte = p; filtru = f; mergi(.facturi) }
     func registru(_ an: Int, _ l: Int, arata: Int? = nil, spune: String? = nil) { luna = an * 12 + l - 1; deAratat = arata; mesaj = spune; laRegistru += 1; mergi(.registru) }
+    func registruAzi() { acum += 1; mergi(.registru) }
     /// Fișa operațiunii, peste luna ei din registru. Se cheamă după ce nu mai e nicio foaie deschisă.
     func fisa(_ id: Int, _ z: Zi) { registru(z.an, z.luna, arata: id); foaie = .operatiune(id) }
     /// Factura nouă se face aici, în Oblio sau, dacă nu e pornit nimic, începe cu alegerea.

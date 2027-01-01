@@ -71,6 +71,8 @@ struct Radacina: View {
             guard depozit.cont.schimbari > 0, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
             await depozit.cont.sincronizeaza(depozit); depozit.citesteInFundal()
         }
+        // Aplicația poate sta deschisă peste miezul nopții.
+        .task { while (try? await Task.sleep(for: .seconds(30))) != nil { depozit.actualizeazaZiua() } }
         .onOpenURL { u in
             // Butonul „Înapoi în aplicație” de pe pagina de după plată.
             if u.scheme == "tincont" { Fereastra.inchide(); Task { try? await depozit.cont.improspateaza() }; return }
@@ -116,7 +118,8 @@ struct Principal: View {
     @Environment(\.abonament) private var abonament
     @State private var drum = Drum()
     var body: some View {
-        TabView(selection: $drum.fila) {
+        // „Registru” apăsat când ești deja acolo duce înapoi la luna de azi.
+        TabView(selection: Binding(get: { drum.fila }, set: { f in if f == .registru, drum.fila == .registru { drum.registruAzi() } else { drum.fila = f } })) {
             Tab("Acasă", systemImage: "house", value: Fila.acasa) { Acasa() }
             Tab("Registru", systemImage: "list.bullet", value: Fila.registru) { RegistruView() }
             // Nu e un ecran: apăsarea deschide foaia, iar fila rămâne cea dinainte.

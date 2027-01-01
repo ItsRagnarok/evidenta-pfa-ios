@@ -71,7 +71,7 @@ final class Capturi: XCTestCase {
     func testOraSeCiteste() {
         let a = porneste("-demo", "-tema", "luminoasa"); apare(el(a, "Urmează"), 60); sleep(2); captura("Ora-sus"); XCTAssertTrue(oraAlba(), "ora e neagră pe antetul închis")
         a.swipeUp(); sleep(1); captura("Ora-jos"); XCTAssertTrue(oraAlba(), "ora e neagră după derulare")
-        let t = buton(a, "Inventar la final de an"); la(a, t); t.tap(); apare(a.navigationBars.buttons.firstMatch, 10); sleep(1); captura("Ora-pas"); XCTAssertFalse(oraAlba(), "ora e albă pe ecranul deschis")
+        let t = buton(a, "Inventar pe 2026"); la(a, t); t.tap(); apare(a.navigationBars.buttons.firstMatch, 10); sleep(1); captura("Ora-pas"); XCTAssertFalse(oraAlba(), "ora e albă pe ecranul deschis")
         a.navigationBars.buttons.firstMatch.tap(); sleep(2); captura("Ora-inapoi"); XCTAssertTrue(oraAlba(), "ora nu revine albă"); fila(a, "Registru"); sleep(1); captura("Ora-registru"); XCTAssertFalse(oraAlba(), "ora e albă în Registru"); fila(a, "Acasă"); sleep(1); XCTAssertTrue(oraAlba())
     }
     /// Cel mai depărtat de fond pixel din colțul cu ora.
@@ -218,7 +218,7 @@ final class Capturi: XCTestCase {
         let sus = a.navigationBars["Verificare"]; apare(sus, 5); apare(el(a, "4 lucruri de văzut"), 60); XCTAssertTrue(el(a, "Un document nu s-a putut citi.").exists); captura("Verificare")
         // Un singur an, apoi ghidul declarației lui.
         apasa(a, a.buttons["2025"].firstMatch); apare(el(a, "Ai depus declarația pe 2025?"), 5); XCTAssertFalse(el(a, "Aceeași factură, în două zile").exists); captura("Verificare-2025")
-        apasa(a, a.buttons["Vezi ce depui"].firstMatch); apare(a.navigationBars["Declarația unică"], 5); a.navigationBars.buttons.firstMatch.tap(); apare(sus, 5)
+        apasa(a, a.buttons["Vezi ce depui"].firstMatch); apare(a.navigationBars["Declarația unică pe 2025"], 5); a.navigationBars.buttons.firstMatch.tap(); apare(sus, 5)
         apasa(a, a.buttons["Am depus-o"].firstMatch); apare(el(a, "3 lucruri de văzut"), 10)
         // Ștergerea întreabă mereu și spune ce se întâmplă cu luna închisă și cu declarația.
         let s = a.buttons["Șterge-o pe cea din 3 noiembrie 2025"].firstMatch, q = a.alerts["Ștergi operațiunea?"]
@@ -326,7 +326,7 @@ final class Capturi: XCTestCase {
         let a = porneste("-demo"); fila(a, "Registru")
         let r = buton(a, "Petrol Vest SRL"); apare(r, 5); r.tap()
         // Rândul deschide foaia cu detalii; modificarea e de acolo.
-        apare(el(a, "Se scade"), 5); XCTAssertTrue(el(a, "140,00 lei").exists); captura("Operatiune"); a.buttons["Modifică"].firstMatch.tap()
+        apare(el(a, "Se scade"), 5); XCTAssertTrue(el(a, "140,00 lei").exists); captura("Operatiune"); XCTAssertTrue(el(a, "Nu are document").exists); apasa(a, a.buttons["Modifică"].firstMatch)
         apare(a.navigationBars["Modifică plata"], 5); captura("Adauga-modifica")
         let s = a.textFields["Suma, lei"]; XCTAssertEqual(s.value as? String, "280,00")
         s.prinde(); s.typeText("300,50"); XCTAssertEqual(s.value as? String, "300,50"); a.buttons["salveaza"].tap()
@@ -514,7 +514,7 @@ final class Capturi: XCTestCase {
     /// Închiderea lunii: se vede ce lipsește, iar după ea luna nu se mai schimbă.
     func testInchideLuna() {
         let a = porneste("-demo"); apasa(a, a.buttons["defacut-lunar"].firstMatch); apare(el(a, "Ianuarie 2026"), 5); XCTAssertTrue(a.tabBars.buttons["Registru"].isSelected)
-        a.buttons["Acțiuni"].tap(); apare(a.buttons["Închide luna"], 5); a.buttons["Închide luna"].tap(); apare(el(a, "Închizi luna ianuarie 2026?"), 5); XCTAssertTrue(el(a, "Fiecare plată are factură").exists); XCTAssertTrue(el(a, "Nu ai adus extrasul bancar").exists); captura("InchideLuna")
+        a.buttons["Acțiuni"].tap(); apare(a.buttons["Închide luna"], 5); a.buttons["Închide luna"].tap(); apare(el(a, "Închizi luna ianuarie 2026?"), 5); XCTAssertTrue(el(a, "2 plăți nu au document").exists); XCTAssertTrue(el(a, "Nu ai adus extrasul bancar").exists); captura("InchideLuna")
         a.buttons["Mai aștept"].firstMatch.tap(); apare(el(a, "lună deschisă"), 5); a.buttons["Acțiuni"].tap(); apare(a.buttons["Închide luna"], 5); a.buttons["Închide luna"].tap(); apare(a.buttons["Mai aștept"].firstMatch, 5)
         a.buttons.matching(identifier: "Închide luna").allElementsBoundByIndex.last { $0.isHittable }?.tap(); apare(el(a, "lună închisă"), 5)
         buton(a, "Chirie birou").tap(); apare(el(a, "Se scade"), 5); XCTAssertTrue(a.buttons["Stornează"].firstMatch.exists); XCTAssertFalse(a.buttons["Modifică"].exists); inchideFisa(a)
@@ -566,17 +566,17 @@ final class Capturi: XCTestCase {
     }
     /// De la normă la sistem real din 2027: anul 2026 rămâne la normă, iar plățile lui nu pomenesc de scădere.
     func testDeLaNormaLaReal() {
-        let a = porneste("-demo", "-anul-nou", "-norma"); adauga(a, "Plată"); scrie(a, "Suma, lei", "300"); let s = a.descendants(matching: .any)["se-scad"].firstMatch; vad(a, s); XCTAssertTrue(s.label.contains("La normă, cheltuielile nu scad taxele"), s.label); captura("Adauga-la-norma"); a.buttons["Renunță"].firstMatch.tap()
+        let a = porneste("-demo", "-anul-nou", "-norma"); adauga(a, "Plată"); scrie(a, "Suma, lei", "300"); let s = a.descendants(matching: .any)["se-scad"].firstMatch; vad(a, s); XCTAssertTrue(s.label.contains("La normă, cheltuielile nu scad taxele"), s.label); captura("Adauga-la-norma"); a.buttons["Renunță"].firstMatch.tap(); let l = a.buttons["Renunță la ele"].firstMatch; apare(l, 5); l.tap(); XCTAssertTrue(l.waitForNonExistence(timeout: 5))
         setari(a); a.buttons["Activitatea"].firstMatch.tap(); apare(a.navigationBars["Activitatea"], 5); apasa(a, a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Impozitare'")).firstMatch); let r = a.buttons["Sistem real"].firstMatch; apare(r, 5); r.tap()
         vad(a, el(a, "Până în 2026 inclusiv rămâne normă de venit.")); captura("Activitate-din-ce-an"); a.buttons["Salvează"].firstMatch.tap(); apare(a.navigationBars["Setări"], 5); a.buttons["Închide"].firstMatch.tap()
         fila(a, "Taxe"); let an = a.segmentedControls["Anul"].exists ? a.segmentedControls["Anul"] : a.segmentedControls.firstMatch; an.buttons["2026"].tap(); apare(el(a, "22.550,00 lei"), 5); captura("Taxe-2026-la-norma")
     }
     /// În ianuarie se face inventarul anului încheiat, iar din căutare se deschide declarația lui. Ce e scris și nesalvat nu se pierde fără întrebare.
     func testInventarulDupaAnulNou() {
-        let a = porneste("-demo", "-anul-nou"); let i = buton(a, "Confirmi soldurile și bunurile pe 2026"); vad(a, i); XCTAssertTrue(i.label.contains("De făcut"), i.label); captura("Acasa-inventar"); apasa(a, i); apasa(a, a.buttons["Completează și fă PDF-ul"].firstMatch); apare(a.navigationBars["Inventar 2026"], 5)
+        let a = porneste("-demo", "-anul-nou"); let f = a.buttons["defacut-inventar"].firstMatch; vad(a, f); XCTAssertTrue(f.label.contains("Fă inventarul pe 2026"), f.label); let i = buton(a, "Inventar pe 2026"); vad(a, i); XCTAssertTrue(i.label.contains("De făcut"), i.label); captura("Acasa-inventar"); apasa(a, i); apasa(a, a.buttons["Completează și fă PDF-ul"].firstMatch); apare(a.navigationBars["Inventar 2026"], 5)
         scrie(a, "Bancă, lei", "1234,56"); let r = a.navigationBars.buttons["Renunță"].firstMatch; apare(r, 5); r.tap(); apare(el(a, "Renunți la modificări?"), 5); captura("Inventar-renunti"); a.buttons["Renunță la ele"].firstMatch.tap(); XCTAssertTrue(a.navigationBars["Inventar 2026"].waitForNonExistence(timeout: 5)); a.navigationBars.buttons.firstMatch.tap()
         fila(a, "Taxe"); let an = a.segmentedControls["Anul"].exists ? a.segmentedControls["Anul"] : a.segmentedControls.firstMatch; an.buttons["2026"].tap(); vad(a, a.buttons["document-inventar-2026-12-31"].firstMatch); XCTAssertTrue(a.buttons["document-evidentaFiscala-2027-05-25"].firstMatch.exists); captura("Taxe-documente")
-        fila(a, "Registru"); a.buttons["Caută"].firstMatch.tap(); let s = a.searchFields.firstMatch; apare(s); s.prinde(); s.typeText("declara"); apasa(a, buton(a, "Declarația unică")); apare(a.navigationBars["Declarația unică"], 5); apare(el(a, "până pe 25 mai 2027"), 5); captura("Declaratie-anul-incheiat")
+        fila(a, "Registru"); a.buttons["Caută"].firstMatch.tap(); let s = a.searchFields.firstMatch; apare(s); s.prinde(); s.typeText("declara"); apasa(a, buton(a, "Declarația unică pe 2026")); apare(a.navigationBars["Declarația unică"], 5); apare(el(a, "până pe 25 mai 2027"), 5); captura("Declaratie-anul-incheiat")
     }
     /// La IF se vede partea omului, nu banii tuturor: 60.000 lei din 120.000, fără 22.335 lei taxe.
     func testParteaTa() { let a = porneste("-demo", "-if"); apare(el(a, "Partea ta, 50%: 60.000,00 lei"), 60); XCTAssertTrue(el(a, "37.665,00 lei").exists); XCTAssertTrue(el(a, "22.335,00 lei").exists); captura("Main-IF") }
@@ -597,6 +597,57 @@ final class Capturi: XCTestCase {
     func testIncasareCuAltNumar() {
         let a = porneste("-demo", "-oblio-auto"); apare(a.buttons["dator-53"].firstMatch, 60); adauga(a, "Încasare"); scrie(a, "Suma, lei", "3000"); let p = a.buttons["factura-potrivita"].firstMatch; apasa(a, p); let t = a.textFields["document"]; XCTAssertEqual(t.value as? String, "MD 0053"); t.prinde(); t.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7) + "OP 12")
         XCTAssertTrue(p.label.contains("iar în registru intră cu numărul ei"), p.label); captura("Incasare-alt-numar"); a.buttons["salveaza"].tap(); apare(buton(a, "MD 0053"), 15); fila(a, "Acasă"); apare(el(a, "Toate facturile sunt plătite."), 10); XCTAssertFalse(a.buttons["dator-53"].exists)
+    }
+
+    /// O plată uitată dintr-o lună închisă: se spune ce înseamnă, luna se deschide și operațiunea intră la data ei.
+    func testSalveazaInLunaInchisa() {
+        let a = porneste("-demo", "-luna-inchisa"); adauga(a, "Plată"); scrie(a, "Suma, lei", "12,50"); scrie(a, "document", "B9"); scrie(a, "explicatie", "Exemplu Papetarie\n"); a.buttons["salveaza"].tap(); let q = a.alerts["Plata e într-o lună închisă"]; apare(q, 5); XCTAssertTrue(el(a, "Luna decembrie 2026 e închisă.").exists); captura("Adauga-luna-inchisa")
+        q.buttons["Renunță"].firstMatch.tap(); XCTAssertTrue(a.navigationBars["Plată nouă"].exists); a.buttons["salveaza"].tap(); apare(q, 5); q.buttons["Deschide luna și salvează"].firstMatch.tap(); apare(a.navigationBars["Registru"], 10); seVede(a, buton(a, "Exemplu Papetarie")); XCTAssertTrue(el(a, "lună deschisă").exists)
+    }
+    /// Încasarea unei facturi într-o lună închisă: întâi întrebarea, apoi registrul și factura, amândouă.
+    func testIncasareaFacturiiInLunaInchisa() {
+        let a = porneste("-demo", "-oblio-auto", "-luna-inchisa"), d = a.buttons["dator-53"].firstMatch; apare(d, 60); apasa(a, d); a.buttons["Trece încasarea"].firstMatch.tap(); let t = a.buttons["trece"]; apare(t, 5); t.tap(); let q = a.alerts["Încasarea e într-o lună închisă"]; apare(q, 5); captura("Incaseaza-luna-inchisa")
+        q.buttons["Deschide luna și trece-o"].firstMatch.tap(); apare(el(a, "Plătită"), 15); a.navigationBars.buttons.firstMatch.tap(); fila(a, "Registru"); vad(a, buton(a, "MD 0053")); XCTAssertTrue(el(a, "lună deschisă").exists)
+    }
+    /// Banii facturii au venit deja prin extras: încasarea de acolo îi ia numărul și rămâne una singură.
+    func testFacturaCuIncasareaDinExtras() {
+        let a = porneste("-demo", "-oblio-auto", "-incasare-banca"), d = a.buttons["dator-53"].firstMatch; apare(d, 60); apasa(a, d); a.buttons["Trece încasarea"].firstMatch.tap(); let t = a.buttons["trece"]; apare(t, 5); t.tap(); let q = a.alerts["E încasarea din extras?"]; apare(q, 5); XCTAssertTrue(q.buttons["E altă încasare"].exists); captura("Incaseaza-din-extras")
+        q.buttons["E încasarea din 21 decembrie 2026"].firstMatch.tap(); apare(el(a, "Plătită"), 15); a.navigationBars.buttons.firstMatch.tap(); fila(a, "Registru"); let r = buton(a, "MD 0053"); vad(a, r); XCTAssertTrue(r.label.contains("ATELIER BRAD"), r.label); XCTAssertEqual(cate(a, "3.000,00"), 1)
+    }
+    /// Încasarea scrisă de mână, deja adusă din extras: primește numărul facturii, nu se pune încă una.
+    func testIncasareaDinExtrasScrisaDeMana() {
+        let a = porneste("-demo", "-incasare-banca"); adauga(a, "Încasare"); scrie(a, "Suma, lei", "3000"); scrie(a, "document", "F 12"); scrie(a, "explicatie", "Atelier Brad SRL\n"); a.buttons["salveaza"].tap(); let q = a.alerts["E încasarea din extras?"]; apare(q, 5); captura("Incasare-din-extras"); q.buttons["Pune factura la ea"].firstMatch.tap()
+        apare(el(a, "prin bancă, 21 decembrie 2026"), 10); XCTAssertTrue(el(a, "F 12").exists); inchideFisa(a); XCTAssertEqual(cate(a, "3.000,00"), 1)
+    }
+    /// Ziua din bancă e cea bună: la factura ei se propune doar să fie pusă la plată, nu să mute plata pe altă zi.
+    func testPlataDinBancaNuSeMuta() {
+        let a = porneste("-demo", "-anul-nou", "-factura-achitata", "-banca-cu-numar"); adauga(a, "Plată"); apare(el(a, "Document atașat"), 40); a.buttons["salveaza"].firstMatch.tap(); let q = a.alerts["E aceeași factură?"]; apare(q, 5); XCTAssertFalse(q.buttons["Mut-o pe 1 ianuarie 2027"].exists); XCTAssertTrue(q.buttons["E altă plată"].exists); captura("Dublura-din-banca"); q.buttons["Pune factura la ea"].firstMatch.tap()
+        apare(el(a, "prin bancă, 28 decembrie 2026"), 10); apare(a.buttons["Vezi documentul"].firstMatch, 5); inchideFisa(a); XCTAssertEqual(cate(a, "FF-431000"), 1)
+    }
+    /// „Renunță” întreabă și când e scris doar numărul sau e schimbată doar categoria; un formular neatins se închide pe loc.
+    func testRenuntaIntreaba() {
+        let a = porneste("-demo"); adauga(a, "Încasare"); scrie(a, "document", "F9"); func renunta() { a.buttons["Renunță"].firstMatch.tap(); let l = a.buttons["Renunță la ele"].firstMatch; apare(l, 5, "a renunțat fără întrebare"); captura("Adauga-renunti"); l.tap(); XCTAssertTrue(l.waitForNonExistence(timeout: 5)) }
+        renunta(); fila(a, "Registru"); let r = buton(a, "Telefon"); apasa(a, r); apasa(a, a.buttons["Modifică"].firstMatch); let n = a.navigationBars["Modifică plata"]; apare(n, 5); n.buttons["Renunță"].firstMatch.tap(); XCTAssertTrue(n.waitForNonExistence(timeout: 5), "întreabă deși nu s-a schimbat nimic")
+        apasa(a, a.buttons["Modifică"].firstMatch); apare(n, 5); apasa(a, a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Categorie'")).firstMatch); let c = a.buttons["Echipament"].firstMatch; apare(c, 5); c.tap(); renunta(); XCTAssertTrue(n.waitForNonExistence(timeout: 5))
+    }
+    /// Un bon din România pus în locul facturii din Irlanda nu rămâne cu furnizor din UE și nu cere D301.
+    func testSchimbaDocumentul() {
+        let a = porneste("-demo", "-factura-pdf", "-al-doilea-document"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40); for _ in 0..<3 where !a.buttons["Schimbă"].firstMatch.isHittable { a.swipeDown(velocity: .slow) }; a.buttons["Schimbă"].firstMatch.tap(); let d = a.buttons["Alege un document (PDF)"].firstMatch; apare(d, 5); d.tap()
+        XCTAssertTrue(a.staticTexts["curs"].waitForNonExistence(timeout: 40)); let s = a.textFields["Suma, lei"].firstMatch; for _ in 0..<40 where s.value as? String != "150,00" { usleep(300_000) }; XCTAssertEqual(s.value as? String, "150,00"); captura("Adauga-alt-document")
+        XCTAssertFalse(a.textFields["TVA pe factură, EUR"].exists); vad(a, el(a, "Furnizor din")); XCTAssertFalse(a.descendants(matching: .any)["data-facturii"].firstMatch.exists); XCTAssertTrue(el(a, "România").exists)
+    }
+    /// Fără internet, plățile fără factură se văd: lista lor e pe telefon.
+    func testPlatiFaraFacturaFaraInternet() {
+        let a = porneste("-demo", "-anul-nou", "-banca-veche", "-fara-internet"), d = a.buttons["defacut-cheltuieli"].firstMatch; vad(a, d); apasa(a, d); apare(el(a, "Facturile nu au venit"), 15); for i in 1...3 { vad(a, buton(a, "Exemplu Vechi \(i)")) }; XCTAssertFalse(a.alerts["Nu a mers"].exists); XCTAssertFalse(el(a, "Totul se potrivește").exists); captura("FacturiPlati-fara-internet")
+    }
+    /// „Registru” apăsat încă o dată duce înapoi la luna de azi, iar căutarea arată și declarația anului încheiat, și pe cea a anului ales.
+    func testRegistrulDeAzi() {
+        let a = porneste("-demo", "-anul-nou"); fila(a, "Registru"); apare(el(a, "Ianuarie 2027"), 5); for _ in 0..<2 { a.buttons["Luna precedentă"].firstMatch.tap() }; apare(el(a, "Noiembrie 2026"), 5); fila(a, "Registru"); apare(el(a, "Ianuarie 2027"), 5)
+        a.buttons["Caută"].firstMatch.tap(); let s = a.searchFields.firstMatch; apare(s); s.prinde(); s.typeText("declara"); apare(buton(a, "Declarația unică pe 2026"), 5); apare(buton(a, "Declarația unică pe 2027"), 5); captura("Cauta-declaratia")
+    }
+    /// În ianuarie, termenele a doi ani se deosebesc după an.
+    func testTermeneleIsiSpunAnul() {
+        let a = porneste("-demo", "-anul-nou"); apasa(a, a.buttons["toate-termenele"].firstMatch); for t in ["Inventar pe 2026", "Declarația unică pe 2026", "Registrul de evidență fiscală pe 2026", "Declarația unică pe 2027"] { vad(a, buton(a, t)) }; captura("Termene-doi-ani")
     }
 
     // MARK: Cu serverul de probă

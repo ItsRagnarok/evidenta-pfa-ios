@@ -73,6 +73,8 @@ struct DocumentNouView: View {
             // La întoarcerea din setări, seria adăugată acolo se alege singură.
             if !gata { l.fa { try await ia() } } else if let s = depozit.facturare?.seriiDe(tip), !s.contains(where: { $0.serie == serie }) { serie = s.first?.serie ?? "" }
         }
+        // A trecut miezul nopții cu factura neîncepută: se face pe ziua de azi.
+        .onChange(of: depozit.azi) { v, n in if gata, !schimbat, Zi(emisa) == v { let zile = Zi(scadenta).numar - v.numar; emisa = n.date; scadenta = n.plus(zile).date } }
         .background { foi }
         .navigationDestination(item: $emis) { e in DocumentView(id: e.id, faraInapoi: true, mesaj: e.mesaj, eroare: e.eroare).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gata") { inchide() } } } }
     }
