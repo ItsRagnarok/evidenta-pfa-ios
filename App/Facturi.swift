@@ -3,9 +3,9 @@ import EvidentaCore
 
 /// Fila Facturi: ce ai emis, ce ai primit și banii lor, față în față.
 struct FacturiView: View {
-    @Environment(Depozit.self) private var depozit
-    @Environment(Abonament.self) private var abonament
-    @Environment(Drum.self) private var drum
+    @Environment(\.depozit) private var depozit
+    @Environment(\.abonament) private var abonament
+    @Environment(\.drum) private var drum
     @State private var l = Lucru()
     @State private var documente: [DocumentFactura]?
     @State private var dupa: String?
@@ -212,7 +212,7 @@ private struct PrimiteLista: View {
     @Binding var dupa: String?
     @Binding var ascunse: Bool
     let maiMulte: () -> Void, cauta: () -> Void
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     var body: some View {
         let legat = depozit.facturare?.anaf?.legat == true
         if let t = primite {
@@ -246,9 +246,9 @@ private struct PlatiLista: View {
     let primite: [FacturaPrimita]?, toateVenite: Bool
     /// Foaia o deschide lista, nu secțiunea: altfel s-ar deschide câte una pentru fiecare rând.
     let deschide: (Operatiune) -> Void
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
+    @Environment(\.abonament) private var abonament
     @State private var toate: Set<String> = []
     var body: some View {
         if let p = primite, let e = depozit.evidenta {

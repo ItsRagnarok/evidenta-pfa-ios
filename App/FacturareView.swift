@@ -7,7 +7,7 @@ import EvidentaCore
 
 /// Ce se pune o dată și se folosește la fiecare factură.
 struct FacturareView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var l = Lucru()
     @State private var clienti: Int?
     @State private var produse: [ProdusFacturare]?
@@ -80,7 +80,7 @@ struct FacturareView: View {
 
 /// Datele de pe factură, seriile și termenul de plată. Tot de aici pornește facturarea.
 struct DateFacturareView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inapoi
     @State private var l = Lucru()
     @State private var f: Facturare?
@@ -191,7 +191,7 @@ private func siglaJpeg(_ d: Data) throws -> Data {
     return UIGraphicsImageRenderer(size: m, format: o).jpegData(withCompressionQuality: 0.9) { c in UIColor.white.setFill(); c.fill(CGRect(origin: .zero, size: m)); i.draw(in: CGRect(origin: .zero, size: m)) }
 }
 struct AspectFacturaView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inapoi
     @State private var l = Lucru()
     @State private var model = ""
@@ -258,7 +258,7 @@ struct AspectFacturaView: View {
 
 /// Conectarea se face o dată, de pe calculator: acolo e semnătura electronică.
 struct SPVView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var l = Lucru()
     @State private var dezleaga = false
     private static let adresa = URL(string: "https://tincont.electrofield.ro/app/#/facturare")!

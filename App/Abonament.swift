@@ -51,7 +51,7 @@ final class Abonament {
 }
 
 struct OfertaView: View {
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.abonament) private var abonament
     @Environment(\.dismiss) private var inchide
     @State private var produse: [Product]?
     @State private var mesaj: String?

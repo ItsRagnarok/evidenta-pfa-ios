@@ -12,7 +12,7 @@ extension EroareExtras: @retroactive LocalizedError {
 }
 
 struct ExtrasView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var propuneri: [PropunereExtras] = []
     @State private var alese: Set<String> = []

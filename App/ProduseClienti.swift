@@ -2,7 +2,7 @@ import SwiftUI
 import EvidentaCore
 
 struct ProduseView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var l = Lucru()
     @State private var p: [ProdusFacturare]?
     @State private var cauta = ""
@@ -26,7 +26,7 @@ struct ProduseView: View {
 }
 struct ProdusView: View {
     let id: String?
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inapoi
     @State private var l = Lucru()
     @State private var p = ProdusFacturare()
@@ -106,7 +106,7 @@ struct ProdusView: View {
 // MARK: Clienți
 
 struct ClientiView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var l = Lucru()
     @State private var p: [ParteFactura]?
     @State private var facturi: [String: [DocumentFactura]] = [:]
@@ -154,9 +154,9 @@ struct ClientiView: View {
 struct ClientFacturaView: View {
     @State var client: ParteFactura
     var facturi: [DocumentFactura] = []
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
+    @Environment(\.abonament) private var abonament
     @Environment(\.dismiss) private var inapoi
     @State private var l = Lucru()
     @State private var sterge = false

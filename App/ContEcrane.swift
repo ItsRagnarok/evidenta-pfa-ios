@@ -42,7 +42,7 @@ extension View {
 
 /// Intrarea în cont, cu un cod primit pe email sau cu Google. Fără parolă, deci nimeni nu își pierde datele pentru că a uitat-o.
 struct Intrare: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.webAuthenticationSession) private var fereastra
     @State private var lucreaza = false
     @State private var eroare: String?
@@ -178,7 +178,7 @@ private struct CasuteCod: View {
 /// S-a intrat într-un cont, dar registrul de pe telefon e din altul. Nimic nu se mută și nu se șterge până nu alege omul.
 private struct AltCont: View {
     let strain: Cont.Strain
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var sterge = false
     @State private var eroare: String?
     var body: some View {
@@ -225,7 +225,7 @@ extension Error {
 
 /// Evidența s-a schimbat pe două dispozitive fără internet: alege omul, nu aplicația.
 struct AlegeVarianta: ViewModifier {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var eroare: String?
     func body(content: Content) -> some View {
         content
@@ -255,7 +255,7 @@ struct AbonamentFoaie: View {
 }
 /// Abonamentul contului, plătit pe pagina Stripe: același pe toate dispozitivele.
 struct AbonamentContView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.openURL) private var deschide
     @Environment(\.scenePhase) private var faza
     @State private var anual = true
@@ -409,7 +409,7 @@ extension Depozit {
 /// Pe telefon e ceva ce contul închis nu mai primește. Ieșirea îl șterge, deci se spune pe față și se oferă întâi copia.
 struct IesireCuPierdere: View {
     let iesi: () -> Void
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     var body: some View {
         NavigationStack {
@@ -435,7 +435,7 @@ struct IesireCuPierdere: View {
 
 /// Ce au în comun ecranele de plată: o cerere odată, mesajul de eroare și starea citită la întoarcerea din browser.
 private struct Plata: ViewModifier {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.scenePhase) private var faza
     @Binding var eroare: String?
     func body(content: Content) -> some View {
@@ -447,7 +447,7 @@ private struct Plata: ViewModifier {
 
 /// Contul nou alege abonamentul și pune cardul. Azi plătește 0 lei, iar după 24 de ore se ia suma aleasă.
 struct CardIntai: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var anual = true
     @State private var lucreaza = false
     @State private var eroare: String?
@@ -486,7 +486,7 @@ struct CardIntai: View {
 
 /// Contul închis: datele rămân, se pot exporta, iar plata îl redeschide.
 struct ContInchis: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var lucreaza = false
     @State private var eroare: String?
     @State private var sterge = false
@@ -530,7 +530,7 @@ struct ContInchis: View {
 /// Contul, la sfârșitul setărilor: ce e salvat, ieșirea și ștergerea.
 struct SectiuneCont: View {
     let inchideFoaia: () -> Void
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var iesi = false
     @State private var pierde = false
     @State private var lucreaza = false

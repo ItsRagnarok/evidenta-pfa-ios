@@ -3,9 +3,9 @@ import EvidentaCore
 
 /// Caută peste tot: facturi, clienți, registru, întrebări și locuri din aplicație.
 struct Cautare: View {
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
+    @Environment(\.abonament) private var abonament
     @Environment(\.dismiss) private var inchide
     @State private var text = ""
     @State private var cauta = true

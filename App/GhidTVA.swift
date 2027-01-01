@@ -7,7 +7,7 @@ struct GhidTVA: View {
     /// Plata deschisă din „Corectează plata”.
     @Binding var corecteaza: Operatiune?
     @Binding var eroare: String?
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var copiat: String?
     /// Ce e deschis. Stă aici, nu în rând, ca derularea să nu uite.
     @State private var deschise: Set<String> = []

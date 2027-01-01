@@ -8,7 +8,7 @@ struct EvidentaApp: App {
     /// Tema aleasă pe telefonul acesta; gol urmează telefonul.
     @AppStorage("tema") private var tema = ""
     var body: some Scene {
-        WindowGroup { Radacina().environment(depozit).environment(abonament).onAppear { abonament.cont = depozit.cont }.task { await abonament.porneste() }.background { Aspect(stil: Self.aspectTest ?? (tema == "intunecata" ? .dark : tema == "luminoasa" ? .light : .unspecified)).frame(width: 0, height: 0).accessibilityHidden(true) } }
+        WindowGroup { Radacina().environment(\.depozit, depozit).environment(\.abonament, abonament).onAppear { abonament.cont = depozit.cont }.task { await abonament.porneste() }.background { Aspect(stil: Self.aspectTest ?? (tema == "intunecata" ? .dark : tema == "luminoasa" ? .light : .unspecified)).frame(width: 0, height: 0).accessibilityHidden(true) } }
     }
 }
 
@@ -35,8 +35,8 @@ private struct Aspect: UIViewRepresentable {
 }
 
 struct Radacina: View {
-    @Environment(Depozit.self) private var depozit
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.abonament) private var abonament
     @Environment(\.scenePhase) private var faza
     @State private var paznic: Paznic?
     @State private var eroareDocument: String?
@@ -112,8 +112,8 @@ struct Radacina: View {
 }
 
 struct Principal: View {
-    @Environment(Depozit.self) private var depozit
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.abonament) private var abonament
     @State private var drum = Drum()
     var body: some View {
         TabView(selection: $drum.fila) {
@@ -134,7 +134,7 @@ struct Principal: View {
         .alert("Registrul e curat", isPresented: Binding(get: { depozit.copiiSterse != nil }, set: { if !$0 { depozit.copiiSterse = nil } })) { Button("Am înțeles") {} } message: { Text(depozit.copiiSterse ?? "") }
         .onAppear(perform: preia)
         .onChange(of: depozit.primit) { preia() }
-        .environment(drum)
+        .environment(\.drum, drum)
     }
 
     /// Deschide documentul primit imediat ce nu mai e altă fereastră de adăugare.

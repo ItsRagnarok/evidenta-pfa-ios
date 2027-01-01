@@ -6,10 +6,10 @@ import EvidentaCore
 private struct ValutaCitita: Equatable { let suma: Bani, moneda: String }
 
 struct AdaugaView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
-    @Environment(Abonament.self) private var abonament
-    @Environment(Drum.self) private var drum: Drum?
+    @Environment(\.abonament) private var abonament
+    @Environment(\.drum) private var drum
     @State private var oferta = false
     @State private var plata = false
     @State private var suma = ""
@@ -111,7 +111,7 @@ struct AdaugaView: View {
         } message: { Text("Se șterge și documentul atașat. Nu se poate recupera.") }
         .alertaEroare($eroare)
         .background { Color.clear.alert(dublata?.titlu ?? "", isPresented: Binding(get: { dublata != nil }, set: { if !$0 { dublata = nil } }), presenting: dublata) { d in
-            Button("Arată-mi-o") { drum?.registru(d.operatiune.data.an, d.operatiune.data.luna); inchide() }
+            Button("Arată-mi-o") { drum.registru(d.operatiune.data.an, d.operatiune.data.luna); inchide() }
             if d.fel == .altaZi { Button(d.butonAlta) { salveaza(oricum: true) } }
             Button("Înapoi", role: .cancel) {}
         } message: { Text($0.text) } }
@@ -348,7 +348,7 @@ struct AdaugaView: View {
                       : try e.incasare(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit)
             }
             // Registrul se deschide unde se vede ce s-a salvat, chiar dacă nu e luna de azi.
-            drum?.luna = z.an * 12 + z.luna - 1
+            drum.luna = z.an * 12 + z.luna - 1
             if plata, let poza {
                 do { try depozit.salveazaPoza(poza, id: id) }
                 catch { self.poza = nil; suma = ""; eroare = "Plata a fost salvată în registru, dar documentul nu. Păstrează originalul."; return }
@@ -368,7 +368,13 @@ struct AdaugaView: View {
         } catch { eroare = error.localizedDescription }
     }
     /// O operațiune nouă se vede imediat în registru. La modificare și la facturile din SPV rămâi unde erai.
-    private func gata(_ z: Zi) { if veche == nil, factura == nil, let drum { drum.registru(z.an, z.luna) }; inchide() }
+    private func gata(_ z: Zi) {
+        #if DEBUG
+        // Pentru probe: foaia se închide peste ecranul de dinainte.
+        if ProcessInfo.processInfo.arguments.contains("-ramane") { inchide(); return }
+        #endif
+        if veche == nil, factura == nil { drum.registru(z.an, z.luna) }; inchide()
+    }
 }
 
 /// De unde vine documentul: camera, pozele sau fișierele telefonului.

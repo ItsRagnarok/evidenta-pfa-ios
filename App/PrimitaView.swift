@@ -5,8 +5,8 @@ import EvidentaCore
 /// O factură de la un furnizor: se vede și se trece la cheltuieli, la plata ei sau ca plată nouă.
 struct PrimitaView: View {
     let id: String
-    @Environment(Depozit.self) private var depozit
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.abonament) private var abonament
     @State private var l = Lucru()
     @State private var f: FacturaPrimita?
     @State private var plata: Trecere?

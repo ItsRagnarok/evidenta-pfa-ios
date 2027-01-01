@@ -18,7 +18,7 @@ private struct FaraOblio: View {
 }
 
 struct FacturiLista: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var lucreaza = false
     @State private var legat = true
     @State private var eroare: String?
@@ -69,7 +69,7 @@ struct RandDeIncasat: View {
 
 struct FacturaView: View {
     let id: String
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var data = Date()
     @State private var mod = Mod.banca
     @State private var suma = ""
@@ -202,7 +202,7 @@ struct FoaieIncasare<E: View>: View {
 
 struct FacturaNouaView: View {
     var cuInchide = false
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inapoi
     @State private var serii: [SerieOblio]?
     @State private var clienti: [ClientFactura] = []

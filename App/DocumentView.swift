@@ -9,8 +9,8 @@ struct DocumentView: View {
     /// Ce s-a întâmplat la emitere, spus aici, lângă factură.
     var mesaj: String?
     var eroare: String?
-    @Environment(Depozit.self) private var depozit
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.abonament) private var abonament
     @State private var l = Lucru()
     @State private var f: DocumentFactura?
     @State private var x: DetaliiFactura?
@@ -188,7 +188,7 @@ private struct IntrebariDocument: ViewModifier {
 private struct Incaseaza: View {
     let f: DocumentFactura, id: String
     let gata: (String) -> Void
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var suma = ""
     @State private var lei = ""

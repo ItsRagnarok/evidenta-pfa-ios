@@ -27,7 +27,8 @@ final class Capturi: XCTestCase {
             let t = a.keyboards.firstMatch, acum = e.exists ? e.frame.minY : .infinity
             // Barele de jos plutesc peste listă: un rând de sub ele pare că se poate apăsa, dar atingerea o ia bara.
             let liber = t.exists ? e.exists && e.frame.maxY < t.frame.minY - 60 : e.exists && e.frame.midY < a.frame.height * 0.8
-            if e.exists, e.isHittable, liber || abs(acum - inainte) < 2 { return }
+            // Cât ecranul încă se mișcă, atingerea ar nimeri rândul vecin.
+            if e.exists, e.isHittable, liber || abs(acum - inainte) < 2 { usleep(250_000); if !e.exists || abs(e.frame.minY - acum) < 1 { return }; continue }
             inainte = acum
             if t.exists { a.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.45)).press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.28))) } else { a.swipeUp(velocity: .slow) }
             usleep(300_000)
@@ -190,6 +191,11 @@ final class Capturi: XCTestCase {
         let a = porneste("-demo", "-copii"); apare(a.alerts["Registrul e curat"], 20); XCTAssertTrue(el(a, "Am șters 2 copii din registru: FF-431000").exists); captura("Copii-sterse"); a.alerts.buttons["Am înțeles"].firstMatch.tap()
         apasa(a, a.buttons["toate-termenele"].firstMatch); apare(a.navigationBars["Termene"], 5); a.navigationBars.buttons.firstMatch.tap()
         fila(a, "Registru"); vad(a, buton(a, "Proiecte Exemplu SRL")); XCTAssertEqual(a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Proiecte Exemplu SRL")).count, 1)
+    }
+    /// Foaia se închide peste Acasă, apoi se deschid termenele: butoanele din bară se citesc și în afara ecranului lor, ca la VoiceOver.
+    func testTermeneDupaPlata() {
+        let a = porneste("-demo", "-factura-pdf", "-ramane"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40); a.buttons["salveaza"].tap()
+        fila(a, "Acasă"); apasa(a, a.buttons["toate-termenele"].firstMatch); apare(a.navigationBars["Termene"], 10); apare(buton(a, "De plătit între 71,19 și 72,24 lei"), 5)
     }
     func testFacturaPoza() { verificaFactura("-factura-poza", "Adauga-poza") }
 

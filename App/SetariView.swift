@@ -4,9 +4,9 @@ import EvidentaCore
 
 /// Setările, împărțite pe ecrane mici. Fiecare își salvează singur partea lui.
 struct SetariView: View {
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
+    @Environment(\.abonament) private var abonament
     @Environment(\.dismiss) private var inchide
     @AppStorage("tema") private var tema = ""
     @State private var dispozitive: Int?
@@ -102,7 +102,7 @@ private struct Salvare: ViewModifier {
 // MARK: Activitatea
 
 struct ActivitateView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var ciorna: Evidenta?
     @State private var norma = ""
@@ -204,7 +204,7 @@ struct ActivitateView: View {
 
 struct SituatieView: View {
     var cuInchide = false
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var ciorna: Evidenta?
     @State private var salarii = ""
@@ -303,7 +303,7 @@ private struct AngajareCampuri: View {
 
 /// Unde e deschis contul. Dacă s-a pierdut un telefon, de aici se scoate.
 struct DispozitiveView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var lista: [Dispozitiv]?
     @State private var intreaba = false
     @State private var lucreaza = false
@@ -344,7 +344,7 @@ struct DispozitiveView: View {
 // MARK: Copia de siguranță
 
 struct CopieView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var alegeFisier = false
     @State private var deRestaurat: Evidenta?
@@ -371,7 +371,7 @@ struct CopieView: View {
 // MARK: Ștergerea
 
 struct StergeTotView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inapoi
     @State private var inteles = false
     @State private var lucreaza = false

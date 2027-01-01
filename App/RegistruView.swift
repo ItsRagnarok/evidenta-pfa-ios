@@ -8,9 +8,9 @@ struct IdOperatiune: Identifiable { let id: Int }
 
 struct RegistruView: View {
     private enum Fel: Hashable { case toate, incasari, plati }
-    @Environment(Depozit.self) private var depozit
-    @Environment(Abonament.self) private var abonament
-    @Environment(Drum.self) private var drum
+    @Environment(\.depozit) private var depozit
+    @Environment(\.abonament) private var abonament
+    @Environment(\.drum) private var drum
     @State private var luna = 0          // an * 12 + luna - 1; 0 = luna curentă
     @State private var fel = Fel.toate
     @State private var aleasa: IdOperatiune?
@@ -169,7 +169,7 @@ struct RandOperatiune: View {
 /// Foaia care se deschide la apăsarea unui rând: ce e, ce lipsește și ce se poate face.
 struct OperatiuneView: View {
     let id: Int
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var modifica: Operatiune?
     @State private var storneaza = false
@@ -265,7 +265,7 @@ struct LipsesteFactura: View {
 struct AtaseazaFactura: View {
     let id: Int
     var scurt = false
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var camera = false
     @State private var fisier = false
     @State private var galerie = false
@@ -294,7 +294,7 @@ struct AtaseazaFactura: View {
 /// Înainte de închidere se vede dacă luna e în regulă. Nimic nu oprește omul, dar știe ce lasă în urmă.
 struct InchideLuna: View {
     let an: Int, luna: Int
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var eroare: String?
     var body: some View {

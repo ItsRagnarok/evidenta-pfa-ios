@@ -2,9 +2,9 @@ import SwiftUI
 import EvidentaCore
 
 struct Acasa: View {
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
+    @Environment(\.abonament) private var abonament
 
     var body: some View {
         if let e = depozit.evidenta {
@@ -37,7 +37,7 @@ struct Acasa: View {
 /// Bara de sus a paginii Acasă: bulina deschide setările, lupa caută peste tot.
 private struct BaraAcasa: ViewModifier {
     let nume: String, fond: Color, azi: Zi
-    @Environment(Drum.self) private var drum
+    @Environment(\.drum) private var drum
     func body(content: Content) -> some View {
         content
             .navigationTitle(nume).navigationBarTitleDisplayMode(.inline)
@@ -65,7 +65,7 @@ extension Zi {
 /// Anul arătat pe Acasă și în Taxe.
 struct AlegeAnul: View {
     let evidenta: Evidenta
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     var body: some View {
         @Bindable var d = depozit
         let ani = evidenta.ani(azi: d.azi)
@@ -150,9 +150,9 @@ private struct Felie: View {
 
 /// Abonamentul și încasările noi din Oblio: apar doar când e ceva de spus.
 private struct AnunturiAcasa: View {
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
+    @Environment(\.abonament) private var abonament
     var body: some View {
         if let s = depozit.cont.stare, let x = Abonare.anunt(s.abonare, anual: s.anual, seOpreste: s.seOpreste, ramas: ramas(s.abonare == .proba ? s.seTaxeaza ?? s.accesPana : s.accesPana), candva: candva(s.seTaxeaza ?? 0)) {
             anunt(x.titlu, x.text, "hourglass", "anunt-abonament") { abonament.arataOferta = true }
@@ -171,9 +171,9 @@ private struct AnunturiAcasa: View {
 
 /// Facturile neplătite, cele mai întârziate primele.
 private struct CineEDator: View {
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
+    @Environment(\.abonament) private var abonament
     var body: some View {
         if depozit.facturi != nil || depozit.facturare?.gata == true { lista(depozit.deIncasat) }
         else if depozit.cont.pornit {
@@ -202,8 +202,8 @@ private struct CineEDator: View {
 /// Încasat și cheltuit în fiecare lună. Apăsarea unei luni o deschide în registru.
 private struct LunaDeLuna: View {
     let evidenta: Evidenta, an: Int
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
     var body: some View {
         let l = evidenta.peLuni(an: an), m = Double(max(1, l.map { max($0.incasat.valoare, $0.cheltuit.valoare) }.max() ?? 1))
         Cartela {
@@ -245,7 +245,7 @@ extension Evidenta {
 
 private struct Urmeaza: View {
     let evidenta: Evidenta
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     var body: some View {
         let l = depozit.termene.filter { $0.fel != .evidentaFiscala && !evidenta.esteGata($0) }.prefix(2)
         Cartela {
@@ -262,9 +262,9 @@ private struct Urmeaza: View {
 /// Nimic în registru încă: cele patru porniri.
 private struct PrimaZi: View {
     let evidenta: Evidenta
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
+    @Environment(\.abonament) private var abonament
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -302,9 +302,9 @@ private struct PrimaZi: View {
 // MARK: Ce adaugi?
 
 struct CeAdaugi: View {
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
+    @Environment(\.abonament) private var abonament
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {

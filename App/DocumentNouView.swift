@@ -11,7 +11,7 @@ struct LinieScrisa: Identifiable, Equatable {
 /// Factură sau proformă nouă: clientul, rândurile, detaliile, apoi emiterea.
 struct DocumentNouView: View {
     let pornire: PornireFactura
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var l = Lucru()
     @State private var gata = false
@@ -352,7 +352,7 @@ private struct PrevizualizareFactura: View {
     @Binding var model: String
     @Binding var culoare: String
     let emite: () -> Void
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var foaie: Data?
     @State private var eroare: String?

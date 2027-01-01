@@ -6,7 +6,7 @@ import EvidentaCore
 struct AdminView: View {
     /// Doar pentru administratorul care nu are evidența lui: pornește una.
     var incepe: (() -> Void)?
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var cauta = ""
     @State private var stare = ""
     @State private var perioada = "30"
@@ -175,7 +175,7 @@ private struct GraficView: View {
 struct ClientView: View {
     let id: String, email: String
     let schimbat: () -> Void
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var date: ContClient?
     @State private var actiune: ContClient.Actiune?
@@ -267,6 +267,6 @@ struct Previzualizare: View {
             }
             .frame(maxHeight: .infinity)
         }
-        .environment(depozit).environment(abonament).onAppear { abonament.cont = depozit.cont }
+        .environment(\.depozit, depozit).environment(\.abonament, abonament).onAppear { abonament.cont = depozit.cont }
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 import EvidentaCore
 
 struct Pornire: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var pas = 0
     @State private var nume = ""
     @State private var forma = Forma.pfa

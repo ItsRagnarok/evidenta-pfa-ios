@@ -2,7 +2,7 @@ import SwiftUI
 import EvidentaCore
 
 struct OblioView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @Environment(\.scenePhase) private var faza
     @State private var cont: ContOblio?

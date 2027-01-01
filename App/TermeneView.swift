@@ -63,7 +63,7 @@ struct RandTermen: View {
 }
 
 struct TermeneView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var stare: String?
     var body: some View {
         if let e = depozit.evidenta {

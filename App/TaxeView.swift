@@ -2,8 +2,8 @@ import SwiftUI
 import EvidentaCore
 
 struct TaxeView: View {
-    @Environment(Depozit.self) private var depozit
-    @Environment(Drum.self) private var drum
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
     @State private var situatie = false
     var body: some View {
         @Bindable var d = depozit
@@ -150,7 +150,7 @@ private struct CumIeseCalculul: View {
 
 struct DeclaratieView: View {
     let an: Int
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var copiat: String?
     @State private var eroare: String?
     var body: some View {

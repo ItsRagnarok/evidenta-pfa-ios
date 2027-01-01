@@ -5,7 +5,7 @@ import EvidentaCore
 /// Un termen, explicat: ce faci, unde, cu ce sume. Pașii se bifează pe rând.
 struct GhidTermen: View {
     let termen: Termen
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @State private var corecteaza: Operatiune?
     @State private var eroare: String?
@@ -146,7 +146,7 @@ extension Termen.Fel {
 struct PasiBifati: View {
     private let cheie: String, pasi: [(titlu: String, detaliu: String?)], titlu: String
     @Binding private var eroare: String?
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     init(cheie: String, pasi: [String], eroare: Binding<String?>) { self.cheie = cheie; self.pasi = pasi.map { ($0, nil) }; titlu = "Bifezi pe rând"; _eroare = eroare }
     /// Pașii cu o frază scurtă și un rând mic sub ea.
     init(cheie: String, pasi: [PasFormular], titlu: String, eroare: Binding<String?>) { self.cheie = cheie; self.pasi = pasi.map { ($0.titlu, $0.detaliu) }; self.titlu = titlu; _eroare = eroare }
@@ -164,7 +164,7 @@ struct PasiBifati: View {
 
 struct InventarView: View {
     let an: Int
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var ciorna: Inventar?
     @State private var banca = ""
     @State private var numerar = ""

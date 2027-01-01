@@ -147,7 +147,7 @@ enum CumFac {
 }
 
 struct CumFacView: View {
-    @Environment(Depozit.self) private var depozit
+    @Environment(\.depozit) private var depozit
     @State private var cauta = ""
     var body: some View {
         let real = depozit.evidenta?.profil.regim != .norma
@@ -166,9 +166,9 @@ struct CumFacView: View {
 
 struct SubiectView: View {
     let subiect: Subiect
-    @Environment(Drum.self) private var drum
-    @Environment(Depozit.self) private var depozit
-    @Environment(Abonament.self) private var abonament
+    @Environment(\.drum) private var drum
+    @Environment(\.depozit) private var depozit
+    @Environment(\.abonament) private var abonament
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -224,9 +224,9 @@ struct PasiView: View {
 /// Ce are de făcut utilizatorul acum, dedus din datele lui.
 struct DeFacut: View {
     let evidenta: Evidenta
-    @Environment(Depozit.self) private var depozit
-    @Environment(Abonament.self) private var abonament
-    @Environment(Drum.self) private var drum
+    @Environment(\.depozit) private var depozit
+    @Environment(\.abonament) private var abonament
+    @Environment(\.drum) private var drum
     @State private var operatiune: IdOperatiune?
 
     var body: some View {
