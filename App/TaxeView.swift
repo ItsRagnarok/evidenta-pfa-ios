@@ -11,7 +11,7 @@ struct TaxeView: View {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if let t = e.taxe(an: d.an), let r = ReguliFiscale.pentru(d.an) { continut(e, t, r, d.an) } else { lipsa(d.an) }
+                        if let t = e.taxe(an: d.an), let r = ReguliFiscale.pentru(d.an) { continut(e, t, r, d.an) } else { LipsescTaxele(an: d.an).padding(.top, 60); DocumenteleAnului(evidenta: e, an: d.an); Cartela { RandVerificare(linie: false) } }
                     }.padding(16)
                 }
                 .background(Color.fond).scrollDismissesKeyboard(.interactively)
@@ -33,12 +33,14 @@ struct TaxeView: View {
         Cartela {
             NavigationLink { DeclaratieView(an: an) } label: { Rand("Declarația unică", "Valorile de copiat, pas cu pas", simbol: "doc.text", sageata: true).randCartela(linie: false) }.buttonStyle(.plain).accessibilityIdentifier("Declarația unică")
             NavigationLink { TermeneView() } label: { Rand("Termene", urmatorul(e), simbol: "calendar", nuanta: urgent(e) ? .urgent : .pal, sageata: true).randCartela() }.buttonStyle(.plain).accessibilityIdentifier("Termene")
+            RandVerificare()
         }
+        DocumenteleAnului(evidenta: e, an: an)
         Cartela {
             TitluCartela("Praguri pe \(String(an))")
             VStack(spacing: 16) { ForEach(e.toatePragurile(an: an)) { x in RandPrag(titlu: x.titlu, procent: x.procent, detaliu: x.detaliu, parte: x.parte) } }.padding(.horizontal, 18).padding(.bottom, 16)
         }
-        if e.profil.regim == .real { CeArFiDaca(evidenta: e, taxe: t, an: an) }
+        if e.regim(an: an) == .real { CeArFiDaca(evidenta: e, taxe: t, an: an) }
         CumIeseCalculul(evidenta: e, situatie: s, taxe: t, an: an)
         Avertisment("Fiecare taxă e rotunjită la leu. Estimare după regulile din \(String(an))\(r.provizorii ? ", încă provizorii" : ""). Verifică înainte să depui.").padding(.horizontal, 6)
     }
@@ -51,7 +53,7 @@ struct TaxeView: View {
     private func urmatorul(_ e: Evidenta) -> String {
         guard let x = deFacut(e) else { return "Toate sunt făcute" }
         let z = x.data.numar - depozit.azi.numar
-        if z < 0 { return "\(x.fel.scurt): termenul a trecut" }
+        if z < 0 { return x.fel == .inventar ? "Inventarul pe \(x.data.an) e de făcut" : "\(x.fel.scurt): termenul a trecut" }
         return "Următorul e \(z == 0 ? "azi" : z == 1 ? "mâine" : "peste \(zile(z))"), \(x.fel.scurt)"
     }
     private func salariu(_ r: ReguliFiscale, _ an: Int) -> some View {
@@ -63,13 +65,38 @@ struct TaxeView: View {
             }.padding(18)
         }
     }
-    private func lipsa(_ an: Int) -> some View {
+}
+
+/// Nu se pot socoti taxele anului: lipsește norma sau nu avem regulile lui.
+private struct LipsescTaxele: View {
+    let an: Int
+    @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
+    var body: some View {
         let reguli = ReguliFiscale.pentru(an) != nil
-        return ContentUnavailableView {
+        ContentUnavailableView {
             Label(reguli ? "Lipsește norma pe \(String(an))" : "Nu avem regulile pentru \(String(an))", systemImage: "percent")
         } description: { Text(reguli ? "Adaug-o din Setări, la Activitatea." : "Actualizează aplicația când apar.") } actions: {
-            if reguli { Button("Deschide Setările") { drum.foaie = .setari }.buttonStyle(StilButon(.plin, intins: false)) }
-        }.padding(.top, 60)
+            // Setările cer norma anului ales, deci se alege întâi anul acesta.
+            if reguli { Button("Deschide Setările") { depozit.an = an; drum.apoi { drum.foaie = .setari } }.buttonStyle(StilButon(.plin, intins: false)) }
+        }
+    }
+}
+/// Ce se păstrează cu actele unui an încheiat. La termene stau doar o vreme; aici rămân.
+private struct DocumenteleAnului: View {
+    let evidenta: Evidenta, an: Int
+    @Environment(\.depozit) private var depozit
+    var body: some View {
+        let t = an < depozit.azi.an ? evidenta.termene(anVenit: an).filter { $0.fel == .inventar || $0.fel == .evidentaFiscala }.sorted { $0.data < $1.data } : []
+        if !t.isEmpty {
+            Cartela {
+                TitluCartela("Documentele anului \(String(an))")
+                ForEach(t, id: \.cheie) { x in
+                    let gata = evidenta.esteGata(x)
+                    NavigationLink { GhidTermen(termen: x) } label: { Rand(x.fel == .inventar ? "Inventarul" : x.fel.titlu, gata ? "Făcut. Îl poți scoate oricând din nou" : "Îl faci PDF și îl păstrezi", simbol: x.fel == .inventar ? "archivebox" : "tablecells", nuanta: gata ? .bine : .pal, sageata: true).randCartela() }.buttonStyle(.plain).accessibilityIdentifier("document-\(x.cheie)")
+                }
+            }
+        }
     }
 }
 
@@ -132,7 +159,7 @@ private struct CumIeseCalculul: View {
         }
     }
     private var randuri: [R] {
-        let e = evidenta, s = situatie, t = taxe, real = e.profil.regim == .real
+        let e = evidenta, s = situatie, t = taxe, real = e.regim(an: an) == .real
         var l: [R] = []
         if real {
             l += [R(id: "Venit încasat", suma: s.venitBrut), R(id: "Cheltuieli scăzute", suma: s.cheltuieliDeductibile, minus: true), R(id: "Venit net", suma: s.venitNet, tare: true)]
@@ -155,7 +182,7 @@ struct DeclaratieView: View {
     @State private var eroare: String?
     var body: some View {
         if let e = depozit.evidenta, let t = e.taxe(an: an) {
-            let s = e.situatie(an: an), real = e.profil.regim == .real, termen = depozit.termene.first { $0.fel == .d212 && $0.data.an == an + 1 }
+            let s = e.situatie(an: an), real = e.regim(an: an) == .real, termen = depozit.termene.first { $0.fel == .d212 && $0.data.an == an + 1 }
             List {
                 Section { total(t.total) }
                 Group {
@@ -165,12 +192,15 @@ struct DeclaratieView: View {
                 }.listRowBackground(Color.card)
                 Section { Avertisment("Apasă pe o valoare ca să o copiezi. Denumirile pot fi altele în formularul pentru \(String(an)). Sumele sunt rotunjite la leu aici; cele exacte sunt în Taxe.").listRowBackground(Color.clear) }
             }
-            .fondulListei().navigationTitle("Declarația unică").navigationBarTitleDisplayMode(.inline)
+            .fondulListei().navigationTitle("Declarația unică").navigationSubtitle("Pentru \(String(an))").navigationBarTitleDisplayMode(.inline)
             .baraJos {
                 Link(destination: URL(string: "https://spv.anaf.ro")!) { Label("SPV", systemImage: "arrow.up.right.square") }.buttonStyle(StilButon(.contur)).frame(maxWidth: termen == nil ? .infinity : 130)
                 if let x = termen { let g = e.esteGata(x); ButonPlin(g ? "Depusă" : "Am depus-o", "checkmark", fel: g ? .contur : .plin) { bifeaza(x, !g) } }
             }
             .alertaEroare($eroare)
+        } else {
+            LipsescTaxele(an: an).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.fond)
+                .navigationTitle("Declarația unică").navigationSubtitle("Pentru \(String(an))").navigationBarTitleDisplayMode(.inline)
         }
     }
     private func total(_ b: Bani) -> some View {

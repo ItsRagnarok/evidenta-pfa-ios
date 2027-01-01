@@ -107,7 +107,7 @@ enum CumFac {
                 "Alege sistemul în Declarația unică. Opțiunea pentru sistem real ține 2 ani și se prelungește singură.",
                 "Ca să revii la normă, bifezi asta în declarație după cei 2 ani.",
                 "Dacă ai încasat peste 25.000 euro într-un an, anul următor treci obligatoriu la sistem real.",
-                "Schimbă apoi sistemul și în aplicație, din Setări."],
+                "Schimbă apoi sistemul și în aplicație, din Setări, și alege din ce an. Anii dinainte rămân cum erau."],
                 sursa: "ANAF, ghidul pentru activități independente; Codul fiscal, art. 69"),
         ]),
         GrupaGhid(titlu: "Situații speciale", subiecte: [
@@ -120,7 +120,7 @@ enum CumFac {
                 sursa: "Codul fiscal, art. 310 și 316; OG 22/2025", linkuri: [spv], formulare: ["700"]),
             Subiect(id: "greseala", titlu: "Am greșit ceva", simbol: "arrow.uturn.backward", cand: "Imediat ce observi.", pasi: [
                 "În registru, luna deschisă: apeși pe operațiune și o corectezi.",
-                "În registru, luna închisă: o stornezi și o scrii din nou, corect.",
+                "În registru, luna închisă: o stornezi și o scrii din nou, corect, sau deschizi luna din nou, de la Acțiuni.",
                 "Factură greșită: emiți o factură de stornare și una corectă, apoi le trimiți în e-Factura.",
                 "Declarație greșită: depui aceeași declarație din nou, bifând „rectificativă”, cu toate sumele corecte.",
                 "Dacă iese mai mult de plată, plătești imediat diferența. Dobânzile cresc cu fiecare zi."],
@@ -150,7 +150,7 @@ struct CumFacView: View {
     @Environment(\.depozit) private var depozit
     @State private var cauta = ""
     var body: some View {
-        let real = depozit.evidenta?.profil.regim != .norma
+        let real = depozit.evidenta?.regim(an: depozit.azi.an) != .norma
         let g = CumFac.grupe.map { GrupaGhid(titlu: $0.titlu, subiecte: $0.subiecte.filter { (real || !$0.doarReal) && $0.contine(cauta) }) }.filter { !$0.subiecte.isEmpty }
         List {
             ForEach(g) { x in
@@ -228,12 +228,13 @@ struct DeFacut: View {
     @Environment(\.abonament) private var abonament
     @Environment(\.drum) private var drum
     @State private var operatiune: IdOperatiune?
+    @State private var verifica = false
 
     var body: some View {
-        let e = evidenta, azi = depozit.azi, fara = depozit.faraFactura
+        let e = evidenta, azi = depozit.azi, fara = depozit.faraFactura, gresite = depozit.deVerificat
         let luna = azi.zi >= 5 ? e.lunaDeInchis(azi: azi) : nil
         let brut = e.situatie(an: azi.an).venitBrut, tva = brut >= Praguri.tva.procent(80)
-        let cate = [!depozit.netrimise.isEmpty, tva, !fara.isEmpty, luna != nil].filter { $0 }.count
+        let cate = [!depozit.netrimise.isEmpty, tva, gresite > 0, !fara.isEmpty, luna != nil].filter { $0 }.count
         Cartela {
             TitluCartela("De făcut") { if cate > 0 { Chip(String(cate)) } }
             if cate == 0 { Text("Nimic acum. Totul e la zi.").foregroundStyle(Color.stins).randCartela() }
@@ -241,12 +242,17 @@ struct DeFacut: View {
             if tva, let s = CumFac.subiect("tva") {
                 NavigationLink { SubiectView(subiect: s) } label: { desen(brut >= Praguri.tva ? "Ai trecut de plafonul de TVA" : "Te apropii de plafonul de TVA", "\(brut.lei) din \(Praguri.tva.lei) lei", s.simbol, brut >= Praguri.tva) }.buttonStyle(.plain).accessibilityIdentifier("defacut-tva")
             }
+            if gresite > 0 {
+                Button { verifica = true } label: { desen("De verificat în registru", numarat(gresite, "Un lucru de văzut", "lucruri de văzut"), "checklist", false) }.buttonStyle(.plain).accessibilityIdentifier("defacut-verificare")
+            }
             if let o = fara.first { faraFactura(o, fara.count) }
             if let luna {
                 Button { drum.registru(luna.an, luna.luna) } label: { desen("Închide luna \(Zi.luni[luna.luna - 1])", "După ce ai verificat-o", "lock", false) }.buttonStyle(.plain).accessibilityIdentifier("defacut-lunar")
             }
         }
         .sheet(item: $operatiune) { OperatiuneView(id: $0.id) }
+        // Nu e legat de rând: după ultima reparație rândul dispare, iar ecranul rămâne.
+        .navigationDestination(isPresented: $verifica) { VerificareView() }
     }
     /// O singură factură se deschide direct; mai multe, în lista celor netrimise.
     @ViewBuilder private func netrimise(_ f: FacturaNetrimisa, _ azi: Zi) -> some View {

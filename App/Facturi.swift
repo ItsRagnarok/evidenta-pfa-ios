@@ -147,15 +147,34 @@ struct FacturiView: View {
         case .deIncasat, .netrimise, .incasate: dupa == nil ? "Nicio factură aici" : "Nicio factură aici, printre cele încărcate. Apasă Arată mai multe."
         }
     }
-    @ViewBuilder private var dinOblio: some View {
-        let o = depozit.deIncasat.filter { !$0.id.hasPrefix("tc-") }
-        Section(f?.gata == true ? "De încasat din Oblio" : "Din Oblio") {
-            if o.isEmpty { Label(depozit.facturi == nil ? "Facturile din Oblio nu au venit încă" : "Toate facturile din Oblio sunt plătite", systemImage: depozit.facturi == nil ? "clock" : "checkmark.circle") }
-            ForEach(o) { x in NavigationLink { FacturaView(id: x.id) } label: { RandDeIncasat(f: x, azi: depozit.azi) }.accessibilityIdentifier("factura-\(x.id)") }
+    /// Facturile din Oblio care nu au ajuns în SPV, plătite sau nu: cele numărate pe Acasă.
+    private var netrimiseOblio: some View {
+        let n = depozit.netrimise.filter { !$0.id.hasPrefix("tc-") }
+        return Section(f?.gata == true ? "Netrimise din Oblio" : "Netrimise în SPV") {
+            if n.isEmpty { Label(depozit.facturi == nil ? "Facturile din Oblio nu au venit încă" : "Toate facturile din Oblio sunt trimise", systemImage: depozit.facturi == nil ? "clock" : "checkmark.circle") }
+            ForEach(n) { x in
+                NavigationLink { FacturaView(id: x.id) } label: {
+                    Rand(x.client, x.document) { Chip(x.termen < depozit.azi ? "Termenul a trecut pe \(x.termen.scurt(depozit.azi))" : "De trimis până pe \(x.termen.scurt(depozit.azi))", x.termen < depozit.azi ? .urgent : .atentie).padding(.top, 3) }
+                }.accessibilityIdentifier("netrimisa-\(x.id)")
+            }
         }.listRowBackground(Color.card)
+    }
+    @ViewBuilder private var dinOblio: some View {
+        // Cine are doar Oblio nu are filtrele facturilor făcute aici, dar tot poate avea facturi netrimise.
+        if f?.gata != true, !depozit.netrimise.isEmpty || drum.filtru == .netrimise {
+            Section { Filtre(toate: [FiltruFacturi.toate, .netrimise].map { (id: $0, nume: $0.nume) }, ales: Binding(get: { drum.filtru == .netrimise ? .netrimise : .toate }, set: { drum.filtru = $0 })) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+        }
+        if drum.filtru == .netrimise { netrimiseOblio } else { neplatiteOblio }
         if f?.gata != true, depozit.cont.pornit {
             Section { NavigationLink { DateFacturareView() } label: { Rand("Facturează direct din ȚinCont", "Clienții din Oblio se aduc cu o apăsare", simbol: "sparkles") } } footer: { Text("Cu o serie nouă, fără alt program.") }.listRowBackground(Color.card)
         }
+    }
+    private var neplatiteOblio: some View {
+        let o = depozit.deIncasat.filter { !$0.id.hasPrefix("tc-") }
+        return Section(f?.gata == true ? "De încasat din Oblio" : "Din Oblio") {
+            if o.isEmpty { Label(depozit.facturi == nil ? "Facturile din Oblio nu au venit încă" : "Toate facturile din Oblio sunt plătite", systemImage: depozit.facturi == nil ? "clock" : "checkmark.circle") }
+            ForEach(o) { x in NavigationLink { FacturaView(id: x.id) } label: { RandDeIncasat(f: x, azi: depozit.azi) }.accessibilityIdentifier("factura-\(x.id)") }
+        }.listRowBackground(Color.card)
     }
 }
 
@@ -252,9 +271,9 @@ private struct PlatiLista: View {
     @State private var toate: Set<String> = []
     var body: some View {
         if let p = primite, let e = depozit.evidenta {
-            let x = FacturiSiPlati(registru: e.registru, facturi: depozit.deIncasat, primite: p, azi: depozit.azi) { depozit.areDocument($0) }
+            let x = FacturiSiPlati(registru: e.registru, facturi: depozit.deIncasat, primite: p, azi: depozit.azi, bineAsa: { e.eVerificat("document-\($0)") }) { depozit.areDocument($0) }
             Group {
-                if x.totulSePotriveste { Section { ContentUnavailableView("Totul se potrivește", systemImage: "checkmark.circle", description: Text("Nicio factură neplătită și nicio mișcare fără factură în ultimele 12 luni.")) } }
+                if x.totulSePotriveste { Section { ContentUnavailableView("Totul se potrivește", systemImage: "checkmark.circle", description: Text("Nicio factură neplătită și nicio plată fără factură.")) } }
                 parte("De primit", x.totalDePrimit, .cobalt, .white, x.dePrimit) { f in dePrimit(f) }
                 parte("De plătit", x.totalDePlatit, .portocaliu, .cerneala, x.dePlatit) { f in dePlatit(f, x.parPlatite.contains(f.id)) }
                 parte("Încasări fără factură", x.totalIncasariFara, .palid, .scris, x.incasariFara) { o in incasare(o) }

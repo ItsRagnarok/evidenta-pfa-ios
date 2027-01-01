@@ -11,8 +11,30 @@ extension EroareExtras: @retroactive LocalizedError {
     }
 }
 
+/// Ce a intrat acum în registru dintr-un import, ca omul să vadă unde e.
+struct Adus { let text: String, luna: Zi }
+extension Depozit {
+    /// Face importul și spune câte operațiuni au intrat și pe ce zile; `nil` dacă erau toate deja acolo.
+    func adu(_ una: String, _ multe: String, _ f: (inout Evidenta) throws -> Void) throws -> Adus? {
+        let inainte = Set(evidenta?.registru.operatiuni.map(\.id) ?? [])
+        try modifica(f)
+        let noi = (evidenta?.registru.operatiuni ?? []).filter { !inainte.contains($0.id) }.map(\.data)
+        guard let a = noi.min(), let b = noi.max() else { return nil }
+        return Adus(text: "Am adăugat \(numarat(noi.count, una, multe)), \(Zi.interval(a, b))", luna: b)
+    }
+}
+extension Zi {
+    /// „1–31 decembrie 2026”, „3 noiembrie – 22 decembrie 2026”.
+    static func interval(_ a: Zi, _ b: Zi) -> String {
+        if a == b { return a.text }
+        if a.an == b.an, a.luna == b.luna { return "\(a.zi)–\(b.text)" }
+        return (a.an == b.an ? "\(a.zi) \(a.numeLuna)" : a.text) + " – " + b.text
+    }
+}
+
 struct ExtrasView: View {
     @Environment(\.depozit) private var depozit
+    @Environment(\.drum) private var drum
     @Environment(\.dismiss) private var inchide
     @State private var propuneri: [PropunereExtras] = []
     @State private var alese: Set<String> = []
@@ -21,6 +43,7 @@ struct ExtrasView: View {
     @State private var eroare: String?
     @State private var lucreaza = false
     @State private var ramas: String?
+    @State private var adus: Adus?
     @State private var fisier = ""
 
     /// Mișcările noi despre care nu știm ce sunt, până alege omul.
@@ -35,10 +58,10 @@ struct ExtrasView: View {
                     do { let u = try r.get(); Task { do { try await citeste(u) } catch { eroare = error.localizedDescription } } } catch { eroare = error.localizedDescription }
                 }
                 .alerta("Extras bancar", $eroare)
-                .background { Color.clear.alert("Mai e un pas", isPresented: Binding(get: { ramas != nil }, set: { if !$0 { ramas = nil } })) { Button("Am înțeles") { inchide() } } message: { Text(ramas ?? "") } }
+                .background { Color.clear.alert("Mai e un pas", isPresented: Binding(get: { ramas != nil }, set: { if !$0 { ramas = nil } })) { Button("Am înțeles") { gata() } } message: { Text(ramas ?? "") } }
         }
         .sheet(item: Binding(get: { modificata.flatMap { m in propuneri.first { $0.id == m } } }, set: { modificata = $0?.id })) { p in
-            if let i = propuneri.firstIndex(where: { $0.id == p.id }) { ModificaLinie(propunere: $propuneri[i], facturi: libere(p)) { alese.insert(p.id); modificata = nil }.presentationDetents([.fraction(0.7), .large]).presentationDragIndicator(.visible) }
+            if let i = propuneri.firstIndex(where: { $0.id == p.id }) { ModificaLinie(propunere: $propuneri[i], facturi: libere(p), laNorma: laNorma(p)) { alese.insert(p.id); modificata = nil }.presentationDetents([.fraction(0.7), .large]).presentationDragIndicator(.visible) }
         }
         .interactiveDismissDisabled(!propuneri.isEmpty)
         #if DEBUG
@@ -108,7 +131,7 @@ struct ExtrasView: View {
         case .noua:
             if neclara(p) { HStack(spacing: 4) { Text(p.estePlata ? "Alege categoria" : "Alege ce este"); Image(systemName: "chevron.right").font(.caption.weight(.bold)) }.font(.subheadline.weight(.bold)).foregroundStyle(Color.atentie) }
             else if p.seLeaga { Chip("Plătește factura \(p.factura?.document ?? "")", .pal) }
-            else { Chip(p.estePlata ? p.categorie.nume + (p.categorie == .auto ? ", 50%" : p.categorie.cereProcent && p.procent < 100 ? ", \(p.procent)%" : "") : p.esteVenit ? "Venit din activitate" : "Bani puși de tine", .neutru) }
+            else { Chip(p.estePlata ? p.categorie.nume + (laNorma(p) ? "" : p.categorie == .auto ? ", 50%" : p.categorie.cereProcent && p.procent < 100 ? ", \(p.procent)%" : "") : p.esteVenit ? "Venit din activitate" : "Bani puși de tine", .neutru) }
         case .inRegistru: Chip("Deja importată", .neutru)
         case .seamana: Chip("Pare să fie deja în registru", .atentie)
         case .lunaInchisa: Chip("Luna este închisă", .neutru)
@@ -116,6 +139,7 @@ struct ExtrasView: View {
         }
     }
 
+    private func laNorma(_ p: PropunereExtras) -> Bool { depozit.evidenta?.regim(an: p.linie.data.an) == .norma }
     /// Facturile care pot fi plătite prin încasarea asta și nu sunt legate de alta.
     private func libere(_ p: PropunereExtras) -> [FacturaDeIncasat] {
         depozit.deIncasat.filter { f in f.inLei && f.dinRegistru == nil && f.rest >= p.linie.suma && !propuneri.contains { $0.id != p.id && $0.factura?.id == f.id } }
@@ -131,19 +155,23 @@ struct ExtrasView: View {
     private func pregateste(_ t: String) async throws {
         let l = try ExtrasBancar.citeste(t)
         // Fără Oblio sau fără internet, extrasul merge ca înainte, doar că nu leagă facturile.
-        if depozit.proprii == nil { do { try await depozit.iaFacturare(); try await depozit.reiaProprii() } catch {} }
-        if depozit.facturi == nil { try? await depozit.reiaFacturi() }
+        await depozit.aduFacturile()
         guard let e = depozit.evidenta else { return }
         propuneri = ReguliExtras.propuneri(l, evidenta: e, deIncasat: depozit.deIncasat)
         alese = Set(propuneri.filter { $0.stare == .noua && $0.sigura }.map(\.id))
     }
     private func importa() {
         let a = propuneri.filter { alese.contains($0.id) }
-        do { try depozit.modifica { try $0.importaExtras(a) } } catch { eroare = error.localizedDescription; return }
+        do { adus = try depozit.adu("o mișcare", "mișcări") { try $0.importaExtras(a) } } catch { eroare = error.localizedDescription; return }
         let l = IncasareOblio.din(a)
-        guard !l.isEmpty else { inchide(); return }
+        guard !l.isEmpty else { gata(); return }
         lucreaza = true
-        Task { let m = await depozit.marcheaza(l); lucreaza = false; if let m { ramas = m } else { inchide() } }
+        Task { let m = await depozit.marcheaza(l); lucreaza = false; if let m { ramas = m } else { gata() } }
+    }
+    /// Registrul se deschide pe luna celei mai noi mișcări, oricare ar fi luna de azi.
+    private func gata() {
+        if let a = adus { drum.registru(a.luna.an, a.luna.luna, spune: a.text) }
+        inchide()
     }
 
     #if DEBUG
@@ -158,7 +186,7 @@ struct ExtrasView: View {
 /// Ce este o mișcare din extras: categoria plății sau felul încasării.
 private struct ModificaLinie: View {
     @Binding var propunere: PropunereExtras
-    let facturi: [FacturaDeIncasat]
+    let facturi: [FacturaDeIncasat], laNorma: Bool
     let gata: () -> Void
     var body: some View {
         NavigationStack {
@@ -178,8 +206,8 @@ private struct ModificaLinie: View {
         }
     }
     @ViewBuilder private var plata: some View {
-        if propunere.categorie.cereProcent { Section { Stepper("Pentru activitate: \(String(propunere.procent))%", value: $propunere.procent, in: 0...100, step: 5) }.listRowBackground(Color.card) }
-        Section { ForEach(Categorie.allCases, id: \.self) { c in alegere(c.nume, efectul(c), c.simbol, propunere.categorie == c) { propunere.categorie = c }.accessibilityIdentifier("categorie-\(c.rawValue)") } } footer: { Text(propunere.categorie.explicatie(suma: propunere.linie.suma.fara)) }
+        if propunere.categorie.cereProcent, !laNorma { Section { Stepper("Pentru activitate: \(String(propunere.procent))%", value: $propunere.procent, in: 0...100, step: 5) }.listRowBackground(Color.card) }
+        Section { ForEach(Categorie.allCases, id: \.self) { c in alegere(c.nume, efectul(c), c.simbol, propunere.categorie == c) { propunere.categorie = c }.accessibilityIdentifier("categorie-\(c.rawValue)") } } footer: { Text(laNorma ? "La normă, cheltuielile nu scad taxele." : propunere.categorie.explicatie(suma: propunere.linie.suma.fara)) }
         Section { Picker("Furnizor din", selection: $propunere.origine) { Text("România").tag(Origine.romania); Text("UE").tag(Origine.ue); Text("Afara UE").tag(Origine.afaraUE) } }.listRowBackground(Color.card)
     }
     @ViewBuilder private var incasare: some View {
@@ -196,19 +224,20 @@ private struct ModificaLinie: View {
             } footer: { Text("Încasarea ia numărul facturii, iar factura se marchează plătită.") }.listRowBackground(Color.card)
         }
     }
-    private func efectul(_ c: Categorie) -> String {
-        switch c.fel(suma: propunere.linie.suma.fara) {
+    private func efectul(_ c: Categorie) -> String? {
+        if laNorma { return nil }
+        return switch c.fel(suma: propunere.linie.suma.fara) {
         case .cheltuiala(.autoMixt): "Se scade jumătate"
         case .cheltuiala(.protocolLimitat): "Se scade în limita de protocol"
         case .plataNedeductibila: c == .echipament ? "Se scade treptat, prin amortizare" : "Nu se scade"
         default: c.cereProcent ? "Alegi cât e pentru activitate" : "Se scade tot"
         }
     }
-    private func alegere(_ t: String, _ d: String, _ s: String, _ ales: Bool, _ f: @escaping () -> Void) -> some View {
+    private func alegere(_ t: String, _ d: String?, _ s: String, _ ales: Bool, _ f: @escaping () -> Void) -> some View {
         Button(action: f) {
             HStack(spacing: 13) {
                 Patrat(simbol: s, nuanta: ales ? .plin : .neutru, latura: 40)
-                VStack(alignment: .leading, spacing: 2) { Text(t).font(.body.weight(.semibold)).foregroundStyle(Color.scris); Text(d).font(.subheadline).foregroundStyle(Color.stins) }.multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 2) { Text(t).font(.body.weight(.semibold)).foregroundStyle(Color.scris); if let d { Text(d).font(.subheadline).foregroundStyle(Color.stins) } }.multilineTextAlignment(.leading)
                 Spacer(minLength: 4); if ales { Image(systemName: "checkmark.circle").font(.title2).foregroundStyle(Color.accent) }
             }.contentShape(.rect)
         }.buttonStyle(.plain).listRowBackground(ales ? Color.palid : Color.card).accessibilityAddTraits(ales ? .isSelected : [])

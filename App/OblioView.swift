@@ -5,6 +5,7 @@ struct OblioView: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
     @Environment(\.scenePhase) private var faza
+    @Environment(\.drum) private var drum
     @State private var cont: ContOblio?
     @State private var email = ""
     @State private var cheie = ""
@@ -169,7 +170,12 @@ struct OblioView: View {
     private func arata(_ f: [FacturaOblio]) { let r = citeste(f); rezultat = r; alese = Set(r.propuneri.filter { $0.stare == .noua }.map(\.id)) }
     private func importa() {
         guard let r = rezultat else { return }
-        do { try depozit.modifica { try $0.importa(r.propuneri.filter { alese.contains($0.id) }) }; depozit.oblioVazut(); inchide() }
+        do {
+            let a = try depozit.adu("o încasare", "încasări") { try $0.importa(r.propuneri.filter { alese.contains($0.id) }) }
+            depozit.oblioVazut()
+            if let a { drum.registru(a.luna.an, a.luna.luna, spune: a.text) }
+            inchide()
+        }
         catch { eroare = error.localizedDescription }
     }
     private func deconecteaza() {

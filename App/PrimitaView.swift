@@ -7,6 +7,7 @@ struct PrimitaView: View {
     let id: String
     @Environment(\.depozit) private var depozit
     @Environment(\.abonament) private var abonament
+    @Environment(\.drum) private var drum
     @State private var l = Lucru()
     @State private var f: FacturaPrimita?
     @State private var plata: Trecere?
@@ -39,7 +40,7 @@ struct PrimitaView: View {
         .toolbar(.hidden, for: .tabBar)
         .quickLookPreview($pdf)
         .task { l.fa { try await ia() } }
-        .sheet(item: $plata, onDismiss: { l.fa { try await ia() } }) { t in AdaugaView(factura: t.factura, pdf: t.pdf, modifica: t.veche, categorie: t.categorie) }
+        .sheet(item: $plata, onDismiss: { drum.inchisa(); l.fa { try await ia() } }) { t in AdaugaView(factura: t.factura, pdf: t.pdf, modifica: t.veche, categorie: t.categorie) }
         .background { Color.clear.sheet(isPresented: $oferta) { OfertaView() } }
         .background { Color.clear.sheet(item: $original) { FoaieTrimitere(adresa: $0.adresa).presentationDetents([.medium, .large]) } }
     }

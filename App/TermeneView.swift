@@ -29,9 +29,15 @@ extension Termen {
     func detaliu(_ e: Evidenta) -> String {
         switch fel {
         case .d212: return e.taxe(an: data.an - 1).map { $0.total > .zero ? "\($0.total.text) lei, prin SPV" : "Se depune prin SPV" } ?? fel.detaliu
+        // Doi ani la rând pot fi amândoi în listă.
+        case .inventar: return "\(fel.detaliu) pe \(data.an)"
         default: return e.detaliuTVA(self) ?? fel.detaliu
         }
     }
+}
+extension Termen {
+    /// Inventarul se face cu extrasul din 31 decembrie, deci după ziua lui nu e întârziat, ci abia de făcut.
+    func catMaiEste(_ azi: Zi) -> String { let z = data.numar - azi.numar; return fel == .inventar && z < 0 ? "de făcut" : catMaiE(z) }
 }
 func catMaiE(_ z: Int) -> String { z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mâine" : zile(z) }
 
@@ -53,11 +59,11 @@ struct RandTermen: View {
             if gata { Patrat(simbol: "checkmark", nuanta: .neutru, latura: 50) } else { FilaZi(zi: termen.data, urgent: z <= 14) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(termen.fel.titlu).font(.body.weight(.semibold)).foregroundStyle(Color.scris)
-                Text(gata ? "Făcut" : sageata && z < 2 ? "\(mareLa(catMaiE(z))). \(termen.detaliu(evidenta))" : termen.detaliu(evidenta)).font(.subheadline).foregroundStyle(Color.stins)
+                Text(gata ? "Făcut" : sageata && z < 2 ? "\(mareLa(termen.catMaiEste(azi))). \(termen.detaliu(evidenta))" : termen.detaliu(evidenta)).font(.subheadline).foregroundStyle(Color.stins)
             }.multilineTextAlignment(.leading)
             Spacer(minLength: 6)
             if sageata { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.stins).accessibilityHidden(true) }
-            else if !gata, z <= 60 { Chip(catMaiE(z), z <= 3 ? .urgent : z <= 14 ? .atentie : .neutru) }
+            else if !gata, z <= 60 { Chip(termen.catMaiEste(azi), z <= 3 ? .urgent : z <= 14 ? .atentie : .neutru) }
         }.contentShape(.rect).accessibilityElement(children: .combine)
     }
 }

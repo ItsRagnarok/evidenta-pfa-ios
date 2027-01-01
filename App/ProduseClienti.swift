@@ -128,11 +128,8 @@ struct ClientiView: View {
     /// Cât i s-a facturat fiecăruia se adună din facturile emise, cel mult ultima mie.
     private func ia() async throws {
         let r: ListaClienti = try await depozit.cont.api("GET", "/facturare/clienti"); p = r.clienti
-        var f: [DocumentFactura] = [], d: String?
-        repeat {
-            let x: DocumentFactura.Lista = try await depozit.cont.api("GET", "/facturi?tip=factura" + (d.map { "&dupa=" + ($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") } ?? ""))
-            f += x.facturi; d = x.facturi.isEmpty ? nil : x.dupa
-        } while d != nil && f.count < 1_000
+        var f: [DocumentFactura] = []
+        _ = try await depozit.toateFacturile { f = $0 }
         facturi = Dictionary(grouping: f) { Self.cheia($0.cui ?? "", $0.client) }
     }
     private func rand(_ y: ParteFactura) -> some View {
