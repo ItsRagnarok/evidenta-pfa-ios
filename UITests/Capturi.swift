@@ -73,11 +73,13 @@ final class Capturi: XCTestCase {
     }
     /// Cel mai depărtat de fond pixel din colțul cu ora.
     private func oraAlba() -> Bool {
-        guard let i = XCUIScreen.main.screenshot().image.cgImage?.cropping(to: CGRect(x: 90, y: 50, width: 150, height: 70)) else { return false }
+        guard let tot = XCUIScreen.main.screenshot().image.cgImage, let i = tot.cropping(to: CGRect(x: 150, y: 75, width: 150, height: 50)) else { return false }
         let w = i.width, h = i.height; var p = [UInt8](repeating: 0, count: w * h * 4)
         guard let c = CGContext(data: &p, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-        c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h)); let l = stride(from: 0, to: p.count, by: 4).map { (Int(p[$0]) + Int(p[$0 + 1]) + Int(p[$0 + 2])) / 3 }
-        let fond = l[0]; return (l.max { abs($0 - fond) < abs($1 - fond) } ?? 0) > 200 && fond < 100
+        c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let fond = Int(p[1]); var scris = fond
+        for k in stride(from: 1, to: p.count, by: 4) { let v = Int(p[k]); if abs(v - fond) > abs(scris - fond) { scris = v } }
+        return fond < 110 && scris > 200
     }
     func testEcrane() {
         let a = porneste("-demo")
