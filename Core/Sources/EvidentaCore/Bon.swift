@@ -41,11 +41,16 @@ public struct BonCitit: Equatable, Sendable {
             let c = Self.litere(mari[i])
             return Self.sume(mari[i]).contains { $0 > .zero } && !Self.totalDeTVA(mari[i]) && c.contains("TOTAL") && c.contains { Self.cuvinteTVA.contains($0) } && (c.contains { Self.inclus.contains($0) } || mari[i].contains("CU TVA")) && !partial.contains { $0 != "TVA" && $0 != "VAT" && mari[i].contains($0) }
         }
-        for i in siguri + cuTVA + restul {
-            if cuTVA.contains(i) { total = Self.sume(mari[i]).max(); moneda = Self.moneda(mari[i]) ?? "RON"; break }
+        var unde = -1
+        for i in siguri + restul {
             guard let (s, rand) = Self.suma(mari[i]).map({ ($0, i) }) ?? (i + 1 < mari.count ? Self.suma(mari[i + 1]).map { ($0, i + 1) } : nil) else { continue }
-            total = s; moneda = Self.moneda(mari[rand]) ?? Self.moneda(mari[i]) ?? "RON"; break
+            total = s; moneda = Self.moneda(mari[rand]) ?? Self.moneda(mari[i]) ?? "RON"; unde = i; break
         }
+        // Totalul obișnuit are întâietate. Cel cu TVA contează doar când lipsește sau când stă sub un total mai mic, fără TVA. „TVA inclus în total 21,00” e TVA-ul.
+        if !siguri.contains(unde), let i = cuTVA.first(where: { i in
+            guard let c = Self.litere(mari[i]).first, !Self.cuvinteTVA.contains(c), let s = Self.sume(mari[i]).max() else { return false }
+            return total.map { i > unde && s > $0 } ?? true
+        }) { total = Self.sume(mari[i]).max(); moneda = Self.moneda(mari[i]) ?? "RON" }
         numar = mari.lazy.compactMap(Self.numar).first
         // Data emiterii înaintea altor date (scadență, perioadă).
         let emitere = mari.filter { l in ["DATE OF ISSUE", "ISSUE DATE", "INVOICE DATE", "DATE PAID", "DATA EMITERII", "DATA FACTURII"].contains { l.contains($0) } }

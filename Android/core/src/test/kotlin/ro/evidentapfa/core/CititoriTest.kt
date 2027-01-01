@@ -30,7 +30,10 @@ class BonTest {
         assertNull(tva("VAT 21.00"))
     }
     @Test fun totalulCuTVA() {
-        for ((l, t) in listOf(listOf("Total (incl. VAT) €121.00") to 12_100L, listOf("Total 100,00", "MwSt 19,00", "Total inkl. MwSt 119,00 EUR") to 11_900L, listOf("TOTAL (TVA inclus) 121,00") to 12_100L, listOf("Total cu TVA 121,00") to 12_100L, listOf("Total €121.00 (incl. 21.00% VAT €21.00)") to 12_100L, listOf("Total incl. VAT", "€121.00") to null,
+        for ((l, t) in listOf(
+            // Totalul obișnuit are întâietate, ca înainte.
+            listOf("TOTAL LEI 121,00", "TVA INCLUS IN TOTAL 21,00") to 12100L, listOf("Total EUR 121.00", "VAT included in total EUR 21.00") to 12100L, listOf("Total \$121.00", "Total includes VAT of \$21.00") to 12100L, listOf("Total amount 119.00", "Total amount includes 19% VAT: 19.00") to 11900L, listOf("Total cu TVA 21% 121,00", "Total cu TVA 11% 111,00", "TOTAL 232,00 lei") to 23200L, listOf("Total cu TVA 1.210,00", "Avans incasat 210,00", "TOTAL 1.000,00 lei") to 100000L, listOf("Total cu TVA 60,50", "Total cu TVA 60,50", "TOTAL 121,00 lei") to 12100L, listOf("TOTAL cu TVA 99,95", "Rotunjire 0,05", "TOTAL 100,00") to 10000L,
+            listOf("Total (incl. VAT) €121.00") to 12_100L, listOf("Total 100,00", "MwSt 19,00", "Total inkl. MwSt 119,00 EUR") to 11_900L, listOf("TOTAL (TVA inclus) 121,00") to 12_100L, listOf("Total cu TVA 121,00") to 12_100L, listOf("Total €121.00 (incl. 21.00% VAT €21.00)") to 12_100L, listOf("Total incl. VAT", "€121.00") to null,
             listOf("Subtotal incl. VAT 50.00", "Total 60.00") to 6_000L, listOf("Total excl. VAT 100.00", "Total 121.00") to 12_100L, listOf("Total VAT 21.00", "Total 121.00") to 12_100L, listOf("Total incl. VAT 121.00", "Amount due 21.00") to 2_100L,
             // Un cap de tabel nu e total, iar „TOTAL TVA” e doar TVA-ul.
             listOf("Denumire Cant Pret Total cu TVA", "Gazduire web 1 60,50", "Domeniu 1 60,50", "TOTAL 121,00 lei") to 12_100L, listOf("Description Qty Total (incl. VAT)", "Hosting 1 €60.50", "Backup 1 €60.50", "Total €121.00") to 12_100L,

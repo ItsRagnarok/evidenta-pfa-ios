@@ -51,13 +51,16 @@ data class BonCitit(
             val restul = mari.indices.filter { i -> "TOTAL" in mari[i] && partial.none { it in mari[i] } }
             var total: Bani? = null
             var moneda = "RON"
-            for (i in siguri + cuTVA + restul) {
-                if (i in cuTVA) { total = sume(mari[i]).max(); moneda = moneda(mari[i]) ?: "RON"; break }
+            var unde = -1
+            for (i in siguri + restul) {
                 val rand = listOf(i, i + 1).firstOrNull { it < mari.size && suma(mari[it]) != null } ?: continue
                 total = suma(mari[rand])
                 moneda = moneda(mari[rand]) ?: moneda(mari[i]) ?: "RON"
+                unde = i
                 break
             }
+            // Totalul obișnuit are întâietate. Cel cu TVA contează doar când lipsește sau când stă sub un total mai mic, fără TVA. „TVA inclus în total 21,00” e TVA-ul.
+            if (unde !in siguri) cuTVA.firstOrNull { i -> litere(mari[i]).first() !in cuvinteTVA && (total.let { it == null || i > unde && sume(mari[i]).max() > it }) }?.let { i -> total = sume(mari[i]).max(); moneda = moneda(mari[i]) ?: "RON" }
             // Data emiterii înaintea altor date (scadență, perioadă).
             val emitere = mari.filter { l -> listOf("DATE OF ISSUE", "ISSUE DATE", "INVOICE DATE", "DATE PAID", "DATA EMITERII", "DATA FACTURII").any { it in l } }
             return BonCitit(furnizor(linii, mari), cif, mari.firstNotNullOfOrNull(::numar), total, (emitere + mari).firstNotNullOfOrNull(::data), moneda, origine(mari), total?.let { tva(mari, it, moneda) })
