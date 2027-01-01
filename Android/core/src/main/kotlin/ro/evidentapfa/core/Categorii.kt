@@ -11,6 +11,8 @@ enum class Categorie(val nume: String) {
 
     /** Categoriile folosite des și în scop personal cer partea din activitate. */
     val cereProcent get() = this in setOf(telefon, utilitati, chirie, software)
+    /** La produsele din străinătate TVA-ul are alte reguli (plafon de 10.000 euro, vamă), deci nu intră în D301 și D390. */
+    val eProdus get() = this == echipament || this == materiale
 
     fun fel(suma: Bani, procent: Int = 100, autoExclusiv: Boolean = false): FelOperatiune = when (this) {
         telefon, utilitati, chirie, software -> FelOperatiune.Cheltuiala(if (procent == 100) Deducere.Integral else Deducere.ParteActivitate(procent))

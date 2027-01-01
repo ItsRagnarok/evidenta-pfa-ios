@@ -10,7 +10,27 @@ final class FacturaTests: XCTestCase {
             "VAT - Romania (21% on €5.00) €1.05", "Total €6.05", "Amount due €6.05"])
         XCTAssertEqual(b.furnizor, "Exemplu Ireland, Limited"); XCTAssertEqual(b.numar, "AB12CD34-0007")
         XCTAssertEqual(b.total, Bani(605)); XCTAssertEqual(b.moneda, "EUR")
-        XCTAssertEqual(b.data, Zi(2026, 11, 23)); XCTAssertEqual(b.origine, .ue)
+        XCTAssertEqual(b.data, Zi(2026, 11, 23)); XCTAssertEqual(b.origine, .ue); XCTAssertEqual(b.tva, Bani(105))
+    }
+    /// Aceleași rânduri ca în BonTest din Kotlin.
+    func testTVAulDePeFactura() {
+        func tva(_ l: [String]) -> Int64? { BonCitit(linii: ["Exemplu Ltd"] + l).tva?.valoare }
+        let bune: [([String], Int64)] = [
+            (["VAT - Romania (21% on €100.00) €21.00", "Total €121.00"], 2_100), (["MwSt. 19% 19,00 EUR", "Total 119,00 EUR"], 1_900), (["19% USt 19,00", "Total 119,00 EUR"], 1_900), (["IVA 22% 22,00", "Total 122,00 EUR"], 2_200),
+            (["BTW 21% 21,00", "Total 121,00 EUR"], 2_100), (["GST 10.00", "Total 110.00 USD"], 1_000), (["Sales tax $1.60", "Total $21.60"], 160), (["Taxes 8.00", "Total $108.00"], 800), (["TVA 21% 21,00", "Total 121,00"], 2_100),
+            (["Net 100.00 VAT 21.00", "Total 121.00 EUR"], 2_100), (["VAT 19% 100.00 19.00 119.00", "Total 119.00 EUR"], 1_900), (["VAT (21%)", "€21.00", "Total €121.00"], 2_100),
+            (["VAT included 21.00", "Total €121.00"], 2_100), (["Total €121.00", "Includes VAT of €21.00"], 2_100), (["VAT 27% 27.00", "Total 127.00 EUR"], 2_700),
+            (["VAT 19% 19.00", "VAT 7% 7.00", "Total VAT 26.00", "Total 226.00 EUR"], 2_600), (["VAT €21.00 (RON 107.10)", "Total €121.00"], 2_100)]
+        for (l, t) in bune { XCTAssertEqual(tva(l), t, "\(l)") }
+        for l in [["VAT 0% 0.00"], ["VAT number IE 1234567.10"], ["VAT 21.00%"], ["VAT 21%"], ["Total excl. VAT 10.00"], ["Hosting incl. VAT 12.10"], ["Tax invoice 20.10"], ["Tax date 16.12.2026"], ["Taxi 12.00"], ["VAT 28.00"], ["VAT RON 20.00"], ["VAT 19% 19.00", "VAT 7% 7.00"], ["VAT 21.00", "Reverse charge"], ["Reverse-charge: VAT 21.00"]] {
+            XCTAssertNil(tva(l + ["Total €121.00"]), "\(l)")
+        }
+        XCTAssertNil(tva(["VAT 21.00"]))
+    }
+    func testTotalulCuTVA() {
+        let l: [([String], Int64)] = [(["Total (incl. VAT) €121.00"], 12_100), (["Total 100,00", "MwSt 19,00", "Total inkl. MwSt 119,00 EUR"], 11_900), (["TOTAL (TVA inclus) 121,00"], 12_100), (["Total cu TVA 121,00"], 12_100), (["Total incl. VAT", "€121.00"], 12_100),
+            (["Subtotal incl. VAT 50.00", "Total 60.00"], 6_000), (["Total excl. VAT 100.00", "Total 121.00"], 12_100), (["Total VAT 21.00", "Total 121.00"], 12_100), (["Total incl. VAT 121.00", "Amount due 21.00"], 2_100)]
+        for (x, t) in l { XCTAssertEqual(BonCitit(linii: x).total?.valoare, t, "\(x)") }
     }
     func testFacturaSUA() {
         let b = BonCitit(linii: ["Receipt", "Receipt number 2211-9988", "Date paid Dec 3, 2026", "Example Labs, LLC", "United States", "EU372000000", "Amount paid $1,210.00"])

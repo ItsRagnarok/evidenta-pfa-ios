@@ -152,14 +152,17 @@ class TermeneEcran : Ecran() {
 /** Un termen, explicat: ce faci, unde, cu ce sume. */
 class GhidTermen(private val cheie: String) : Ecran() {
     private val t get() = termeneViitoare(S.evidenta!!).firstOrNull { it.cheie == cheie }
+    /** D301 și D390 au ecranul lor: suma, căsuțele de copiat, pașii. */
+    private val tva = t?.takeIf { it.fel == Termen.Fel.d301 || it.fel == Termen.Fel.d390 }?.let(::FormularTVA)
     override val titlu get() = t?.let { if (pc) it.fel.titlu else it.fel.scurt } ?: "Termen"
     override val inapoi = "termene"
 
     // ---- pe calculator
-    override val sub get() = t?.let { val z = it.data.numar - S.azi.numar; "Până pe ${it.data.text}. " + if (z < 0) "Termenul a trecut." else if (z == 0) "Termenul e azi." else if (z == 1) "Mai e o zi." else "Mai sunt ${zile(z)}." }
+    override val sub get() = t?.let { val z = it.data.numar - S.azi.numar; (tva?.let { x -> "${x.pentru}. " } ?: "Până pe ${it.data.text}. ") + if (z < 0) "Termenul a trecut." else if (z == 0) "Termenul e azi." else if (z == 1) "Mai e o zi." else "Mai sunt ${zile(z)}." }
     override fun Fel.actiuniPc() { val x = t ?: return; val g = S.evidenta!!.esteGata(x); bt(if (g) "Făcut" else "Am făcut tot", "check", if (g) "s" else "p") { S.fa { S.schimba { it.bifeaza(x, !g) } } } }
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val t = t ?: run { cart { gol("event", "Termenul nu mai este în listă", "Vezi termenele care urmează în Termene.") }; return }; val p = t.pasi(e)
+        tva?.let { x -> with(x) { doua2("lat-mic2", { suma(); valorile() }, { pasii(); cazuri() }) }; return }
         doua2("", { cart("Bifezi pe măsură ce faci", dreapta = { et("${pasiFacuti(t.cheie, p.size)} din ${p.size}", "b") }) { t("p", null, t.explicatie); pasiBifati(t.cheie, p) } }, { sumele(t, e); if (t.linkuri.isNotEmpty()) cart("Unde") { div("butoane2 plin2") { for (x in t.linkuri) e("a", "bt s", "href" to x.adresa, "target" to "_blank", "rel" to "noopener noreferrer") { simbol("open_in_new"); t("span", null, x.titlu) } } }; t.nota?.let { nota(it) } })
     }
 
@@ -169,21 +172,17 @@ class GhidTermen(private val cheie: String) : Ecran() {
     override fun Fel.jos() { val x = t ?: return; val g = S.evidenta!!.esteGata(x); bt(if (g) "Făcut" else "Am făcut tot", "check", if (g) "s lat" else "p lat") { S.fa { S.schimba { it.bifeaza(x, !g) } } } }
     override fun Fel.continut() {
         val e = S.evidenta!!; val t = t ?: run { cart { gol("event", "Termenul nu mai este în listă", "Vezi termenele care urmează în Termene.") }; return }; val p = t.pasi(e)
+        tva?.let { x -> with(x) { suma(); valorile(); pasii(); cazuri() }; return }
         t("p", "lamurire4", t.explicatie); cart("Bifezi pe rând", dreapta = { et("${pasiFacuti(t.cheie, p.size)} din ${p.size}", "b") }) { pasiBifati(t.cheie, p) }
         sumele(t, e); if (t.linkuri.isNotEmpty()) cart { for (x in t.linkuri) rt(x.titlu, href = x.adresa, simbol = "open_in_new", sageata = true) }; t.nota?.let { nota(it) }
     }
-    private fun Fel.sumele(t: Termen, e: Evidenta) { val an = t.anulVenitului; val (la, ll) = t.lunaDeclarata
+    private fun Fel.sumele(t: Termen, e: Evidenta) { val an = t.anulVenitului
                 when (t.fel) {
                     Termen.Fel.d212 -> e.taxe(an)?.let { x -> grup("Sumele tale, estimate") {
                         randSuma("Sănătate (CASS)", (x.cass + x.diferentaCASS).text); randSuma("Pensie (CAS)", x.cas.text); randSuma("Impozit pe venit", x.impozit.text); randSuma("De plătit", "${x.total.text} lei", tare = true)
                         randText("Valorile pentru formular", "description", sageata = true) { du("declaratie/$an") }
                     } }
-                    Termen.Fel.d301, Termen.Fel.d390 -> { val a = e.achizitiiExterne(la, ll, t.fel == Termen.Fel.d390); val baza = a.totalDe { it.suma }
-                        grup("Sumele tale, orientativ", "Calculate din ce ai plătit. În declarație treci suma de pe factură, la cursul BNR din ziua facturii, aceeași în D301 și în D390.") {
-                            for (o in a) randSuma(o.explicatie, o.suma.text, "${o.data.zi} ${o.data.lunaScurta}, ${o.document}")
-                            randSuma("Total cumpărat", baza.text, tare = true)
-                            if (t.fel == Termen.Fel.d301) randSuma("TVA de plătit, ${Praguri.cotaTVA}%", "${baza.procent(Praguri.cotaTVA).rotunjitLaLeu.text} lei", tare = true)
-                        } }
+                    Termen.Fel.d301, Termen.Fel.d390 -> { }
                     Termen.Fel.inventar -> grup(subsol = "Durează câteva minute. Ai nevoie de extrasul de cont din 31 decembrie.") { randText("Completează și fă PDF-ul", "edit_note", sageata = true) { du("inventar/$an") } }
                     Termen.Fel.evidentaFiscala -> grup("Registrul pe $an") { for (r in e.randuriEvidentaFiscala(an)) randSuma(r.text, r.valoare.text, tare = r.total); randText("Fă PDF-ul", "picture_as_pdf") { Export.evidentaFiscala(e, an) } }
                     Termen.Fel.d204 -> grup("Sumele tale") { randSuma("Venitul net al întreprinderii", e.situatie(an).venitNet.text); randSuma("Partea ta, ${e.cota}%", e.venitNetPropriu(an).text, tare = true) }
@@ -207,7 +206,7 @@ class CumFacEcran(private var ales: String? = null) : Ecran() {
             if (s != null) e("article", "cart raspuns", cheie = s.id) {
                 div("cap4") { e("span", "patrat plin3") { simbol(s.simbolul) }; div { t("h2", null, s.titlu); t("p", null, s.cand) } }; e("ol") { for (x in s.pasi) t("li", null, x) }
                 s.atentie?.let { div("atent") { simbol("warning"); t("span", null, it) } }
-                div("butoane2") { s.fapta?.let { (t, i, r) -> bt(t, i, "p", r) }; for (x in s.linkuri) e("a", "bt s", "href" to x.adresa, "target" to "_blank", "rel" to "noopener noreferrer") { simbol("open_in_new"); t("span", null, x.titlu) } }
+                div("butoane2") { s.fapta?.let { (t, i, r) -> bt(t, i, "p", r) }; for (x in s.linkuri) e("a", "bt s", "href" to x.spre, "target" to "_blank", "rel" to "noopener noreferrer") { simbol("open_in_new"); t("span", null, x.titlu) } }
                 t("small", null, "Sursa: ${s.sursa}.")
             }
         }
@@ -233,7 +232,7 @@ class SubiectEcran(id: String) : Ecran() {
         val s = s ?: return
         div("cap6") { e("span", "patrat plin3") { simbol(s.simbolul) }; t("h2", null, s.titlu); t("p", null, s.cand) }
         e("ol", "pasi4") { for (x in s.pasi) t("li", null, x) }; s.atentie?.let { div("atent") { simbol("warning"); t("span", null, it) } }
-        if (s.linkuri.isNotEmpty()) cart { for (x in s.linkuri) rt(x.titlu, href = x.adresa, simbol = "open_in_new", sageata = true) }
+        if (s.linkuri.isNotEmpty()) cart { for (x in s.linkuri) rt(x.titlu, href = x.spre, simbol = "open_in_new", sageata = true) }
         nota("Sursa: ${s.sursa}.")
     }
 }

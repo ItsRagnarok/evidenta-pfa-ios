@@ -24,6 +24,8 @@ data class BonCitit(
     /** Moneda totalului; "RON" dacă pe document nu apare alta. */
     val moneda: String = "RON",
     val origine: Origine? = null,
+    /** TVA-ul pus de furnizor, în moneda totalului; null dacă nu e clar. Se folosește doar la furnizorii din străinătate. */
+    val tva: Bani? = null,
 ) {
     companion object {
         fun dinFragmente(fragmente: List<Fragment>): BonCitit {
@@ -44,10 +46,12 @@ data class BonCitit(
             val dePlata = listOf("AMOUNT DUE", "AMOUNT PAID", "TOTAL DE PLATA", "TOTAL PLATA", "TOTAL DUE", "GRAND TOTAL")
             val partial = listOf("TVA", "VAT", "SUBTOTAL", "SUB TOTAL", "SUB-TOTAL", "TOTAL TAXE", "TOTAL TAX", "EXCLUDING", "EXCL", "FARA", "WITHOUT")
             val siguri = mari.indices.filter { i -> dePlata.any { it in mari[i] } }
+            // „Total (incl. VAT)” e chiar totalul, nu TVA-ul.
+            val cuTVA = mari.indices.filter { i -> val c = litere(mari[i]); "TOTAL" in c && c.any { it in cuvinteTVA } && (c.any { it in inclus } || "CU TVA" in mari[i]) && (partial - listOf("TVA", "VAT")).none { it in mari[i] } }
             val restul = mari.indices.filter { i -> "TOTAL" in mari[i] && partial.none { it in mari[i] } }
             var total: Bani? = null
             var moneda = "RON"
-            for (i in siguri + restul) {
+            for (i in siguri + cuTVA + restul) {
                 val rand = listOf(i, i + 1).firstOrNull { it < mari.size && suma(mari[it]) != null } ?: continue
                 total = suma(mari[rand])
                 moneda = moneda(mari[rand]) ?: moneda(mari[i]) ?: "RON"
@@ -55,7 +59,42 @@ data class BonCitit(
             }
             // Data emiterii înaintea altor date (scadență, perioadă).
             val emitere = mari.filter { l -> listOf("DATE OF ISSUE", "ISSUE DATE", "INVOICE DATE", "DATE PAID", "DATA EMITERII", "DATA FACTURII").any { it in l } }
-            return BonCitit(furnizor(linii, mari), cif, mari.firstNotNullOfOrNull(::numar), total, (emitere + mari).firstNotNullOfOrNull(::data), moneda, origine(mari))
+            return BonCitit(furnizor(linii, mari), cif, mari.firstNotNullOfOrNull(::numar), total, (emitere + mari).firstNotNullOfOrNull(::data), moneda, origine(mari), total?.let { tva(mari, it, moneda) })
+        }
+
+        private fun litere(l: String) = l.bucati { !it.isLetter() }
+        private val cuvinteTVA = setOf("VAT", "TVA", "TAX", "TAXES", "MWST", "UST", "IVA", "BTW", "GST")
+        private val inclus = setOf("INCL", "INC", "INCLUDES", "INCLUDING", "INCLUDED", "INCLUSIVE", "INKL", "INCLUS")
+        /** Rânduri care pomenesc TVA-ul, dar au altă sumă sau un număr: baza, codul firmei, titlul facturii. */
+        private val altceva = setOf("EXCL", "EXCLUDING", "EXCLUSIVE", "EX", "WITHOUT", "BEFORE", "FARA", "CU", "SUBTOTAL", "SUB", "TAXABLE", "BASE", "BAZA", "EXEMPT", "INVOICE", "DATE", "ID", "IDNR", "NUMBER", "NO", "NR", "REG", "REGISTRATION", "COD")
+        /** Sumele cu zecimale de pe un rând, de la dreapta la stânga, fără procente și fără baza din „21% on €100.00”. */
+        private fun sume(l: String): List<Bani> {
+            val r = mutableListOf<Bani>(); var i = 0
+            while (i < l.length) {
+                if (l[i] !in '0'..'9') { i++; continue }
+                var j = i; while (j < l.length && (l[j] in '0'..'9' || l[j] == '.' || l[j] == ',')) j++
+                val t = l.substring(i, j).trimEnd('.', ',')
+                if (('.' in t || ',' in t) && !l.substring(j).trimStart().startsWith("%") && !l.take(i).trimEnd { !it.isLetterOrDigit() }.endsWith(" ON")) Bani.citeste(t)?.let { r += it }
+                i = j
+            }
+            return r.reversed()
+        }
+        /** Doar când e clar: o singură sumă, de cel mult 27% din preț, cea mai mare cotă din UE. Altfel o scrie omul. */
+        private fun tva(mari: List<String>, total: Bani, moneda: String): Bani? {
+            if (mari.any { l -> val c = litere(l).joinToString(" "); "REVERSE CHARGE" in c || "TAXARE INVERSA" in c }) return null
+            fun buna(l: String) = sume(l).firstOrNull { it > Bani.zero && it.valoare * 100 <= (total - it).valoare * 27 + 100 }
+            val semne = mapOf("EUR" to "€", "GBP" to "£", "USD" to "$")
+            fun altaMoneda(l: String) = moneda(l).let { it != null && it != moneda } && moneda !in litere(l) && semne[moneda]?.let { it in l } != true
+            val gasite = mari.indices.mapNotNull { i ->
+                val c = litere(mari[i]); val k = c.indexOfFirst { it in cuvinteTVA }
+                // „VAT included 21.00” și „Includes VAT of 21.00” spun TVA-ul; „Hosting incl. VAT 12.10” spune un preț.
+                if (k < 0 || c.any { it in altceva } || c.any { it in inclus } && k != 0 && !(k == 1 && c[0] in inclus)) return@mapNotNull null
+                // Uneori suma e singură, pe rândul de dedesubt.
+                val l = if (sume(mari[i]).isEmpty() && i + 1 < mari.size && mari[i + 1].count { it.isLetter() } <= 3) mari[i + 1] else mari[i]
+                if (altaMoneda(l) || altaMoneda(mari[i])) null else buna(l)?.let { ("TOTAL" in c) to it }
+            }
+            // Mai multe cote, fără un total al lor: mai bine nimic decât o sumă greșită.
+            return gasite.filter { it.first }.ifEmpty { gasite }.map { it.second }.distinct().singleOrNull()
         }
 
         private val forme = setOf("SRL", "S.R.L", "S.R.L.", "SA", "S.A", "S.A.", "PFA", "LIMITED", "LTD", "LTD.", "INC", "INC.", "LLC", "GMBH", "B.V.", "BV", "SARL", "OU", "OÜ", "CORP", "CORP.", "PBC", "UAB")

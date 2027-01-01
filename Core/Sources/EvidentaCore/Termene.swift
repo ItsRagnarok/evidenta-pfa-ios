@@ -40,6 +40,9 @@ public enum Termene {
     /// 5 zile lucrătoare de la emitere, fără ziua emiterii.
     public static func eFactura(emisa: Zi) -> Zi { emisa.plusLucratoare(5) }
 
+    /// D301 și D390 se depun până pe 25 a lunii următoare.
+    public static func tva(_ z: Zi) -> Zi { (z.luna == 12 ? Zi(z.an + 1, 1, 25) : Zi(z.an, z.luna + 1, 25)).mutatInZiLucratoare }
+
     /// Obligațiile pentru un an de venit, pentru un neplătitor de TVA fără angajați.
     public static func pentru(_ p: Profil, anVenit an: Int, achizitii: [AchizitieExterna] = []) -> [Termen] {
         let d212 = Zi(an + 1, 5, 25).mutatInZiLucratoare
@@ -51,7 +54,7 @@ public enum Termene {
         for luna in 1...12 {
             let a = achizitii.filter { $0.data.an == an && $0.data.luna == luna }
             guard !a.isEmpty else { continue }
-            let data = (luna == 12 ? Zi(an + 1, 1, 25) : Zi(an, luna + 1, 25)).mutatInZiLucratoare
+            let data = tva(Zi(an, luna, 1))
             t.append(Termen(fel: .d301, data: data))
             if a.contains(where: \.dinUE) { t.append(Termen(fel: .d390, data: data)) }
         }

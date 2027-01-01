@@ -36,6 +36,27 @@ public struct Operatiune: Codable, Sendable, Equatable, Identifiable {
     public let valuta: Valuta?
     /// Cât din sumă, în lei, e TVA pus de furnizorul din străinătate.
     public let tvaFactura: Bani?
+    /// Data de pe factura din străinătate. Lipsește când e chiar ziua plății.
+    public let dataFactura: Zi?
+    /// Ce treci în D301 când factura are deja TVA: `true` toată factura, `false` fără TVA-ul ei. Lipsește până alege omul.
+    public internal(set) var tvaInBaza: Bool?
+}
+
+extension Operatiune {
+    public var ziuaFacturii: Zi { dataFactura ?? data }
+    /// Ziua după care se iau luna și cursul din D301: factura sau plata, care a fost prima (Codul fiscal, art. 282).
+    public var ziuaTVA: Zi { min(ziuaFacturii, data) }
+    /// Serviciu plătit unui furnizor din străinătate. Stornarea ei se vede din registru, nu de aici.
+    public var intraInD301: Bool { origine != .romania && !fel.esteIncasare && storneaza == nil && categorie?.eProdus != true }
+    /// Până când se depune D301 pentru ea; `nil` dacă nu intră.
+    public var termenD301: Zi? { intraInD301 ? Termene.tva(ziuaTVA) : nil }
+    /// TVA-ul furnizorului în moneda facturii; `nil` dacă nu știm moneda sau factura nu are TVA.
+    public var tvaInValuta: Bani? {
+        guard let v = valuta, v.eBuna, let t = tvaFactura, t > .zero, t < suma else { return nil }
+        // La monedele mici, un ban înseamnă mai mulți bani de-ai lor. Dacă o cotă întreagă dă exact TVA-ul în lei, suma ei e cea de pe factură.
+        let x = v.suma.ori(t.valoare, din: suma.valoare)
+        return (1...27).map { v.suma.ori($0, din: 100 + $0) }.filter { suma.ori($0.valoare, din: v.suma.valoare) == t }.min { abs(($0 - x).valoare) < abs(($1 - x).valoare) } ?? x
+    }
 }
 
 /// O sumă în altă monedă, doar cu întregi: suma în sutimi, cursul în zecimi de miime de leu pentru `unitati` de valută, ca la BNR.
@@ -43,6 +64,8 @@ public struct Valuta: Codable, Sendable, Equatable {
     public let suma: Bani, moneda: String, curs: Int64, unitati: Int64
     public init(suma: Bani, moneda: String, curs: Int64, unitati: Int64 = 1) { self.suma = suma; self.moneda = moneda; self.curs = curs; self.unitati = unitati }
     public var inLei: Bani { suma.ori(curs, din: 10_000 * unitati) }
+    /// Cel mult 10% diferență, cât poate face cursul băncii. Altfel ori factura a fost citită greșit, ori s-a plătit altceva.
+    public func seamanaCu(_ lei: Bani) -> Bool { abs((lei - inLei).valoare) <= inLei.valoare / 10 }
     /// Valorile au sens; cele dintr-un fișier stricat nu se folosesc.
     public var eBuna: Bool { (1...10_000_000_000_000).contains(suma.valoare) && (1...1_000_000_000).contains(curs) && (1...10_000).contains(unitati) && moneda.contains { !$0.isWhitespace } }
 }
@@ -87,10 +110,10 @@ public struct Registru: Codable, Sendable {
     @discardableResult
     public mutating func adauga(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod,
                                 fel: FelOperatiune, categorie: Categorie? = nil, origine: Origine = .romania, sursa: String? = nil,
-                                valuta: Valuta? = nil, tvaFactura: Bani? = nil) throws(EroareRegistru) -> Int {
+                                valuta: Valuta? = nil, tvaFactura: Bani? = nil, dataFactura: Zi? = nil) throws(EroareRegistru) -> Int {
         try Self.verifica(document, suma, fel)
         let f = try Self.factura(origine, suma, valuta, tvaFactura)
-        return try scrie(data, document, explicatie, suma, mod, fel, categorie, origine, nil, sursa, f.valuta, f.tva)
+        return try scrie(data, document, explicatie, suma, mod, fel, categorie, origine, nil, sursa, f.valuta, f.tva, origine == .romania ? nil : dataFactura)
     }
 
     /// Valuta și TVA-ul furnizorului se țin doar la ce vine din străinătate. Un TVA de zero e ca și cum nu ar fi.
@@ -118,7 +141,7 @@ public struct Registru: Codable, Sendable {
 
     public mutating func modifica(_ id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod,
                                   fel: FelOperatiune, categorie: Categorie? = nil, origine: Origine = .romania,
-                                  valuta: Valuta? = nil, tvaFactura: Bani? = nil) throws(EroareRegistru) {
+                                  valuta: Valuta? = nil, tvaFactura: Bani? = nil, dataFactura: Zi? = nil) throws(EroareRegistru) {
         try Self.verifica(document, suma, fel)
         guard let i = operatiuni.firstIndex(where: { $0.id == id && $0.storneaza == nil }) else { throw .operatiuneInexistenta }
         guard !esteStornata(id) else { throw .areStornare }
@@ -126,7 +149,13 @@ public struct Registru: Codable, Sendable {
         guard !esteInchisa(an: veche.data.an, luna: veche.data.luna), !esteInchisa(an: data.an, luna: data.luna) else { throw .lunaInchisa }
         let f = try Self.factura(origine, suma, valuta, tvaFactura)
         operatiuni[i] = Operatiune(id: id, data: data, document: document, explicatie: explicatie, suma: suma, mod: mod, fel: fel,
-                                   categorie: categorie, origine: origine, storneaza: nil, sursa: veche.sursa, valuta: f.valuta, tvaFactura: f.tva)
+                                   categorie: categorie, origine: origine, storneaza: nil, sursa: veche.sursa, valuta: f.valuta, tvaFactura: f.tva,
+                                   dataFactura: origine == .romania || dataFactura == data ? nil : dataFactura, tvaInBaza: f.tva == nil ? nil : veche.tvaInBaza)
+    }
+    /// Alegerea din D301. Nu schimbă nicio sumă din registru, deci se poate face și după închiderea lunii. `nil`: încă nu a ales.
+    public mutating func alegeTVA(_ ids: [Int], inBaza: Bool?) throws(EroareRegistru) {
+        for id in ids where !operatiuni.contains(where: { $0.id == id && $0.tvaFactura != nil }) { throw .operatiuneInexistenta }
+        for i in operatiuni.indices where ids.contains(operatiuni[i].id) { operatiuni[i].tvaInBaza = inBaza }
     }
     public mutating func sterge(_ id: Int) throws(EroareRegistru) {
         guard let i = operatiuni.firstIndex(where: { $0.id == id }) else { throw .operatiuneInexistenta }
@@ -146,10 +175,11 @@ public struct Registru: Codable, Sendable {
 
     private mutating func scrie(_ d: Zi, _ doc: String, _ e: String, _ s: Bani, _ m: Mod, _ f: FelOperatiune,
                                 _ c: Categorie?, _ og: Origine, _ st: Int?, _ sursa: String?,
-                                _ v: Valuta? = nil, _ tva: Bani? = nil) throws(EroareRegistru) -> Int {
+                                _ v: Valuta? = nil, _ tva: Bani? = nil, _ zf: Zi? = nil) throws(EroareRegistru) -> Int {
         guard !esteInchisa(an: d.an, luna: d.luna) else { throw .lunaInchisa }
         let id = max(ultimulId ?? 0, operatiuni.map(\.id).max() ?? 0) + 1
-        operatiuni.append(Operatiune(id: id, data: d, document: doc, explicatie: e, suma: s, mod: m, fel: f, categorie: c, origine: og, storneaza: st, sursa: sursa, valuta: v, tvaFactura: tva))
+        operatiuni.append(Operatiune(id: id, data: d, document: doc, explicatie: e, suma: s, mod: m, fel: f, categorie: c, origine: og, storneaza: st, sursa: sursa, valuta: v, tvaFactura: tva,
+                                     dataFactura: zf == d ? nil : zf, tvaInBaza: nil))
         return id
     }
 
