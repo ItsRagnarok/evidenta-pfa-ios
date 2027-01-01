@@ -8,19 +8,30 @@ struct EvidentaApp: App {
     /// Tema aleasă pe telefonul acesta; gol urmează telefonul.
     @AppStorage("tema") private var tema = ""
     var body: some Scene {
-        WindowGroup { Radacina().environment(depozit).environment(abonament).onAppear { abonament.cont = depozit.cont }.task { await abonament.porneste() }.preferredColorScheme(Self.aspectTest ?? (tema == "intunecata" ? .dark : tema == "luminoasa" ? .light : nil)) }
+        WindowGroup { Radacina().environment(depozit).environment(abonament).onAppear { abonament.cont = depozit.cont }.task { await abonament.porneste() }.background { Aspect(stil: Self.aspectTest ?? (tema == "intunecata" ? .dark : tema == "luminoasa" ? .light : .unspecified)).frame(width: 0, height: 0).accessibilityHidden(true) } }
     }
 }
 
 extension EvidentaApp {
     /// Doar pentru capturi; altfel contează ce a ales omul sau telefonul.
-    static var aspectTest: ColorScheme? {
+    static var aspectTest: UIUserInterfaceStyle? {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-intunecat") ? .dark : nil
         #else
         nil
         #endif
     }
+}
+
+/// Tema aleasă se pune pe fereastră. `preferredColorScheme` ar hotărî și culoarea orei, iar pe antetul închis ora ar fi neagră.
+private struct Aspect: UIViewRepresentable {
+    let stil: UIUserInterfaceStyle
+    final class Martor: UIView {
+        var stil = UIUserInterfaceStyle.unspecified { didSet { window?.overrideUserInterfaceStyle = stil } }
+        override func didMoveToWindow() { super.didMoveToWindow(); window?.overrideUserInterfaceStyle = stil }
+    }
+    func makeUIView(context: Context) -> Martor { let m = Martor(); m.stil = stil; return m }
+    func updateUIView(_ m: Martor, context: Context) { if m.stil != stil { m.stil = stil } }
 }
 
 struct Radacina: View {

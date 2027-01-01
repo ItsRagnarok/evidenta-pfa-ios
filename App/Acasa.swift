@@ -42,7 +42,6 @@ private struct BaraAcasa: ViewModifier {
         content
             .navigationTitle(nume).navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(fond, for: .navigationBar).toolbarBackgroundVisibility(.visible, for: .navigationBar).toolbarColorScheme(.dark, for: .navigationBar)
-            .background { OraAlba().frame(width: 0, height: 0).accessibilityHidden(true) }
             .toolbar {
                 // Data sub nume, în alb: subtitlul sistemului nu se citește pe fondul colorat.
                 ToolbarItem(placement: .principal) {
@@ -72,25 +71,6 @@ struct AlegeAnul: View {
         let ani = evidenta.ani(azi: d.azi)
         Picker("Anul", selection: $d.an) { ForEach(ani, id: \.self) { Text(String($0)).tag($0) } }.pickerStyle(.segmented).frame(width: ani.count > 2 ? 168 : 128)
     }
-}
-
-/// Ora și bateria rămân albe pe antetul închis, indiferent de tema telefonului. La plecarea de pe ecran, bara revine la ce era.
-private struct OraAlba: UIViewControllerRepresentable {
-    final class Martor: UIViewController {
-        private var veche: UIBarStyle?
-        override func viewWillAppear(_ animat: Bool) { super.viewWillAppear(animat); albeste() }
-        override func viewDidAppear(_ animat: Bool) { super.viewDidAppear(animat); albeste() }
-        override func viewWillDisappear(_ animat: Bool) {
-            super.viewWillDisappear(animat)
-            if let n = navigationController, let v = veche { n.navigationBar.barStyle = v; veche = nil; n.setNeedsStatusBarAppearanceUpdate() }
-        }
-        func albeste() {
-            guard let n = navigationController, n.navigationBar.barStyle != .black else { return }
-            veche = n.navigationBar.barStyle; n.navigationBar.barStyle = .black; n.setNeedsStatusBarAppearanceUpdate()
-        }
-    }
-    func makeUIViewController(context: Context) -> Martor { let m = Martor(); m.view.isUserInteractionEnabled = false; m.view.backgroundColor = .clear; return m }
-    func updateUIViewController(_ m: Martor, context: Context) { m.albeste() }
 }
 
 // MARK: Banii anului
