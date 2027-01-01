@@ -86,10 +86,10 @@ private struct BaniiAnului: View {
         let sus = min(230, max(140, 326 * Double(ramas.fara.valoare) / total)), jos = min(186, max(124, 326 - sus))
         let peLat = min(0.64, max(0.4, Double(taxe.valoare) / Double(max(1, taxe.valoare + chelt.valoare))))
         return VStack(spacing: 0) {
-            Felie(suma: ramas, din: s.venitBrut, text: ramas < .zero ? "minus după taxe" : "îți rămân după taxe", marime: 56, fond: .cobalt, scris: .white, inaltime: sus)
+            Felie(suma: ramas, din: ramas < .zero ? .zero : s.venitBrut, text: ramas < .zero ? "minus după taxe" : "îți rămân după taxe", marime: 56, fond: .cobalt, scris: .white, inaltime: sus)
             ImpartitPeLat(parte: peLat) {
-                Felie(suma: taxe, din: s.venitBrut, text: "pui deoparte pentru taxe", marime: 31, fond: .portocaliu, scris: .cerneala, inaltime: jos)
-                Felie(suma: chelt, din: s.venitBrut, text: "cheltuieli deductibile", marime: 22, fond: .pal, scris: .cerneala, inaltime: jos)
+                Felie(suma: taxe, din: ramas < .zero ? .zero : s.venitBrut, text: "pui deoparte pentru taxe", marime: 31, fond: .portocaliu, scris: .cerneala, inaltime: jos)
+                Felie(suma: chelt, din: ramas < .zero ? .zero : s.venitBrut, text: "cheltuieli deductibile", marime: 22, fond: .pal, scris: .cerneala, inaltime: jos)
             }
         }.clipShape(.rect(cornerRadius: 22))
     }
