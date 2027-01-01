@@ -188,6 +188,7 @@ final class Capturi: XCTestCase {
     /// Aceeași plată pusă de trei ori: la deschidere rămâne una singură, iar omul află.
     func testCopiiSterse() {
         let a = porneste("-demo", "-copii"); apare(a.alerts["Registrul e curat"], 20); XCTAssertTrue(el(a, "Am șters 2 copii din registru: FF-431000").exists); captura("Copii-sterse"); a.alerts.buttons["Am înțeles"].firstMatch.tap()
+        apasa(a, a.buttons["toate-termenele"].firstMatch); apare(a.navigationBars["Termene"], 5); a.navigationBars.buttons.firstMatch.tap()
         fila(a, "Registru"); vad(a, buton(a, "Proiecte Exemplu SRL")); XCTAssertEqual(a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Proiecte Exemplu SRL")).count, 1)
     }
     func testFacturaPoza() { verificaFactura("-factura-poza", "Adauga-poza") }

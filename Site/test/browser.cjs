@@ -58,7 +58,13 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
   const r1 = await citit({ name: "factura.pdf", mimeType: "application/pdf", buffer: pdf }); assert.equal(r1[0], "1.210,00"); assert.equal(r1[1], "2026-10-12"); assert(/4471/.test(r1[2]) && r1[3] === "Hartie Exact SRL"); await poza(p, "06-document");
   await but(p, "Salvează plata").click(); await p.getByRole("button", { name: /^Hartie Exact SRL/ }).click(); await p.getByRole("button", { name: "Vezi documentul" }).waitFor(); assert.equal((await api("GET", "/documente", tel)).documente.length, 1);
   const [fila] = await Promise.all([p.context().waitForEvent("page"), p.getByRole("button", { name: "Vezi documentul" }).click()]); await fila.waitForURL(/^blob:/).catch(() => {}); await fila.close();
-  const r2 = await citit({ name: "poza.png", mimeType: "image/png", buffer: png }); assert.equal(r2[0], "1.210,00"); assert.equal(r2[1], "2026-10-12"); assert(await p.getByText(/Ai deja în registru/).isVisible());
+  const r2 = await citit({ name: "poza.png", mimeType: "image/png", buffer: png }); assert.equal(r2[0], "1.210,00"); assert.equal(r2[1], "2026-10-12"); assert(await p.getByText(/Ai deja plata HX 4471, de 1\.210,00 lei, din 12 octombrie 2026/).isVisible()); assert(await p.getByText(/Pune ziua în care ai plătit/).isVisible());
+  // A doua oară nu se mai adaugă.
+  const hx = async () => JSON.parse((await api("GET", "/evidenta", tel)).date).registru.operatiuni.filter((o) => /4471/.test(o.document)).length;
+  await but(p, "Salvează plata").click(); await p.getByText("O ai deja în registru").waitFor(); await poza(p, "06-dublura"); await p.getByRole("dialog").getByRole("button", { name: "Renunță" }).click(); assert.equal(await hx(), 1);
+  // Copiile puse de pe un telefon vechi se șterg singure la deschidere.
+  { const r = await api("GET", "/evidenta", tel), e = JSON.parse(r.date), o = e.registru.operatiuni.find((x) => /4471/.test(x.document)), m = Math.max(...e.registru.operatiuni.map((x) => x.id)); e.registru.operatiuni.push({ ...o, id: m + 1 }, { ...o, id: m + 2 });
+    await api("PUT", "/evidenta", tel, { baza: r.revizie, date: JSON.stringify(e) }); assert.equal(await hx(), 3); await p.goto(U + "/app/#/registru"); await p.reload(); await p.getByText(/Am șters 2 copii din registru: HX 4471/).waitFor(); await poza(p, "06-copii"); assert.equal(await hx(), 1); await but(p, "Am înțeles").click(); await p.goto(U + "/app/#/adauga/0"); await p.getByRole("radio", { name: "Plată" }).click(); await camp(p, "Suma, lei").fill("5"); }
   await p.getByRole("link", { name: "Renunță" }).click(); await but(p, "Renunță la ele").click(); await p.getByText("îți rămân după taxe").waitFor();
 
   // Extras bancar
