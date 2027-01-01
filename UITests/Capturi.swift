@@ -560,7 +560,9 @@ final class Capturi: XCTestCase {
         setari(a); captura("Setari-cu-cont"); func inapoi() { a.navigationBars.buttons.firstMatch.tap(); apare(a.navigationBars["Setări"], 10) }
         a.buttons["Dispozitive"].firstMatch.tap(); apare(el(a, "Telefonul acesta"), 30); XCTAssertTrue(el(a, "aici").exists); captura("Dispozitive"); inapoi()
         a.buttons["Abonament"].firstMatch.tap(); let plata = a.buttons["Oprește, nu vreau să plătesc"]; for _ in 0..<4 where !plata.waitForExistence(timeout: 5) { a.swipeUp() }; XCTAssertTrue(el(a, "După aceea se plătesc 29,99 lei").exists || el(a, "gratuit până").exists); XCTAssertTrue(plata.exists)
-        XCTAssertFalse(plata.waitForNonExistence(timeout: 3), "ecranul de abonament s-a închis singur"); captura("Abonament"); for _ in 0..<2 { a.swipeDown() }; XCTAssertTrue(el(a, "După aceea se plătesc 29,99 lei").exists); inapoi()
+        XCTAssertFalse(plata.waitForNonExistence(timeout: 3), "ecranul de abonament s-a închis singur"); captura("Abonament")
+        // Pe o pagină scurtă, tragerea în jos ar închide foaia: se derulează doar dacă partea de sus nu se vede.
+        let sus = el(a, "După aceea se plătesc 29,99 lei"); if !sus.exists { a.swipeDown(velocity: .slow) }; XCTAssertTrue(sus.waitForExistence(timeout: 5)); inapoi()
         let salvat = el(a, "Toate datele sunt salvate în cont"); for _ in 0..<8 where !salvat.waitForExistence(timeout: 4) { a.swipeUp() }; XCTAssertTrue(salvat.exists)
         // Ieșirea golește telefonul; la intrare, datele revin din cont.
         apasa(a, a.buttons["Ieși din cont"].firstMatch)
