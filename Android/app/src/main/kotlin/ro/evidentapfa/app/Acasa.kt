@@ -115,10 +115,10 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
 
 @Composable private fun Datori(nav: NavHostController) { val d = LocalDepozit.current
     if (d.facturi == null && d.facturare?.gata != true) { if (d.cont.areFacturare) Cart { Rand("Facturile tale", "Fă facturi cu seria, sigla și culoarea ta", ico = { Patrat(Icons.Outlined.Description) }, sageata = true) { nav.laFacturi(d, "emise") } }; return }
-    val l = d.deIncasat.filter { it.dinRegistru == null }.sortedByDescending { it.intarziere(d.azi) }; val toate = d.deIncasat
+    val l = d.deIncasat.filter { it.deLuat > Bani.zero }.sortedByDescending { it.intarziere(d.azi) }; val toate = d.deIncasat
     Cart("Cine îți e dator", act = { Leg("Toate") { nav.laFacturi(d, "emise") } }) {
         if (toate.isEmpty()) T("Toate facturile sunt plătite.", Modifier.padding(18.dp, 16.dp), c = cul.stins)
-        for (x in l.take(4)) { val z = x.intarziere(d.azi); Rand(x.client, x.document + if (z > 0) "" else x.scadenta?.let { ", până pe ${scurta(it, d.azi)}" } ?: "", x.rest.text + if (x.inLei) "" else " ${x.moneda}", sub2 = if (z > 0) ({ Et("Întârzie ${zile(z)}", 'o') }) else null) { nav.du(rutaFacturii(x.id)) } }
+        for (x in l.take(4)) { val z = x.intarziere(d.azi); Rand(x.client, x.document + if (z > 0) "" else x.scadenta?.let { ", până pe ${scurta(it, d.azi)}" } ?: "", x.deLuat.text + if (x.inLei) "" else " ${x.moneda}", sub2 = if (z > 0) ({ Et("Întârzie ${zile(z)}", 'o') }) else null) { nav.du(rutaFacturii(x.id)) } }
         if (toate.size > l.size) Rand("Plătite deja, de marcat: ${toate.size - l.size}", "Banii sunt în registru, factura nu știe încă", sageata = true) { nav.laFacturi(d, "emise") }
         if (toate.isNotEmpty()) RandTotal(if (l.size > 4) "De încasat, din ${cate(l.size, "facturi")}" else "De încasat", "${FacturaDeIncasat.totalLei(toate).text}")
     }

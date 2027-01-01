@@ -185,6 +185,8 @@ fun siglaJpeg(b: ByteArray): ByteArray {
 }
 private fun cheia(cui: String, nume: String) = cui.uppercase().removePrefix("RO").trim().ifEmpty { nume.simplificat }
 private fun List<DocumentFactura>.alLui(x: ParteFactura) = cheia(x.cui, x.nume).let { k -> filter { cheia(it.cui, it.client) == k } }
+/** Ce e neplătit în euro sau dolari, de exemplu „1.000,00 EUR”; null dacă nu e nimic. */
+private val List<DocumentFactura>.inValuta get() = filter { it.tip == "factura" && it.moneda != "RON" && it.stare != "stornata" && it.rest > 0 }.groupBy { it.moneda }.map { (m, l) -> "${Bani(l.sumOf { it.rest }).text} $m" }.joinToString(" + ").ifEmpty { null }
 private val List<DocumentFactura>.dePlata get() = Bani(filter { it.moneda == "RON" && it.tip == "factura" && it.stare != "stornata" }.sumOf { it.rest })
 @Composable fun ClientiEcran(nav: NavHostController) {
     val d = LocalDepozit.current; val l = rememberLucru(); var p by remember { mutableStateOf<List<ParteFactura>?>(null) }; var facturi by remember { mutableStateOf<List<DocumentFactura>?>(null) }; var cauta by remember { mutableStateOf("") }
@@ -194,7 +196,7 @@ private val List<DocumentFactura>.dePlata get() = Bani(filter { it.moneda == "RO
         item { CampCauta("Nume, CUI sau oraș", cauta) { cauta = it } }
         val c = cauta.trim().simplificat; val v = x.filter { c in it.nume.simplificat || c in it.cui.simplificat || c in it.oras.simplificat }.map { it to facturi?.alLui(it) }.sortedByDescending { it.second?.dePlata?.valoare ?: 0 }
         if (v.isEmpty()) item { Gol(Icons.Outlined.SearchOff, "Nimic găsit", "Încearcă alt nume.") } else cart { for ((y, f) in v) { val n = f?.count { it.tip == "factura" }; val r = f?.dePlata
-            Rand(y.nume, listOf(y.oras, if (n == null) "" else if (n == 0) "nicio factură" else if (n == 1) "o factură" else cate(n, "facturi")).filter { it.isNotEmpty() }.joinToString(", "), ico = { Litera(y.nume, 44.dp, cul.pal, cul.text) }, dr = if (r == null) null else ({ Column(horizontalAlignment = Alignment.End) { Val(r.text); T(if (r > Bani.zero) "de plată" else "la zi", marime = 13, c = cul.stins) } })) { nav.du("clientf/${y.id}") } } }
+            Rand(y.nume, listOf(y.oras, if (n == null) "" else if (n == 0) "nicio factură" else if (n == 1) "o factură" else cate(n, "facturi")).filter { it.isNotEmpty() }.joinToString(", "), ico = { Litera(y.nume, 44.dp, cul.pal, cul.text) }, dr = if (r == null) null else ({ Column(horizontalAlignment = Alignment.End) { val alta = f.inValuta; Val(if (r > Bani.zero || alta == null) r.text else alta); T(if (r > Bani.zero || alta != null) "de plată" else "la zi", marime = 13, c = cul.stins) } })) { nav.du("clientf/${y.id}") } } }
         item { Nota("Cei facturați se țin minte singuri.") }
     }
 }
@@ -207,7 +209,7 @@ private val List<DocumentFactura>.dePlata get() = Bani(filter { it.moneda == "RO
         Buton("Salvează", Icons.Outlined.Check, 'p', Modifier.weight(1.6f), p.nume.isNotBlank(), l.merge) { l.fa { d.cont.api("PUT", "/facturare/client", p.json()); nav.popBackStack() } }
     })) {
         if (!gata || f == null) { if (l.incarca) item { Roata() }; return@Ecran }
-        if (id != "nou") { facturi?.let { x -> item { Row(Modifier.height(IntrinsicSize.Min).clip(RoundedCornerShape(20.dp))) { Bloc("Facturat", Bani(x.filter { it.moneda == "RON" }.sumOf { it.total }), 23, null, cul.card2, cul.text, Modifier.weight(1f).fillMaxHeight(), 0.dp); Bloc("De plată", x.dePlata, 23, null, Cobalt, Color.White, Modifier.weight(1f).fillMaxHeight(), 0.dp) } } }
+        if (id != "nou") { facturi?.let { x -> item { Row(Modifier.height(IntrinsicSize.Min).clip(RoundedCornerShape(20.dp))) { Bloc("Facturat", Bani(x.filter { it.moneda == "RON" }.sumOf { it.total }), 23, null, cul.card2, cul.text, Modifier.weight(1f).fillMaxHeight(), 0.dp); Bloc("De plată", x.dePlata, 23, null, Cobalt, Color.White, Modifier.weight(1f).fillMaxHeight(), 0.dp) } }; x.inValuta?.let { item { Nota("Mai are de plată $it.") } } }
             item { ButonLat("Factură nouă pentru el", Icons.AutoMirrored.Outlined.NoteAdd, activ = p == initial) { d.pentruClient = initial; nav.du(if (d.cont.acces) "docnou/0" else "abonament") } } }
         cart { Campuri {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) { CampText("CUI", p.cui, m = Modifier.weight(1f), sugestie = "gol la persoane") { p = p.copy(cui = it.trim()) }; Buton("De la ANAF", Icons.Outlined.Download, inalt = 50.dp, marime = 15, margini = 14.dp, activ = cifValid(p.cui) && !l.merge) { l.fa { val a = d.laAnaf(p.cui).cuJudetBun(); p = p.copy(nume = a.nume, regCom = a.regCom, adresa = a.adresa, oras = a.oras, judet = a.judet, tara = "RO") } } }

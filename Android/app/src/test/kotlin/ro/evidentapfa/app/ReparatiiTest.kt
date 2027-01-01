@@ -94,8 +94,8 @@ class ReparatiiTest {
         assertFalse(are("Alege ce este")); apasa("Importă o mișcare"); assertEquals(Bani(260_000), d.evidenta!!.registru.operatiuni.last().suma)
     }
     // 10
-    @Test fun pdfulStaDeasupraPasilorCareSpunMaiSus() {
-        val d = porneste(); val t = d.termeneViitoare(d.evidenta!!).first { it.fel == Termen.Fel.inventar }; assertTrue(t.pasi(d.evidenta!!).any { "mai sus" in it }); apasa("Taxe"); apasa("Termene"); apasa("Inventar la final de an")
+    @Test fun pasiiNuTrimitInLocGresit() {
+        val d = porneste(); val t = d.termeneViitoare(d.evidenta!!).first { it.fel == Termen.Fel.inventar }; assertTrue(t.pasi(d.evidenta!!).none { "mai sus" in it || "mai jos" in it }); apasa("Taxe"); apasa("Termene"); apasa("Inventar la final de an")
         fun sus(x: String) = r.onNodeWithText(x).fetchSemanticsNode().boundsInRoot.top
         assertTrue(sus("Completează și fă PDF-ul") < sus("Bifezi pe rând"))
     }

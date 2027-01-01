@@ -96,7 +96,7 @@ private fun LazyListScope.emisele(nav: NavHostController, d: Depozit, f: Factura
         cart { Rand("Folosesc Oblio", "Legi contul și vezi facturile aici", ico = { Patrat(Icons.Outlined.Link) }, sageata = true) { nav.du("oblio") } }
         return
     }
-    val x = d.deIncasat; val tarzii = x.filter { it.dinRegistru == null && it.intarziere(d.azi) > 0 }
+    val x = d.deIncasat; val tarzii = x.filter { it.deLuat > Bani.zero && it.intarziere(d.azi) > 0 }
     item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).height(IntrinsicSize.Min)) {
         Bloc("De încasat", FacturaDeIncasat.totalLei(x), 32, if (x.isEmpty()) "Toate sunt plătite" else if (x.size == 1) "O factură" else cate(x.size, "facturi"), Cobalt, Color.White, Modifier.weight(if (tarzii.isEmpty()) 60f else 63f).fillMaxHeight().clickable(f.gata) { alege("deincasat") }, 0.dp, 7.dp)
         Bloc("Întârziate", FacturaDeIncasat.totalLei(tarzii), 22, if (tarzii.isEmpty()) "Nicio factură" else if (tarzii.size == 1) zile(tarzii[0].intarziere(d.azi)) else cate(tarzii.size, "facturi"), if (tarzii.isEmpty()) Pal else Portocaliu, Cerneala, Modifier.weight(if (tarzii.isEmpty()) 40f else 37f).fillMaxHeight().clickable(f.gata) { alege("intarziate") }, 0.dp, 14.dp)
@@ -147,7 +147,7 @@ private fun LazyListScope.platile(nav: NavHostController, d: Depozit, e: Evident
                 Randuri(false) { for (y in if (toate || l.size <= 7) l else l.take(6)) rand(y); if (!toate && l.size > 7) RandAdauga("Arată toate cele ${l.size}") { toate = true } }
             } } }
     @Composable fun mic(t: String, i: androidx.compose.ui.graphics.vector.ImageVector, f: () -> Unit) = Buton(t, i, 's', Modifier.padding(top = 2.dp), inalt = 44.dp, marime = 14, margini = 12.dp, apasa = f)
-    parte("De primit", x.totalDePrimit, x.dePrimit, Cobalt) { f -> val z = f.intarziere(d.azi); Rand(f.client, f.document + if (z > 0) "" else f.scadenta?.let { ", până pe ${scurta(it, d.azi)}" } ?: "", f.rest.text + if (f.inLei) "" else " ${f.moneda}", sub2 = if (z > 0) ({ Et("Întârzie ${zile(z)}", 'o') }) else null) { nav.du(rutaFacturii(f.id)) } }
+    parte("De primit", x.totalDePrimit, x.dePrimit, Cobalt) { f -> val z = f.intarziere(d.azi); Rand(f.client, f.document + if (z > 0) "" else f.scadenta?.let { ", până pe ${scurta(it, d.azi)}" } ?: "", f.deLuat.text + if (f.inLei) "" else " ${f.moneda}", sub2 = if (z > 0) ({ Et("Întârzie ${zile(z)}", 'o') }) else null) { nav.du(rutaFacturii(f.id)) } }
     parte("De plătit", x.totalDePlatit, x.dePlatit, Portocaliu) { f -> val par = f.id in x.parPlatite; val et = if (par) "Pare plătită deja" else f.eticheta(d.azi).takeIf { it != "Nouă" }
         Rand(f.nume, f.numar + (f.scadenta?.let(Zi::iso)?.let { ", până pe ${scurta(it, d.azi)}" } ?: ""), f.plata.text + if (f.moneda == "RON") "" else " ${f.moneda}", sub2 = et?.let { { Et(it, if (par) 'b' else 'o') } }) { nav.du("primita/${f.id}") } }
     // Din lunile închise se vede, dar nu se mai poate schimba.
