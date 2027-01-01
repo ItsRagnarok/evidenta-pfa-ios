@@ -1,7 +1,7 @@
 import SwiftUI
 import EvidentaCore
 
-func zile(_ n: Int) -> String { n == 1 ? "o zi" : (1...19).contains(n % 100) ? "\(n) zile" : "\(n) de zile" }
+func zile(_ n: Int) -> String { numarat(n, "o zi", "zile") }
 
 /// O factură din listă, oriunde ar fi făcută: aici sau în Oblio.
 struct FacturaDeschisa: View {
@@ -39,7 +39,7 @@ struct FacturiLista: View {
         let l = depozit.deIncasat.filter { !$0.id.hasPrefix("tc-") }
         if l.isEmpty { Section { Label("Nimic de încasat", systemImage: "checkmark.circle") } footer: { Text("Toate facturile tale din Oblio sunt plătite.") } }
         else {
-            Section { RandSuma(titlu: "De încasat", suma: "\(FacturaDeIncasat.totalLei(l).text) lei", detaliu: l.count == 1 ? "O factură emisă, neplătită încă" : "\(l.count) facturi emise, neplătite încă", tare: true) }
+            Section { RandSuma(titlu: "De încasat", suma: "\(FacturaDeIncasat.totalLei(l).text) lei", detaliu: numarat(l.count, "O factură emisă, neplătită încă", "facturi emise, neplătite încă"), tare: true) }
             Section { ForEach(l) { f in NavigationLink { FacturaView(id: f.id) } label: { rand(f) }.accessibilityIdentifier("factura-\(f.id)") } }
         }
         Section { NavigationLink("Factură nouă") { FacturaNouaView() }.fontWeight(.semibold).foregroundStyle(Color.accent) }
@@ -60,7 +60,7 @@ struct RandDeIncasat: View {
         let z = f.intarziere(azi)
         Rand(f.client, f.document + (f.scadenta.map { ", până pe \($0.scurt(azi))" } ?? ""), suma: f.rest.text + (f.inLei ? "" : " \(f.moneda)")) {
             HStack(spacing: 6) {
-                if f.dinRegistru != nil { Chip("Plătită, de marcat în Oblio", .pal) } else if z > 0 { Chip("Întârzie \(zile(z))") }
+                if f.dinRegistru != nil { Chip(f.deLuat > .zero ? "Încasată parțial, de marcat în Oblio" : "Plătită, de marcat în Oblio", .pal) } else if z > 0 { Chip("Întârzie \(zile(z))") }
                 if f.inSPV == false { Chip("Netrimisă în SPV", .atentie) } else if f.inSPV == true { Chip("În SPV", .bine) }
             }.padding(.top, 3)
         }
@@ -75,7 +75,6 @@ struct FacturaView: View {
     @State private var suma = ""
     @State private var lucreaza = false
     @State private var eroare: String?
-    @State private var pregatita = false
     @State private var eroareFoaie: String?
 
     @State private var incaseazaAcum = false
@@ -95,14 +94,16 @@ struct FacturaView: View {
         .modifier(BaraIncasare(titlu: f == nil || f?.inLei == false && f?.dinRegistru == nil ? nil : f?.dinRegistru == nil ? "Trece încasarea" : "Marchează în Oblio", merge: lucreaza) { if let f { apasa(f) } })
         .sheet(isPresented: $incaseazaAcum) { if let f { foaia(f) } }
         .toolbar(.hidden, for: .tabBar)
-        .onAppear { if !pregatita { pregatita = true; data = depozit.azi.date; suma = f?.rest.text ?? "" } }
     }
     private func detaliu(_ f: FacturaDeIncasat) -> String {
         let z = f.intarziere(depozit.azi)
         return (z > 0 ? "Întârzie \(zile(z))" : f.scadenta.map { "De plătit până pe \($0.text)" } ?? "Neplătită") + (f.rest == f.total ? "" : ". Rest din \(f.total.text)")
     }
     private func apasa(_ f: FacturaDeIncasat) {
-        if let r = f.dinRegistru { marcheaza(IncasareOblio(serie: f.serie, numar: f.numar, data: r.data, suma: r.suma, mod: r.mod, document: f.document)) } else { incaseazaAcum = true }
+        if let r = f.dinRegistru { marcheaza(IncasareOblio(serie: f.serie, numar: f.numar, data: r.data, suma: r.suma, mod: r.mod, document: f.document)) } else {
+            // De fiecare dată din nou: după o plată parțială, restul e altul.
+            suma = f.rest.text; data = depozit.azi.date; eroareFoaie = nil; incaseazaAcum = true
+        }
     }
     @ViewBuilder private func neplatita(_ f: FacturaDeIncasat) -> some View {
         Section("Unde a ajuns") {

@@ -29,6 +29,8 @@ final class Depozit {
     var an: Int
     /// Document trimis din altă aplicație, care așteaptă să fie adăugat ca plată.
     var primit: Data?
+    /// De spus pe ecranul de intrare, când telefonul a ieșit din cont fără să fi cerut omul.
+    var deSpus: String?
     private let fisier: URL?   // nil = doar în memorie (demo și teste)
     let cont: Cont
     /// Crește la fiecare document adăugat sau șters, ca listele să se redeseneze.
@@ -208,12 +210,19 @@ final class Depozit {
         guard cont.acces else { throw EroareCont("Contul este închis până la plată.") }
         try salveazaPoza(d, id: id)
     }
+    /// Unde e documentul unei operațiuni. `nestiut`: lista din cont nu a venit niciodată, deci nu spunem că lipsește.
+    enum StareDocument { case aici, inCont, nestiut, lipsa }
+    func stareDocument(_ id: Int) -> StareDocument {
+        if pozaBon(id) != nil { return .aici }
+        guard cont.pornit, !cont.previzualizare, cont.areDocument(id) else { return .lipsa }
+        return cont.documenteStiute ? .inCont : .nestiut
+    }
     /// Operațiunea are document, pe telefon sau în cont? Cât nu știm ce e în cont, zicem că da, ca să nu îl înlocuim.
-    func areDocument(_ id: Int) -> Bool { pozaBon(id) != nil || cont.pornit && cont.areDocument(id) }
-    /// Plățile din bancă fără factură și fără document pe telefon.
+    func areDocument(_ id: Int) -> Bool { stareDocument(id) != .lipsa }
+    /// Plățile din bancă fără factură și fără document, nici pe telefon, nici în cont.
     var faraFactura: [Operatiune] {
         guard let r = evidenta?.registru else { return [] }
-        return r.operatiuni.filter { $0.cereFactura && !r.esteStornata($0.id) && pozaBon($0.id) == nil }
+        return r.operatiuni.filter { $0.cereFactura && !r.esteStornata($0.id) && !areDocument($0.id) }
     }
     /// Termenele care urmează, în ordine.
     var termene: [Termen] {
@@ -238,7 +247,8 @@ final class Depozit {
     /// Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic.
     func sterge(_ id: Int) throws {
         try modifica { try $0.sterge(id) }
-        if pozaBon(id) != nil { cont.documentSchimbat(id) }
+        // Și cel care nu a coborât încă: altfel următoarea operațiune cu numărul acesta l-ar primi pe al ei.
+        if areDocument(id) { cont.documentSchimbat(id) }
         defer { versiuneDocumente += 1 }
         while let u = pozaBon(id) { do { try FileManager.default.removeItem(at: u) } catch { return } }
     }
@@ -246,7 +256,7 @@ final class Depozit {
 
 extension Depozit: RegistruLocal {
     func dinCont(_ e: Evidenta) throws { try scrie(e); eroareCitire = nil }
-    func document(_ id: Int) -> Data? { pozaBon(id).flatMap { try? Data(contentsOf: $0) } }
+    func document(_ id: Int) throws -> Data? { try pozaBon(id).map { try Data(contentsOf: $0) } }
     func documentDinCont(_ d: Data, id: Int) throws { try scrieDocument(d, id: id) }
     func stergeDocumentele() throws {
         defer { versiuneDocumente += 1 }

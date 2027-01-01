@@ -16,6 +16,8 @@ struct Cautare: View {
 
     private var c: String { simplu(text) }
     private func are(_ s: String...) -> Bool { s.contains { simplu($0).contains(c) } }
+    /// Suma se găsește și scrisă fără punctul de la mii.
+    private func areSuma(_ b: Bani) -> Bool { are(b.text, b.text.replacingOccurrences(of: ".", with: "")) }
 
     var body: some View {
         NavigationStack {
@@ -32,8 +34,8 @@ struct Cautare: View {
         .task { await ia() }
     }
     @ViewBuilder private var rezultate: some View {
-        let f = facturi.filter { are($0.document, $0.client, Bani($0.total).text) }.prefix(5), o = oblio, k = clienti.filter { are($0.nume, $0.cui, $0.oras) }.prefix(4)
-        let r = (depozit.evidenta?.registru.operatiuni ?? []).reversed().filter { are($0.explicatie, $0.document, $0.suma.text) }.prefix(6)
+        let f = facturi.filter { are($0.document, $0.client) || areSuma(Bani($0.total)) }.prefix(5), o = oblio, k = clienti.filter { are($0.nume, $0.cui, $0.oras) }.prefix(4)
+        let r = (depozit.evidenta?.registru.operatiuni ?? []).reversed().filter { are($0.explicatie, $0.document) || areSuma($0.suma) }.prefix(6)
         let s = intrebari, l = Loc.allCases.filter { are($0.nume) }.prefix(4)
         Group {
             if !f.isEmpty || !o.isEmpty {
@@ -52,7 +54,7 @@ struct Cautare: View {
         if !l.isEmpty { loc(Array(l)) }
         if f.isEmpty, o.isEmpty, k.isEmpty, r.isEmpty, s.isEmpty, l.isEmpty { ContentUnavailableView("Nimic găsit", systemImage: "magnifyingglass", description: Text("Încearcă alt nume sau altă sumă.")).listRowBackground(Color.clear) }
     }
-    private var oblio: [FacturaDeIncasat] { Array(depozit.deIncasat.filter { !$0.id.hasPrefix("tc-") && are($0.document, $0.client, $0.rest.text) }.prefix(4)) }
+    private var oblio: [FacturaDeIncasat] { Array(depozit.deIncasat.filter { !$0.id.hasPrefix("tc-") && (are($0.document, $0.client) || areSuma($0.rest)) }.prefix(4)) }
     private var intrebari: [Subiect] {
         let real = depozit.evidenta?.profil.regim != .norma
         return Array(CumFac.grupe.flatMap(\.subiecte).filter { (real || !$0.doarReal) && $0.contine(text.trimmingCharacters(in: .whitespaces)) }.prefix(3))

@@ -63,7 +63,8 @@ public struct EroareCont: LocalizedError, Sendable {
     var evidenta: Evidenta? { get }
     /// Evidența venită din cont: se scrie pe telefon, dar nu pleacă înapoi.
     func dinCont(_ e: Evidenta) throws
-    func document(_ id: Int) -> Data?
+    /// nil doar când documentul nu există. Un fișier care există, dar nu se poate citi (telefonul e blocat), e o eroare: altfel ar trece drept șters.
+    func document(_ id: Int) throws -> Data?
     func documentDinCont(_ d: Data, id: Int) throws
     func stergeDocumentele() throws
 }
@@ -85,7 +86,7 @@ public struct EroareCont: LocalizedError, Sendable {
 @MainActor @Observable public final class Cont {
     public enum Sincron: Sendable { case salvat, seSalveaza, faraInternet, conflict, oprit, faraAcces }
     public typealias Trimite = @Sendable (_ metoda: String, _ cale: String, _ corp: Data?, _ tip: String, _ token: String?, _ cont: String?) async throws -> (Int, Data)
-    private struct Meta: Codable { var baza = 0, murdar = false, deTrimis: Set<Int> = [], stiute: [Int: String] = [:], stare: StareCont? }
+    private struct Meta: Codable { var baza = 0, murdar = false, deTrimis: Set<Int> = [], stiute: [Int: String] = [:], stare: StareCont?, documente: Set<Int>? }
 
     /// Fără server configurat, aplicația rămâne doar pe telefon.
     public let pornit: Bool
@@ -127,7 +128,7 @@ public struct EroareCont: LocalizedError, Sendable {
             // Keychain supraviețuiește dezinstalării; la o instalare nouă omul intră din nou.
             try? pastrare.puneToken(nil); return
         }
-        meta = m
+        meta = m; documenteInCont = m.documente
         // Dacă Keychain nu se poate citi, se cere din nou intrarea; evidența de pe telefon rămâne.
         if let t = try? pastrare.token() { token = t; stare = m.stare }
     }
@@ -146,7 +147,10 @@ public struct EroareCont: LocalizedError, Sendable {
     /// Are ceva ce nu a ajuns încă în cont.
     public var nesalvat: Bool { _ = schimbari; return pornit && token != nil && (meta.murdar || !meta.deTrimis.isEmpty) }
 
-    private func tineMinte() { guard let stare else { return }; meta.stare = stare; try? pastrare?.puneMeta(JSONEncoder().encode(meta)) }
+    /// La fel, chiar dacă s-a ieșit din cont între timp și registrul a rămas pe telefon.
+    public var ramasNesalvat: Bool { _ = schimbari; return pornit && (meta.murdar || !meta.deTrimis.isEmpty) }
+
+    private func tineMinte() { guard let stare else { return }; meta.stare = stare; meta.documente = documenteInCont; try? pastrare?.puneMeta(JSONEncoder().encode(meta)) }
 
     // MARK: Cereri
     private struct Eroare: Decodable { var eroare: String?, revizie: Int?, cereCurs: Bool?, lipsaStoc: [RefuzServer.LipsaStoc]?, altCont: Bool? }
@@ -157,9 +161,12 @@ public struct EroareCont: LocalizedError, Sendable {
         catch { throw s == sesiune ? error : CancellationError() }
         guard s == sesiune else { throw CancellationError() }
         if cod == 200 { return d }
+        throw await refuz(cod, d)
+    }
+    private func refuz(_ cod: Int, _ d: Data) async -> RefuzServer {
         let e = try? JSONDecoder().decode(Eroare.self, from: d)
-        if cod == 412, e?.altCont == true { await reiaContul(); throw RefuzServer(cod: cod, mesaj: "Telefonul e acum în alt cont. Nu s-a schimbat nimic. Încearcă din nou.", revizie: nil) }
-        throw RefuzServer(cod: cod, mesaj: e?.eroare ?? "Serverul nu a putut răspunde acum. Încearcă mai târziu.", revizie: e?.revizie, cereCurs: e?.cereCurs ?? false, lipsaStoc: e?.lipsaStoc ?? [])
+        if cod == 412, e?.altCont == true { await reiaContul(); return RefuzServer(cod: cod, mesaj: "Telefonul e acum în alt cont. Nu s-a schimbat nimic. Încearcă din nou.", revizie: nil) }
+        return RefuzServer(cod: cod, mesaj: e?.eroare ?? "Serverul nu a putut răspunde acum. Încearcă mai târziu.", revizie: e?.revizie, cereCurs: e?.cereCurs ?? false, lipsaStoc: e?.lipsaStoc ?? [])
     }
     /// Nu scriem nimic până nu știm al cui e contul. Dacă nu e al registrului de pe telefon, omul intră din nou.
     private func reiaContul() async {
@@ -235,7 +242,7 @@ public struct EroareCont: LocalizedError, Sendable {
     private func primeste(_ t: String, _ c: StareCont, _ areEvidenta: Bool, deLaCapat: Bool) throws {
         try pastrare?.puneToken(t)
         token = t; sesiune += 1
-        if deLaCapat || !areEvidenta { meta = Meta(); meta.murdar = areEvidenta }
+        if deLaCapat || !areEvidenta { meta = Meta(); meta.murdar = areEvidenta; documenteInCont = nil }
         try puneProprietar(c); stare = c; tineMinte(); schimbari += 1
     }
     /// Omul a ales. `goleste` șterge registrul de pe telefon; fără el, registrul se pune în contul acesta, doar dacă adresa e aceeași.
@@ -324,8 +331,11 @@ public struct EroareCont: LocalizedError, Sendable {
     }
 
     private var documenteInCont: Set<Int>?
+    /// Lista documentelor din cont a venit măcar o dată? Se ține minte și fără internet.
+    public var documenteStiute: Bool { documenteInCont != nil }
     /// Plata are document în cont, chiar dacă încă nu a coborât pe telefon? Până nu știm, zicem că da, ca să nu îl înlocuim.
-    public func areDocument(_ id: Int) -> Bool { documenteInCont?.contains(id) ?? true }
+    /// Ce așteaptă să plece hotărăște telefonul, deci copia din cont nu mai contează.
+    public func areDocument(_ id: Int) -> Bool { _ = schimbari; return !meta.deTrimis.contains(id) && documenteInCont?.contains(id) ?? true }
     /// Ștergerea spune de la ce versiune a registrului pornim: dacă între timp s-a schimbat pe alt telefon, serverul nu șterge, iar noi mai încercăm data viitoare.
     private func stergeDocument(_ id: Int) async throws -> Bool {
         do { _ = try await brut("DELETE", "/documente/\(id)?baza=\(meta.baza)"); return true } catch let e as RefuzServer where e.cod == 409 { return false }
@@ -334,24 +344,24 @@ public struct EroareCont: LocalizedError, Sendable {
     private func documente(_ d: any RegistruLocal) async throws {
         guard let ids = d.evidenta.map({ Set($0.registru.operatiuni.map(\.id)) }) else { return }
         let l: Lista = try await cere("GET", "/documente")
-        let inCont = Dictionary(l.documente.map { ($0.id, $0.amprenta) }) { a, _ in a }
+        var inCont = Dictionary(l.documente.map { ($0.id, $0.amprenta) }) { a, _ in a }
         documenteInCont = Set(inCont.keys)
-        for id in ids where inCont[id] == nil && d.document(id) != nil { meta.deTrimis.insert(id) }
+        for id in ids where inCont[id] == nil { if try d.document(id) != nil { meta.deTrimis.insert(id) } }
         for id in meta.deTrimis.sorted() {
-            if ids.contains(id), let b = d.document(id) {
+            if ids.contains(id), let b = try d.document(id) {
                 guard acces else { continue }
                 _ = try await brut("PUT", "/documente/\(id)", b, tip: "application/octet-stream")
-                meta.stiute[id] = sha(b)
+                meta.stiute[id] = sha(b); documenteInCont?.insert(id)
             } else {
                 if inCont[id] != nil { guard try await stergeDocument(id) else { continue } }
-                meta.stiute[id] = nil
+                meta.stiute[id] = nil; inCont[id] = nil; documenteInCont?.remove(id)
             }
             meta.deTrimis.remove(id); tineMinte()
         }
         for (id, amprenta) in inCont {
             guard ids.contains(id) else { if !meta.murdar { _ = try await stergeDocument(id) }; continue }
             if meta.deTrimis.contains(id) { continue }
-            let local = d.document(id)
+            let local = try d.document(id)
             if local != nil, meta.stiute[id] == amprenta { continue }
             if local.map(sha) != amprenta {
                 let b = try await brut("GET", "/documente/\(id)")
@@ -365,12 +375,24 @@ public struct EroareCont: LocalizedError, Sendable {
     /// Rezolvă conflictul: rămâne evidența de pe telefon sau cea din cont. Serverul ține oricum copii zilnice, 60 de zile.
     public func alege(_ d: any RegistruLocal, dePeTelefon: Bool) async throws {
         guard let c = conflict else { return }
-        if dePeTelefon { meta.murdar = true } else {
+        if dePeTelefon { try pastreazaDocumentele(d, c); meta.murdar = true } else {
             try d.dinCont(c); try d.stergeDocumentele()
             meta.deTrimis = []; meta.stiute = [:]; meta.murdar = false
         }
         meta.baza = revizieConflict; conflict = nil; tineMinte()
         await sincronizeaza(d)
+    }
+    /// Rămâne registrul de pe telefon, deci și documentele lui. Același număr poate fi altă operațiune în cont: documentul ei nu are ce căuta la a noastră.
+    /// Dacă e aceeași operațiune, un document mai nou din cont rămâne.
+    private func pastreazaDocumentele(_ d: any RegistruLocal, _ c: Evidenta) throws {
+        let inCont = Dictionary(c.registru.operatiuni.map { ($0.id, $0) }) { a, _ in a }
+        for o in d.evidenta?.registru.operatiuni ?? [] {
+            if let x = inCont[o.id], Self.aceeasi(o, x) { if meta.stiute[o.id] == nil, try d.document(o.id) != nil { meta.deTrimis.insert(o.id) } } else { meta.deTrimis.insert(o.id) }
+        }
+    }
+    /// Aceeași operațiune, poate corectată: cel puțin două din dată, număr, nume și sumă au rămas.
+    private static func aceeasi(_ a: Operatiune, _ b: Operatiune) -> Bool {
+        a.fel.esteIncasare == b.fel.esteIncasare && [a.data == b.data, a.document == b.document, a.explicatie == b.explicatie, a.suma == b.suma].filter { $0 }.count >= 2
     }
 
     /// Datele activității, de la ANAF.
@@ -415,6 +437,16 @@ public struct EroareCont: LocalizedError, Sendable {
     public func dispozitive() async throws -> [Dispozitiv] { struct Lista: Decodable { let dispozitive: [Dispozitiv] }; let l: Lista = try await cere("GET", "/dispozitive"); return l.dispozitive }
     /// Scoate din cont toate celelalte telefoane și browsere. Întoarce câte erau.
     public func iesiDePeCelelalte() async throws -> Int { struct Iesite: Decodable { let iesite: Int }; let r: Iesite = try await cere("POST", "/iesire-peste-tot"); return r.iesite }
+    /// Înainte de ieșire, tot ce e nou trebuie să ajungă în cont. Întoarce `false` când pe telefon rămân schimbări care nu pot ajunge acolo,
+    /// fiindcă pe cont nu e abonament: atunci se iese doar dacă omul spune că le pierde.
+    public func pregatesteIesirea(_ d: any RegistruLocal) async throws -> Bool {
+        if previzualizare { throw EroareCont("Asta e doar o previzualizare. Apasă Ieși, sus.") }
+        await sincronizeaza(d)
+        // Telefonul a fost scos din cont între timp: nu știm ce mai e acolo, deci registrul rămâne pe telefon.
+        guard conectat else { throw EroareCont("Telefonul fusese deja scos din cont, deci nu s-a șters nimic de pe el. Intră din nou, ca ultimele schimbări să ajungă în cont.") }
+        if nesalvat, acces { throw EroareCont("Pe telefon ai schimbări care nu au ajuns în cont. Verifică internetul și încearcă din nou.") }
+        return !nesalvat
+    }
     /// Întâi se golește telefonul, apoi se uită al cui era: dacă ștergerea pică, registrul rămâne al contului lui.
     public func iesi(_ goleste: () throws -> Void = {}) async throws {
         let t = token, id = stare?.id
@@ -423,7 +455,13 @@ public struct EroareCont: LocalizedError, Sendable {
         if let t { _ = try? await trimite("POST", "/iesire", Data("{}".utf8), "application/json", t, id) }
     }
     public func stergeCont(_ goleste: () throws -> Void = {}) async throws {
-        if pornit, token != nil { _ = try await brut("DELETE", "/cont") }
+        if pornit, let t = token {
+            let s = sesiune, (cod, d) = try await trimite("DELETE", "/cont", nil, "application/json", t, stare?.id)
+            guard cod == 200 else { throw s == sesiune ? await refuz(cod, d) : CancellationError() }
+            // Cât a răspuns serverul, o sincronizare a putut vedea că nu mai e contul și a scos telefonul din el; tot trebuie golit.
+            // Dacă între timp s-a intrat în alt cont, nu se atinge nimic.
+            guard token == t || token == nil else { throw CancellationError() }
+        }
         sesiune += 1
         // Contul nu mai există; dacă telefonul nu se poate goli acum, la reluare rămâne doar asta de făcut.
         do { try goleste() } catch { token = nil; try? pastrare?.puneToken(nil); throw error }

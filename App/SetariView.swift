@@ -336,7 +336,7 @@ struct DispozitiveView: View {
         lucreaza = true
         Task {
             defer { lucreaza = false }
-            do { let n = try await depozit.cont.iesiDePeCelelalte(); mesaj = n == 0 ? "Nu era conectat niciun alt dispozitiv." : n == 1 ? "Un dispozitiv a fost deconectat." : "\(n) dispozitive au fost deconectate."; await ia() } catch { eroare = error.mesajCont }
+            do { let n = try await depozit.cont.iesiDePeCelelalte(); mesaj = n == 0 ? "Nu era conectat niciun alt dispozitiv." : numarat(n, "Un dispozitiv a fost deconectat.", "dispozitive au fost deconectate."); await ia() } catch { eroare = error.mesajCont }
         }
     }
 }
@@ -363,7 +363,7 @@ struct CopieView: View {
         }
         .confirmationDialog("Înlocuiești evidența de pe telefon?", isPresented: Binding(get: { deRestaurat != nil }, set: { if !$0 { deRestaurat = nil } }), titleVisibility: .visible, presenting: deRestaurat) { e in
             Button("Înlocuiește", role: .destructive) { do { try depozit.inlocuieste(e); inchide() } catch { eroare = error.localizedDescription } }
-        } message: { e in Text("Copia are \(String(e.registru.operatiuni.count)) operațiuni. Evidența actuală are \(String(depozit.evidenta?.registru.operatiuni.count ?? 0)) și se pierde dacă nu ai exportat-o.") }
+        } message: { e in Text("Copia are \(numarat(e.registru.operatiuni.count, "o operațiune", "operațiuni")). Evidența actuală are \(String(depozit.evidenta?.registru.operatiuni.count ?? 0)) și se pierde dacă nu ai exportat-o.") }
         .alertaEroare($eroare)
     }
 }
@@ -387,7 +387,7 @@ struct StergeTotView: View {
             Section {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(cuCont ? "Se șterg definitiv, de peste tot" : "Se șterg definitiv de pe telefon").font(.title2.weight(.heavy)).foregroundStyle(Color.scris).accessibilityAddTraits(.isHeader)
-                    ce("registrul, cu \(depozit.evidenta?.registru.operatiuni.count ?? 0) operațiuni", "list.bullet")
+                    ce("registrul, cu \(numarat(depozit.evidenta?.registru.operatiuni.count ?? 0, "o operațiune", "operațiuni"))", "list.bullet")
                     ce("documentele și pozele atașate", "paperclip")
                     if depozit.facturare?.gata == true { ce("facturile făcute aici, clienții și produsele. Salvează întâi PDF-urile.", "doc.text") }
                     ce("contul Oblio salvat în aplicație; facturile din Oblio nu sunt atinse", "key")

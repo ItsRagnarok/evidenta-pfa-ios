@@ -94,12 +94,12 @@ struct AdaugaView: View {
 
     // MARK: Documentul
     @ViewBuilder private var documentul: some View {
-        let are = poza != nil || veche.map { depozit.pozaBon($0.id) != nil } == true
+        let stare = veche.map { depozit.stareDocument($0.id) } ?? .lipsa, are = poza != nil || stare != .lipsa
         Section {
             if citeste || are {
                 HStack(spacing: 14) {
                     if citeste { ProgressView().frame(width: 52, height: 60) } else { FoaieMica() }
-                    VStack(alignment: .leading, spacing: 2) { Text(citeste ? "Citesc documentul…" : poza == nil ? "Are document atașat" : citit ? "Document atașat" : "Document atașat, necitit").font(.body.weight(.bold)); Text(starea).font(.subheadline) }
+                    VStack(alignment: .leading, spacing: 2) { Text(citeste ? "Citesc documentul…" : poza == nil ? (stare == .aici ? "Are document atașat" : stare == .inCont ? "Are document în cont" : "Poate are document în cont") : citit ? "Document atașat" : "Document atașat, necitit").font(.body.weight(.bold)); Text(starea).font(.subheadline) }
                     Spacer(minLength: 4)
                     if !citeste { Menu("Schimbă") { surse }.font(.subheadline.weight(.bold)).padding(.horizontal, 14).frame(minHeight: 44).background(Color.card, in: .rect(cornerRadius: 13)) }
                 }.foregroundStyle(Color.scris).listRowBackground(Color.palid)
@@ -156,7 +156,7 @@ struct AdaugaView: View {
         Section {
             if categorie.cereProcent { Stepper("Pentru activitate: \(String(procent))%", value: $procent, in: 0...100, step: 5) }
             if categorie == .auto { Toggle("Doar pentru activitate, cu foi de parcurs", isOn: $autoExclusiv).tint(Color.cobalt) }
-            if categorie == .echipament && bani >= Praguri.mijlocFix { Stepper("Amortizare: \(String(luni)) luni", value: $luni, in: 12...240, step: 12) }
+            if categorie == .echipament && bani >= Praguri.mijlocFix { Stepper("Amortizare: \(numarat(luni, "o lună", "luni"))", value: $luni, in: 12...240, step: 12) }
             Picker("Furnizor din", selection: $origine) { Text("România").tag(Origine.romania); Text("UE").tag(Origine.ue); Text("Afara UE").tag(Origine.afaraUE) }
         } footer: {
             if origine != .romania { Text("Pentru servicii din străinătate depui D301\(origine == .ue ? " și D390, iar codul special de TVA îl ceri înainte de achiziție" : "") până pe 25 a lunii următoare.") }

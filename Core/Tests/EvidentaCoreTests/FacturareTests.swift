@@ -12,6 +12,15 @@ final class FacturareTests: XCTestCase {
     func testValorileCaPeServer() {
         for (c, p, v) in [(12_500, 3_500, 43_750), (333, 100, 33), (335, 100, 34), (-335, 100, -34), (1, 1, 0), (10_000_000_000, 99_999_999, 999_999_990_000_000)] as [(Int64, Int64, Int64)] { XCTAssertEqual(LinieFactura(nume: "x", cant: c, pret: p).suma, Bani(v)) }
     }
+    func testNumaratul() {
+        for (n, t) in [(0, "0 zile"), (1, "o zi"), (2, "2 zile"), (19, "19 zile"), (20, "20 de zile"), (100, "100 de zile"), (101, "101 zile"), (119, "119 zile"), (120, "120 de zile")] { XCTAssertEqual(numarat(n, "o zi", "zile"), t) }
+    }
+    func testDePlataPeMonede() throws {
+        func f(_ s: [(String, String)]) throws -> DocumentFactura { try JSONDecoder().decode(DocumentFactura.self, from: Data(s.reduce(document) { $0.replacingOccurrences(of: $1.0, with: $1.1) }.utf8)) }
+        let eur = ("\"moneda\":\"RON\"", "\"moneda\":\"EUR\""), l = [try f([]), try f([eur]), try f([eur, ("\"rest\":83750", "\"rest\":250")]), try f([("RON", "USD"), ("\"rest\":83750", "\"rest\":0")]), try f([("RON", "USD"), ("intarziata", "stornata")])]
+        XCTAssertEqual(l.dePlata, Bani(83_750)); XCTAssertEqual(l.facturat, Bani(283_750)); XCTAssertEqual(l.dePlataInValuta, ["840,00 EUR"])
+        XCTAssertEqual(l[0].eticheta(Zi(2027, 1, 14)), "Întârzie 25 de zile")
+    }
     func testDocumentulEmis() throws {
         let b = Data(document.utf8), f = try JSONDecoder().decode(DocumentFactura.self, from: b), d = try JSONDecoder().decode(DetaliiFactura.self, from: b)
         XCTAssertEqual(f.suma, "2.837,50 lei"); XCTAssertEqual(f.eticheta(Zi(2026, 12, 23)), "Întârzie 3 zile"); XCTAssertEqual(f.eticheta(Zi(2026, 12, 21)), "Întârzie o zi"); XCTAssertEqual(f.numeTip, "Factură"); XCTAssertEqual(d.continut.linii.totalFactura, Bani(283_750)); XCTAssertEqual(d.continut.client.detaliu, "CUI RO10000008, Cluj-Napoca"); XCTAssertEqual(d.incasari[0].suma, 200_000); XCTAssertNil(d.stornata)

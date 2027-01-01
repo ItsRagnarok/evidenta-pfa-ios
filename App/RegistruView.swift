@@ -76,8 +76,8 @@ struct RegistruView: View {
         let t = e.registru.totaluri(an: an, luna: l), n = ops.filter(\.fel.esteIncasare).count, plati = ops.filter { !$0.fel.esteIncasare }
         let scad = plati.reduce(Bani.zero) { $0 + $1.dedusDirect }
         return Pereche {
-            total("Încasări", t.incasari.suma, n == 1 ? "o operațiune" : "\(n) operațiuni", .cobalt, .white)
-            total("Plăți", t.plati.suma, e.profil.regim == .norma ? (plati.count == 1 ? "o operațiune" : "\(plati.count) operațiuni") : "se scad \(scad.text)", .card2, .scris)
+            total("Încasări", t.incasari.suma, numarat(n, "o operațiune", "operațiuni"), .cobalt, .white)
+            total("Plăți", t.plati.suma, e.profil.regim == .norma ? numarat(plati.count, "o operațiune", "operațiuni") : "se scad \(scad.text)", .card2, .scris)
         }
     }
     private func total(_ t: String, _ b: Bani, _ d: String, _ fond: Color, _ c: Color) -> some View {
@@ -113,7 +113,7 @@ struct RegistruView: View {
     private func titlul(_ z: Zi) -> String { (z == depozit.azi ? "Azi" : z.ziua) + ", \(z.zi) \(z.numeLuna)" }
     private func rand(_ o: Operatiune, _ e: Evidenta) -> some View {
         let r = e.registru, stornata = r.esteStornata(o.id)
-        return Button { aleasa = IdOperatiune(id: o.id) } label: { RandOperatiune(o: o, stornata: stornata, arePoza: depozit.pozaBon(o.id) != nil) }
+        return Button { aleasa = IdOperatiune(id: o.id) } label: { RandOperatiune(o: o, stornata: stornata, document: depozit.stareDocument(o.id)) }
             .buttonStyle(.plain).accessibilityIdentifier("operatiune-\(o.id)")
             .swipeActions(allowsFullSwipe: false) {
                 if r.sePoateSterge(o.id) { Button("Șterge") { deSters = o }.tint(.red) }
@@ -151,14 +151,14 @@ extension Operatiune {
 }
 
 struct RandOperatiune: View {
-    let o: Operatiune, stornata: Bool, arePoza: Bool
+    let o: Operatiune, stornata: Bool, document: Depozit.StareDocument
     var body: some View {
         HStack(spacing: 13) {
             Patrat(simbol: o.fel.esteIncasare ? "arrow.down.to.line" : "banknote", nuanta: o.fel.esteIncasare ? .pal : .neutru, latura: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(o.explicatie).font(.body.weight(.semibold)).strikethrough(stornata).foregroundStyle(Color.scris)
-                HStack(spacing: 5) { Text(o.peScurt).font(.subheadline).foregroundStyle(Color.stins); if arePoza { Image(systemName: "paperclip").font(.caption).foregroundStyle(Color.stins).accessibilityLabel("are document") } }
-                if o.cereFactura, !arePoza, !stornata { Chip("Lipsește factura").padding(.top, 3) }
+                HStack(spacing: 5) { Text(o.peScurt).font(.subheadline).foregroundStyle(Color.stins); if document == .aici || document == .inCont { Image(systemName: "paperclip").font(.caption).foregroundStyle(Color.stins).accessibilityLabel("are document") } }
+                if o.cereFactura, document == .lipsa, !stornata { Chip("Lipsește factura").padding(.top, 3) }
                 if let t = o.termenD301, !stornata { Chip("D301 până pe \(t.zi) \(t.lunaScurta)", .atentie).padding(.top, 3) }
             }.multilineTextAlignment(.leading)
             Spacer(minLength: 8)
@@ -177,7 +177,7 @@ struct OperatiuneView: View {
     @State private var modifica: Operatiune?
     @State private var storneaza = false
     @State private var sterge = false
-    @State private var document: URL?
+    @State private var deVazut: URL?
     @State private var eroare: String?
     var body: some View {
         NavigationStack {
@@ -189,20 +189,24 @@ struct OperatiuneView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.fraction(0.75), .large]).presentationDragIndicator(.visible)
-        .quickLookPreview($document).alertaEroare($eroare)
-        .sheet(item: $modifica) { AdaugaView(modifica: $0) }
+        .quickLookPreview($deVazut).alertaEroare($eroare)
+        // Ștearsă din formular, nu mai are ce arăta.
+        .sheet(item: $modifica, onDismiss: { if depozit.evidenta?.registru.operatiuni.contains(where: { $0.id == id }) != true { inchide() } }) { AdaugaView(modifica: $0) }
     }
     private func continut(_ o: Operatiune, _ e: Evidenta) -> some View {
-        let stornata = e.registru.esteStornata(o.id), poza = depozit.pozaBon(o.id)
+        let stornata = e.registru.esteStornata(o.id), poza = depozit.pozaBon(o.id), document = depozit.stareDocument(o.id)
         return VStack(spacing: 16) {
             VStack(spacing: 3) {
                 Text(o.explicatie).font(.title3.weight(.bold)).foregroundStyle(Color.scris).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                 Text("\(o.fel.esteIncasare ? "Încasare" : "Plată") \(o.mod == .banca ? "prin bancă" : "în numerar"), \(o.data.zi) \(o.data.numeLuna)").foregroundStyle(Color.stins)
                 SumaMare(suma: o.suma.fara, marime: 46, semn: o.plus ? "" : "−").foregroundStyle(Color.scris).padding(.top, 4)
             }
-            if o.cereFactura, poza == nil, !stornata { LipsesteFactura(id: o.id) }
+            if document == .inCont { Avertisment("Documentul e în cont și nu a coborât încă pe telefon.") }
+            else if o.cereFactura, !stornata {
+                if document == .lipsa { LipsesteFactura(id: o.id) } else if document == .nestiut { Avertisment("Nu știm încă dacă plata are document în cont. Aflăm când ai internet.") }
+            }
             VStack(spacing: 0) { ForEach(Array(detalii(o, e, stornata).enumerated()), id: \.offset) { i, r in perechea(r.0, r.1, i > 0) } }.cartela()
-            if let poza { ButonPlin("Vezi documentul", "paperclip", fel: .contur) { document = poza } }
+            if let poza { ButonPlin("Vezi documentul", "paperclip", fel: .contur) { deVazut = poza } }
             butoane(o, e, stornata)
         }.padding(20)
     }
@@ -316,11 +320,11 @@ struct InchideLuna: View {
     private var verificari: [(bun: Bool, text: String)] {
         guard let r = depozit.evidenta?.registru else { return [] }
         let ops = r.cronologic(an: an, luna: luna)
-        let fara = ops.filter { $0.cereFactura && !r.esteStornata($0.id) && depozit.pozaBon($0.id) == nil }.count
+        let fara = ops.filter { $0.cereFactura && !r.esteStornata($0.id) && !depozit.areDocument($0.id) }.count
         let net = depozit.netrimise.filter { $0.emisa.an == an && $0.emisa.luna == luna }.count
         let banca = ops.contains { $0.sursa?.hasPrefix("banca:") == true }
-        return [(fara == 0, fara == 0 ? "Fiecare plată are factură" : fara == 1 ? "O plată nu are factură" : "\(fara) plăți nu au factură"),
-                (net == 0, net == 0 ? "Nicio factură netrimisă în SPV" : net == 1 ? "O factură nu e trimisă în SPV" : "\(net) facturi nu sunt trimise în SPV"),
+        return [(fara == 0, fara == 0 ? "Fiecare plată are factură" : numarat(fara, "O plată nu are factură", "plăți nu au factură")),
+                (net == 0, net == 0 ? "Nicio factură netrimisă în SPV" : numarat(net, "O factură nu e trimisă în SPV", "facturi nu sunt trimise în SPV")),
                 (banca, banca ? "Extrasul bancar e adus" : "Nu ai adus extrasul bancar pe luna asta")]
     }
 }

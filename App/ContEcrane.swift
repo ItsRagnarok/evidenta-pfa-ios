@@ -56,12 +56,14 @@ struct Intrare: View {
             if let s = depozit.cont.strain { AltCont(strain: s) } else if trimis { verifica } else { alege }
         }
         .task { google = await depozit.cont.clientGoogle() }
+        .onDisappear { depozit.deSpus = nil }
         .alerta("Nu ai intrat în cont", $eroare)
     }
     private var alege: some View {
         Usa {
             Marca(); TitluUsa("Îți ții singur evidența.").foregroundStyle(.white); Exemplu100()
         } jos: {
+            if let m = depozit.deSpus { Label(m, systemImage: "info.circle").foregroundStyle(Color.atentie).padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.atentiePal, in: .rect(cornerRadius: 16)) }
             if let google {
                 ButonPlin("Continuă cu Google", "g.circle", fel: .contur, merge: lucreaza) { cuGoogle(google) }
                 HStack(spacing: 14) { Linie(); Text("sau").font(.subheadline).foregroundStyle(Color.stins); Linie() }
@@ -185,18 +187,30 @@ private struct AltCont: View {
         } jos: {
             Text(strain.refacut ? "Contul acesta e nou" : "Intri în contul acesta?").font(.title.weight(.heavy)).foregroundStyle(Color.scris).accessibilityAddTraits(.isHeader)
             HStack(spacing: 14) { Initiala(nume: strain.email, latura: 46); Text(strain.email).fontWeight(.semibold).foregroundStyle(Color.scris) }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.card2, in: .rect(cornerRadius: 18))
-            Text(strain.refacut ? "Adresa e aceeași, dar contul a fost șters și făcut din nou. Registrul de pe telefon, cu \(numar) operațiuni, e din contul vechi. Tu alegi ce se întâmplă cu el."
-                 : "Pe telefon e registrul contului \(strain.proprietar). Ca să nu se amestece, se șterge de pe telefonul acesta și rămâne în contul lui. Ce nu apucase să se salveze în cont se pierde.").foregroundStyle(Color.stins)
+            Text(strain.refacut ? "Adresa e aceeași, dar contul a fost șters și făcut din nou. Registrul de pe telefon, cu \(numar), e din contul vechi. Tu alegi ce se întâmplă cu el."
+                 : "Pe telefon e registrul contului \(strain.proprietar). Ca să nu se amestece, se șterge de pe telefonul acesta și rămâne în contul lui." + (nesalvat ? " Pe telefon ai însă schimbări care nu au ajuns în cont. Ele se pierd." : "")).foregroundStyle(Color.stins)
             if strain.refacut { ButonPlin("Pune registrul în contul acesta") { fa { try depozit.cont.continuaIntrarea(goleste: nil) } } }
+            if ultimaCopie, let e = depozit.evidenta {
+                LinkExport("Exportă întâi o copie", e, .copie(azi: depozit.azi)).buttonStyle(StilButon(.text))
+                Text("Copia are registrul și setările, fără documentele atașate.").font(.footnote).foregroundStyle(Color.stins)
+            }
             ButonPlin("Șterge de pe telefon și intră", fel: strain.refacut ? .contur : .plin) { sterge = true }
             ButonPlin("Nu, intru cu altă adresă", fel: .contur) { Task { await depozit.cont.renuntaLaIntrare() } }
         }
         .confirmationDialog("Ștergi registrul de pe telefon?", isPresented: $sterge, titleVisibility: .visible) {
             Button("Șterge și continuă", role: .destructive) { fa { try depozit.cont.continuaIntrarea { try depozit.stergeTot() } } }
-        } message: { Text("Se șterg \(numar) operațiuni și documentele lor, doar de pe telefonul acesta.") }
+        } message: { Text(intrebarea) }
         .alerta("Nu ai intrat în cont", $eroare)
     }
-    private var numar: String { String(depozit.evidenta?.registru.operatiuni.count ?? 0) }
+    private var numar: String { numarat(depozit.evidenta?.registru.operatiuni.count ?? 0, "o operațiune", "operațiuni") }
+    private var nesalvat: Bool { depozit.cont.ramasNesalvat }
+    /// Ce e pe telefon nu mai e, tot, în alt loc.
+    private var ultimaCopie: Bool { strain.refacut || nesalvat }
+    private var intrebarea: String {
+        strain.refacut ? "Contul vechi nu mai există, deci pe telefon e ultima copie. Se șterg definitiv: \(numar), cu documentele lor."
+            : nesalvat ? "Pe telefon ai schimbări care nu au ajuns în cont. Ele se șterg definitiv. Restul rămâne în contul \(strain.proprietar)."
+            : "Se șterg doar de pe telefonul acesta: \(numar), cu documentele lor. Rămân în contul \(strain.proprietar)."
+    }
     private func fa(_ f: () throws -> Void) { do { try f(); Task { await depozit.cont.sincronizeaza(depozit) } } catch { eroare = error.mesajCont } }
 }
 
@@ -218,19 +232,19 @@ struct AlegeVarianta: ViewModifier {
             .alert("Ai două variante ale evidenței", isPresented: .constant(depozit.cont.conflict != nil), presenting: depozit.cont.conflict) { _ in
                 Button("Păstrează de pe telefon") { alege(true) }
                 Button("Ia din cont") { alege(false) }
-            } message: { x in Text("Pe telefon: \(descrie(depozit.evidenta)).\nÎn cont: \(descrie(x)).\n\nRămâne una singură. Dacă ai adăugat ceva doar în cealaltă, adaugi din nou după aceea.") }
+            } message: { x in Text("Pe telefon: \(descrie(depozit.evidenta)).\nÎn cont: \(descrie(x)).\n\nRămâne una singură, cu documentele ei. Dacă ai adăugat ceva doar în cealaltă, adaugi din nou după aceea.") }
             .alertaEroare($eroare)
     }
     private func alege(_ t: Bool) { Task { do { try await depozit.cont.alege(depozit, dePeTelefon: t) } catch { eroare = error.mesajCont } } }
     private func descrie(_ e: Evidenta?) -> String {
         let o = e?.registru.operatiuni ?? []
-        return "\(o.count) operațiuni" + (o.map(\.data).max().map { ", ultima din \($0.text)" } ?? "")
+        return numarat(o.count, "o operațiune", "operațiuni") + (o.map(\.data).max().map { ", ultima din \($0.text)" } ?? "")
     }
 }
 
 func ramas(_ pana: Int64) -> String {
     let m = max(0, pana - Int64(Date().timeIntervalSince1970)) / 60
-    return m >= 2 * 1440 ? "încă \((m + 720) / 1440) zile" : m >= 120 ? "încă \(m / 60) ore" : "încă \(m) minute"
+    return "încă " + (m >= 2 * 1440 ? zile(Int((m + 720) / 1440)) : m >= 120 ? numarat(Int(m / 60), "o oră", "ore") : numarat(Int(m), "un minut", "minute"))
 }
 func ziua(_ s: Int64) -> String { Zi(Date(timeIntervalSince1970: TimeInterval(s))).text }
 
@@ -383,14 +397,40 @@ func candva(_ s: Int64) -> String {
     return Abonare.candva(Zi(d), ora: c.hour ?? 0, minut: c.minute ?? 0, azi: Zi(Date()))
 }
 extension Depozit {
-    /// Înainte de ieșire, tot ce e nou trebuie să ajungă în cont.
-    func pregatesteIesirea() async throws {
-        if cont.previzualizare { throw EroareCont("Asta e doar o previzualizare. Apasă Ieși, sus.") }
-        await cont.sincronizeaza(self)
-        if cont.nesalvat, cont.acces { throw EroareCont("Modificările nu au ajuns în cont. Verifică internetul și încearcă din nou.") }
+    /// Se poate ieși fără să se piardă nimic? Dacă nu, întreabă `IesireCuPierdere`.
+    /// Când telefonul fusese deja scos din cont, ecranul se schimbă singur, deci motivul se spune acolo.
+    func pregatesteIesirea() async throws -> Bool {
+        do { return try await cont.pregatesteIesirea(self) } catch { if !cont.conectat { deSpus = error.mesajCont }; throw error }
     }
     /// Golește telefonul, apoi uită contul. În ordinea asta, registrul nu rămâne niciodată fără stăpân.
     func iesiDinCont() async throws { try await cont.iesi { try stergeTot() } }
+}
+
+/// Pe telefon e ceva ce contul închis nu mai primește. Ieșirea îl șterge, deci se spune pe față și se oferă întâi copia.
+struct IesireCuPierdere: View {
+    let iesi: () -> Void
+    @Environment(Depozit.self) private var depozit
+    @Environment(\.dismiss) private var inchide
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Pe telefon ai schimbări care nu au ajuns în cont").font(.title2.weight(.heavy)).foregroundStyle(Color.scris).accessibilityAddTraits(.isHeader)
+                        Text("Contul nu are abonament, deci nu le mai primește. Dacă ieși acum, se șterg definitiv de pe telefon.").foregroundStyle(Color.stins)
+                    }.padding(.vertical, 4)
+                }.listRowBackground(Color.clear)
+                if let e = depozit.evidenta {
+                    Section { LinkExport("Exportă întâi o copie", e, .copie(azi: depozit.azi)) } footer: { Text("Copia are registrul și setările, cu \(numarat(e.registru.operatiuni.count, "o operațiune", "operațiuni")). Documentele atașate nu intră în ea.") }.listRowBackground(Color.card)
+                }
+            }
+            .fondulListei().navigationTitle("Ieși din cont?").navigationBarTitleDisplayMode(.inline)
+            .baraJos {
+                ButonPlin("Rămân", fel: .contur) { inchide() }
+                ButonPlin("Ieși și șterge", fel: .rosu) { inchide(); iesi() }
+            }
+        }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+    }
 }
 
 /// Ce au în comun ecranele de plată: o cerere odată, mesajul de eroare și starea citită la întoarcerea din browser.
@@ -411,6 +451,7 @@ struct CardIntai: View {
     @State private var anual = true
     @State private var lucreaza = false
     @State private var eroare: String?
+    @State private var pierde = false
     var body: some View {
         Usa {
             TitluUsa("Azi plătești 0 lei.").foregroundStyle(.white)
@@ -423,9 +464,11 @@ struct CardIntai: View {
             ButonPlin("Începe gratuit", merge: lucreaza) { fa { try await depozit.deschidePlata(anual: anual) } }
             Label("Cardul se pune pe pagina Stripe. Noi nu îl vedem. Dacă oprești din aplicație înainte, nu plătești nimic.", systemImage: "lock").font(.footnote).foregroundStyle(Color.stins)
             Button("Am pus cardul, verifică din nou") { fa { try await depozit.cont.improspateaza(); if !depozit.cont.acces { throw EroareCont("Plata nu a ajuns încă. Încearcă peste câteva secunde.") } } }.buttonStyle(StilButon(.text))
-            HStack { Link("Termeni", destination: Adrese.termeni).buttonStyle(StilButon(.text)); Button("Ieși din cont") { fa { try await depozit.pregatesteIesirea(); try await depozit.iesiDinCont() } }.buttonStyle(StilButon(.text)) }
+            if let e = depozit.evidenta { LinkExport("Exportă o copie a datelor", e, .copie(azi: depozit.azi)).buttonStyle(StilButon(.text)) }
+            HStack { Link("Termeni", destination: Adrese.termeni).buttonStyle(StilButon(.text)); Button("Ieși din cont") { fa { if try await depozit.pregatesteIesirea() { try await depozit.iesiDinCont() } else { pierde = true } } }.buttonStyle(StilButon(.text)) }
             Text(depozit.cont.stare?.email ?? "").font(.footnote).foregroundStyle(Color.stins).frame(maxWidth: .infinity)
         }.disabled(lucreaza).modifier(Plata(eroare: $eroare))
+        .sheet(isPresented: $pierde) { IesireCuPierdere { fa { try await depozit.iesiDinCont() } } }
     }
     private func pas(_ c: Color, _ t: String, _ s: String, _ lei: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
@@ -447,6 +490,7 @@ struct ContInchis: View {
     @State private var lucreaza = false
     @State private var eroare: String?
     @State private var sterge = false
+    @State private var pierde = false
     var body: some View {
         if let s = depozit.cont.stare {
             Usa(fond: .portocaliu) {
@@ -464,11 +508,12 @@ struct ContInchis: View {
                     LinkExport("Exportă o copie a datelor", e, .copie(azi: depozit.azi)).buttonStyle(StilButon(.text))
                     legatura("Șterge contul", "trash") { sterge = true }
                 }
-                legatura("Ieși din cont", "rectangle.portrait.and.arrow.right") { fa { try await depozit.pregatesteIesirea(); try await depozit.iesiDinCont() } }
+                legatura("Ieși din cont", "rectangle.portrait.and.arrow.right") { fa { if try await depozit.pregatesteIesirea() { try await depozit.iesiDinCont() } else { pierde = true } } }
                 Text(s.email).font(.footnote).foregroundStyle(Color.stins).frame(maxWidth: .infinity)
             }
             .disabled(lucreaza).modifier(Plata(eroare: $eroare))
             .sheet(isPresented: $sterge) { NavigationStack { StergeTotView() } }
+            .background { Color.clear.sheet(isPresented: $pierde) { IesireCuPierdere { fa { try await depozit.iesiDinCont() } } } }
         }
     }
     private func legatura(_ t: String, _ s: String, _ f: @escaping () -> Void) -> some View { Button(t, systemImage: s, action: f).buttonStyle(StilButon(.text)) }
@@ -487,6 +532,7 @@ struct SectiuneCont: View {
     let inchideFoaia: () -> Void
     @Environment(Depozit.self) private var depozit
     @State private var iesi = false
+    @State private var pierde = false
     @State private var lucreaza = false
     @State private var eroare: String?
     var body: some View {
@@ -498,8 +544,9 @@ struct SectiuneCont: View {
                 Link(destination: URL(string: "https://tincont.electrofield.ro/app/")!) { Rand("Deschide în browser", "Același cont, pe calculator", simbol: "globe", nuanta: .neutru, sageata: true) }
                 Button { iesi = true } label: { Rand("Ieși din cont", "Datele rămân în cont", simbol: "rectangle.portrait.and.arrow.right", nuanta: .neutru, sageata: true) }.buttonStyle(.plain).disabled(lucreaza).accessibilityIdentifier("Ieși din cont")
                     .confirmationDialog("Ieși din cont?", isPresented: $iesi, titleVisibility: .visible) { Button("Ieși", role: .destructive) { iese() } }
-                    message: { Text(depozit.cont.nesalvat ? "Ultimele modificări nu au ajuns încă în cont. Conectează-te la internet înainte, altfel nu te pot scoate." : "Datele se șterg de pe acest telefon și rămân în contul tău. Le găsești când intri din nou.") }
+                    message: { Text(depozit.cont.nesalvat ? "Pe telefon ai schimbări care nu au ajuns în cont. Încercăm întâi să le trimitem. " + (depozit.cont.acces ? "Fără internet nu te putem scoate." : "Dacă nu se poate, te întrebăm înainte să se șteargă ceva.") : "Datele se șterg de pe acest telefon și rămân în contul tău. Le găsești când intri din nou.") }
                     .alerta("Nu ai ieșit din cont", $eroare)
+                    .background { Color.clear.sheet(isPresented: $pierde) { IesireCuPierdere { inchideFoaia(); iesire { try await depozit.iesiDinCont() } } } }
             }
             NavigationLink { StergeTotView() } label: { Rand(depozit.cont.stare == nil ? "Șterge toate datele" : "Șterge contul", simbol: "trash", nuanta: .neutru, rosu: true) }.accessibilityIdentifier("sterge-tot")
         }
@@ -514,11 +561,9 @@ struct SectiuneCont: View {
         case .oprit: "Nu s-a putut salva în cont. Apasă ca să încerci din nou."
         }
     }
-    private func iese() {
+    private func iese() { iesire { if try await depozit.pregatesteIesirea() { inchideFoaia(); try await depozit.iesiDinCont() } else { pierde = true } } }
+    private func iesire(_ f: @escaping @MainActor () async throws -> Void) {
         lucreaza = true
-        Task {
-            defer { lucreaza = false }
-            do { try await depozit.pregatesteIesirea(); inchideFoaia(); try await depozit.iesiDinCont() } catch { eroare = error.mesajCont }
-        }
+        Task { defer { lucreaza = false }; do { try await f() } catch { eroare = error.mesajCont } }
     }
 }

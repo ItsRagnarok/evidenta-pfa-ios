@@ -160,7 +160,7 @@ public struct DocumentFactura: Decodable, Equatable, Sendable, Identifiable, Has
         switch stare {
         case "platita": return "Încasată"; case "partial": return "Încasată parțial"; case "stornata": return "Stornată"; case "facturata": return "Are factură"
         case "neplatita", "emisa": return anaf != "ok" && stareAnaf != nil ? stareAnaf : spv == false ? "De încărcat în SPV" : nil
-        case "intarziata": guard let s = scadenta.flatMap({ Zi(iso: $0) }) else { return "Întârziată" }; let z = azi.numar - s.numar; return z == 1 ? "Întârzie o zi" : "Întârzie \(z) zile"
+        case "intarziata": guard let s = scadenta.flatMap({ Zi(iso: $0) }) else { return "Întârziată" }; let z = azi.numar - s.numar; return "Întârzie " + numarat(z, "o zi", "zile")
         default: return nil
         }
     }
@@ -178,3 +178,16 @@ public struct MutareOblio: Encodable, Sendable {
     public init(_ l: [ClientFactura]) { clienti = l.map { c in var p = ParteFactura(nume: c.nume, cui: c.cif, oras: c.oras); p.regCom = c.rc; p.judet = c.judet; p.adresa = c.adresa; p.email = c.email; p.telefon = c.telefon; return p } }
 }
 private extension String { var gol: Bool { allSatisfy(\.isWhitespace) } }
+
+/// Numărul cu cuvântul lui: „o zi”, „19 zile”, „20 de zile”, „101 zile”.
+public func numarat(_ n: Int, _ una: String, _ multe: String) -> String { n == 1 ? una : n == 0 || (1...19).contains(n % 100) ? "\(n) \(multe)" : "\(n) de \(multe)" }
+
+extension [DocumentFactura] {
+    private var neplatite: [DocumentFactura] { filter { $0.tip == "factura" && $0.stare != "stornata" && $0.rest > 0 } }
+    public var facturat: Bani { Bani(filter { $0.moneda == "RON" }.reduce(0) { $0 + $1.total }) }
+    public var dePlata: Bani { Bani(neplatite.filter { $0.moneda == "RON" }.reduce(0) { $0 + $1.rest }) }
+    /// Ce e de plată în alte monede, câte o sumă pentru fiecare: „1.000,00 EUR”.
+    public var dePlataInValuta: [String] {
+        Dictionary(grouping: neplatite.filter { $0.moneda != "RON" }, by: \.moneda).sorted { $0.key < $1.key }.map { "\(Bani($0.value.reduce(0) { $0 + $1.rest }).text) \($0.key)" }
+    }
+}

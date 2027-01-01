@@ -66,7 +66,8 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
         cont = Cont(trimite: { m, c, b, _, t, x in try await s.cere(m, c, b, t, cont: x) }, pastrare: PastrareCont(token: { self.token }, puneToken: { self.token = $0 }, meta: { self.meta }, puneMeta: { self.meta = $0 }, proprietar: { self.proprietar }, puneProprietar: { self.proprietar = $0 }), sha: amprenta)
     }
     func dinCont(_ e: Evidenta) throws { evidenta = e }
-    func document(_ id: Int) -> Data? { bonuri[id] }
+    var incuiat = false
+    func document(_ id: Int) throws -> Data? { if incuiat, bonuri[id] != nil { throw CocoaError(.fileReadNoPermission) }; return bonuri[id] }
     func documentDinCont(_ d: Data, id: Int) throws { bonuri[id] = d }
     func stergeDocumentele() throws { bonuri = [:] }
     func intra(_ e: String) async throws { try await cont.intra(bilet: "a." + Data(#"{"email":"\#(e)"}"#.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "") + ".semn", dispozitiv: "Test", areEvidenta: evidenta != nil); await sinc() }
@@ -155,6 +156,58 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
         await s.laRaspuns { @MainActor in try? await a.cont.iesi { XCTAssertNotNil(a.proprietar); a.evidenta = nil } }
         await a.sinc(); XCTAssertNil(a.evidenta); XCTAssertNil(a.meta); XCTAssertNil(a.token); XCTAssertNil(a.proprietar); XCTAssertNil(a.cont.stare)
         let ramase = await s.sesiuni; XCTAssertTrue(ramase.isEmpty)
+    }
+    /// Ce nu a ajuns în cont nu se șterge fără să știe omul.
+    func testPregatireaIesirii() async throws {
+        let s = ServerFals(), a = Telefon(s); a.evidenta = gol; try await a.intra("ana@x.ro"); let bun = try await a.cont.pregatesteIesirea(a); XCTAssertTrue(bun)
+        func refuza(_ cu: String) async { do { _ = try await a.cont.pregatesteIesirea(a); XCTFail("a lăsat să iasă") } catch { XCTAssertTrue(error.localizedDescription.contains(cu), error.localizedDescription) } }
+        await s.pune(retea: false); try a.plata("Unu"); await refuza("nu au ajuns în cont")
+        // Scos din cont de pe alt dispozitiv: sincronizarea află, iar registrul rămâne, cu tot cu ce era de trimis.
+        await s.pune(retea: true); await s.iesiPesteTot(); await refuza("nu s-a șters nimic"); XCTAssertFalse(a.cont.nesalvat); XCTAssertTrue(a.cont.ramasNesalvat); XCTAssertEqual(a.nume, ["Unu"])
+        try await a.intra("ana@x.ro"); let urcat = await s.evidenta("ana@x.ro"); XCTAssertEqual(urcat?.registru.operatiuni.count, 1); XCTAssertFalse(a.cont.ramasNesalvat)
+        // Fără abonament nu mai urcă nimic: se poate ieși, dar numai după ce omul acceptă pierderea.
+        await s.pune(acces: 1_600_000_000); try a.plata("Doi"); let gata = try await a.cont.pregatesteIesirea(a); XCTAssertFalse(gata); XCTAssertEqual(a.nume, ["Unu", "Doi"])
+    }
+    /// O sincronizare pornită cât serverul șterge contul nu oprește golirea telefonului.
+    func testStergereaContului() async throws {
+        let s = ServerFals(), a = Telefon(s); a.evidenta = gol; try await a.intra("ana@x.ro"); try a.plata("Unu"); await a.sinc()
+        await s.laRaspuns { @MainActor in await s.iesiPesteTot(); await a.sinc(); XCTAssertFalse(a.cont.conectat) }
+        try await a.cont.stergeCont { a.evidenta = nil }; XCTAssertNil(a.evidenta); XCTAssertNil(a.proprietar); XCTAssertNil(a.meta)
+        // Dacă serverul nu șterge contul, telefonul rămâne întreg.
+        let b = Telefon(s); b.evidenta = gol; try await b.intra("ion@x.ro"); await s.iesiPesteTot()
+        do { try await b.cont.stergeCont { b.evidenta = nil }; XCTFail("s-a golit telefonul") } catch { XCTAssertEqual((error as? RefuzServer)?.cod, 401) }; XCTAssertNotNil(b.evidenta)
+    }
+    /// Telefonul blocat nu își poate citi pozele. Nu înseamnă că au fost șterse.
+    func testDocumentulCareNuSePoateCiti() async throws {
+        let s = ServerFals(), a = Telefon(s); a.evidenta = gol; try await a.intra("ana@x.ro"); let id = try a.plata("Unu", bon: Data("vechi".utf8)); await a.sinc()
+        a.bonuri[id] = Data("nou".utf8); a.cont.documentSchimbat(id); a.incuiat = true; await a.sinc()
+        let inca = await s.documente("ana@x.ro"); XCTAssertEqual(inca[id], Data("vechi".utf8)); XCTAssertTrue(a.cont.nesalvat); XCTAssertEqual(a.cont.sincron, .oprit)
+        a.incuiat = false; await a.sinc(); let acum = await s.documente("ana@x.ro"); XCTAssertEqual(acum[id], Data("nou".utf8)); XCTAssertEqual(a.cont.sincron, .salvat)
+    }
+    /// Registrul de pe telefon rămâne cu documentele lui, chiar dacă în cont aceleași numere sunt alte operațiuni.
+    func testConflictCuDocumente() async throws {
+        let s = ServerFals(), a = Telefon(s), b = Telefon(s); await s.numere(); a.evidenta = gol; try await a.intra("ana@x.ro")
+        let unu = try a.plata("Unu", bon: Data("a1".utf8)), doi = try a.plata("Doi"); await a.sinc(); await s.refa("ana@x.ro"); await a.sinc()
+        try await b.intra("ana@x.ro"); b.evidenta = gol; b.cont.schimbat(); func strain(_ n: String, _ bon: String) throws -> Int { let id = try b.evidenta!.plata(data: Zi(2026, 3, 1), document: n, explicatie: n, suma: .lei(99), mod: .banca, categorie: .servicii); b.bonuri[id] = Data(bon.utf8); b.cont.schimbat(); b.cont.documentSchimbat(id); return id }
+        XCTAssertEqual([try strain("X", "b1"), try strain("Y", "b2")], [unu, doi]); await b.sinc(); let urcate = await s.documente("ana@x.ro"); XCTAssertEqual(urcate.count, 2)
+        try await a.intra("ana@x.ro"); try a.cont.continuaIntrarea(goleste: nil); await a.sinc(); XCTAssertEqual(a.cont.sincron, .conflict); try await a.cont.alege(a, dePeTelefon: true)
+        XCTAssertEqual(a.cont.sincron, .salvat); XCTAssertEqual(a.bonuri, [unu: Data("a1".utf8)]); let ramase = await s.documente("ana@x.ro"); XCTAssertEqual(ramase, [unu: Data("a1".utf8)])
+    }
+    /// Aceeași operațiune, corectată pe telefon: documentul pus de pe calculator, care încă nu a coborât, nu se șterge.
+    func testConflictPastreazaDocumentulDinCont() async throws {
+        let s = ServerFals(), a = Telefon(s), b = Telefon(s); a.evidenta = gol; try await a.intra("ana@x.ro"); let id = try a.plata("Unu"); await a.sinc(); try await b.intra("ana@x.ro")
+        b.bonuri[id] = Data("pc".utf8); b.cont.documentSchimbat(id); try b.plata("Doi"); await b.sinc()
+        try a.evidenta!.modificaPlata(id, data: Zi(2026, 5, 5), document: "Unu", explicatie: "Unu", suma: .lei(20), mod: .banca, categorie: .servicii); a.cont.schimbat(); await a.sinc(); XCTAssertEqual(a.cont.sincron, .conflict)
+        try await a.cont.alege(a, dePeTelefon: true); XCTAssertEqual(a.bonuri[id], Data("pc".utf8)); let d = await s.documente("ana@x.ro"); XCTAssertEqual(d[id], Data("pc".utf8))
+    }
+    /// Lista documentelor din cont se ține minte: și fără internet se știe ce lipsește și ce doar nu a coborât.
+    func testCeDocumenteSuntInCont() async throws {
+        let s = ServerFals(), a = Telefon(s); a.evidenta = gol; try await a.intra("ana@x.ro"); XCTAssertTrue(a.cont.documenteStiute); let cu = try a.plata("Cu", bon: Data("x".utf8)), fara = try a.plata("Fără"); await a.sinc()
+        await s.pune(retea: false); a.reporneste(s); XCTAssertTrue(a.cont.areDocument(cu)); XCTAssertFalse(a.cont.areDocument(fara))
+        a.bonuri[cu] = nil; a.cont.documentSchimbat(cu); XCTAssertFalse(a.cont.areDocument(cu)); await s.pune(retea: true); await a.sinc(); XCTAssertFalse(a.cont.areDocument(cu))
+        // Starea scrisă de versiunea dinainte nu are lista: până vine, nu spunem că lipsește ceva.
+        var m = try JSONSerialization.jsonObject(with: a.meta!) as! [String: Any]; m["documente"] = nil; a.meta = try JSONSerialization.data(withJSONObject: m); a.reporneste(s)
+        XCTAssertTrue(a.cont.conectat); XCTAssertFalse(a.cont.documenteStiute); XCTAssertTrue(a.cont.areDocument(fara)); await a.sinc(); XCTAssertFalse(a.cont.areDocument(fara))
     }
     func testDispozitiveSiPlati() async throws {
         let a = Telefon(ServerFals()); a.evidenta = gol; try await a.intra("ana@x.ro"); let d = try await a.cont.dispozitive(); XCTAssertEqual(d.map(\.acesta), [true, false]); XCTAssertNil(d[1].nume)

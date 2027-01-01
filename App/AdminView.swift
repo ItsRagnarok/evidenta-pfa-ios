@@ -16,6 +16,7 @@ struct AdminView: View {
     @State private var conturi: [Administrare.Client] = []
     @State private var lucreaza = false
     @State private var eroare: String?
+    @State private var pierde = false
 
     private var toti: Int { date?.filtre.first?.n ?? 0 }
     var body: some View {
@@ -41,6 +42,7 @@ struct AdminView: View {
             await ia()
         }
         .alerta("Nu a mers", $eroare)
+        .sheet(isPresented: $pierde) { IesireCuPierdere { Task { do { try await depozit.iesiDinCont() } catch { eroare = error.mesajCont } } } }
     }
     private func anunt(_ t: String, _ b: String, _ f: @escaping () -> Void) -> some View {
         Section { VStack(alignment: .leading, spacing: 10) {
@@ -105,7 +107,7 @@ struct AdminView: View {
             date = r; conturi = maiMult ? conturi + r.conturi : r.conturi
         } catch { if !Task.isCancelled { eroare = error.mesajCont } }
     }
-    private func iesi() { Task { do { try await depozit.pregatesteIesirea(); try await depozit.iesiDinCont() } catch { eroare = error.mesajCont } } }
+    private func iesi() { Task { do { if try await depozit.pregatesteIesirea() { try await depozit.iesiDinCont() } else { pierde = true } } catch { eroare = error.mesajCont } } }
 }
 
 /// Un grafic cu coloane sau cu bare. Atingerea unei coloane îi arată suma sus, în locul totalului.
@@ -222,7 +224,7 @@ struct ClientView: View {
             HStack(spacing: 8) { ForEach([1, 2, 3, 7, 30], id: \.self) { n in
                 let ales = zile == String(n)
                 Button { zile = String(n) } label: { Text(String(n)).font(.body.weight(.bold)).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(ales ? Color.white : Color.scris).background(ales ? Color.cobalt : Color.card2, in: .rect(cornerRadius: 13)).contentShape(.rect) }
-                    .buttonStyle(.borderless).accessibilityLabel(n == 1 ? "O zi" : "\(n) zile").accessibilityAddTraits(ales ? .isSelected : [])
+                    .buttonStyle(.borderless).accessibilityLabel(numarat(n, "O zi", "zile")).accessibilityAddTraits(ales ? .isSelected : [])
             } }
             LabeledContent("Câte zile, de acum") { TextField("0", text: $zile).keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityIdentifier("zile-gratuite") }
             ButonPlin("Salvează zilele", "calendar.badge.checkmark") { if let n = Int(zile) { trimite("gratuit-\(n)") } }.disabled(!(Int(zile).map { (z.min...z.max).contains($0) } ?? false)).padding(.vertical, 4)

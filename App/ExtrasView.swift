@@ -42,7 +42,7 @@ struct ExtrasView: View {
         }
         .interactiveDismissDisabled(!propuneri.isEmpty)
         #if DEBUG
-        .task { if ProcessInfo.processInfo.arguments.contains("-extras-demo"), propuneri.isEmpty { fisier = "extras-decembrie.csv"; try? await pregateste(Self.demo + (ProcessInfo.processInfo.arguments.contains("-oblio-auto") ? Self.demoFactura : "")) } }
+        .task { if ProcessInfo.processInfo.arguments.contains("-extras-demo"), propuneri.isEmpty { fisier = "extras-decembrie.csv"; try? await pregateste(Self.demo(depozit.azi, ProcessInfo.processInfo.arguments.contains("-oblio-auto"))) } }
         #endif
     }
     private var subtitlu: String {
@@ -74,7 +74,7 @@ struct ExtrasView: View {
             Section { Avertisment("Alegi o dată. Data viitoare, pentru același partener, o pune singură. Facturile plătite se marchează singure.").listRowBackground(Color.clear) }
         }
         .fondulListei()
-        .baraJos { ButonPlin("Importă \(alese.count) \(alese.count == 1 ? "mișcare" : "mișcări")", "checkmark", merge: lucreaza, id: "importa-extras") { importa() }.disabled(alese.isEmpty) }
+        .baraJos { ButonPlin("Importă " + numarat(alese.count, "o mișcare", "mișcări"), "checkmark", merge: lucreaza, id: "importa-extras") { importa() }.disabled(alese.isEmpty) }
     }
     private func cifra(_ n: Int, _ t: String, _ fond: Color, _ c: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) { Text(String(n)).font(.title.weight(.heavy)).monospacedDigit(); Text(t).font(.subheadline.weight(.semibold)) }
@@ -147,8 +147,11 @@ struct ExtrasView: View {
     }
 
     #if DEBUG
-    static let demo = "Data tranzacției;Beneficiar;Descriere;Debit;Credit;Referință\n22.12.2026;Studio Nord SRL;Factura MD-0048;;6.500,00;R1\n18.12.2026;;Comision administrare cont;15,00;;R2\n16.12.2026;Orange Romania;Factura telefon;64,90;;R3\n14.12.2026;Atelier Lemn SRL;Rafturi birou;420,00;;R4\n"
-    static let demoFactura = "21.12.2026;Atelier Brad;plata;;3.000,00;R9\n"
+    /// Cu câteva zile înainte de azi, ca probele să nu țină de an.
+    static func demo(_ azi: Zi, _ cuFactura: Bool) -> String {
+        func z(_ n: Int) -> String { let d = azi.plus(-n); return "\(d.zi < 10 ? "0" : "")\(d.zi).\(d.luna < 10 ? "0" : "")\(d.luna).\(d.an)" }
+        return "Data tranzacției;Beneficiar;Descriere;Debit;Credit;Referință\n\(z(1));Studio Nord SRL;Factura MD-0048;;6.500,00;R1\n\(z(5));;Comision administrare cont;15,00;;R2\n\(z(7));Orange Romania;Factura telefon;64,90;;R3\n\(z(9));Atelier Lemn SRL;Rafturi birou;420,00;;R4\n" + (cuFactura ? "\(z(2));Atelier Brad;plata;;3.000,00;R9\n" : "")
+    }
     #endif
 }
 

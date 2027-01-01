@@ -10,6 +10,8 @@ public struct FacturaDeIncasat: Identifiable, Equatable, Hashable, Sendable {
 
     public var document: String { [serie, numar].filter { !$0.isEmpty }.joined(separator: " ") }
     public var inLei: Bool { FacturaOblio.lei.contains(moneda) }
+    /// Cât mai e de primit, fără ce a intrat deja în registru.
+    public var deLuat: Bani { max(.zero, rest - (dinRegistru?.suma ?? .zero)) }
     /// Zile trecute de la scadență; 0 dacă mai are timp sau nu are scadență.
     public func intarziere(_ azi: Zi) -> Int { scadenta.map { max(0, azi.numar - $0.numar) } ?? 0 }
 
@@ -38,7 +40,7 @@ public struct FacturaDeIncasat: Identifiable, Equatable, Hashable, Sendable {
         }.sorted { (($0.scadenta ?? $0.emisa)?.numar ?? 0, $0.id) < (($1.scadenta ?? $1.emisa)?.numar ?? 0, $1.id) }
     }
     /// Cât mai e de primit, în lei. Ce a intrat deja în registru nu se mai așteaptă.
-    public static func totalLei(_ l: [FacturaDeIncasat]) -> Bani { l.filter(\.inLei).reduce(.zero) { $0 + $1.rest - ($1.dinRegistru?.suma ?? .zero) } }
+    public static func totalLei(_ l: [FacturaDeIncasat]) -> Bani { l.filter(\.inLei).reduce(.zero) { $0 + $1.deLuat } }
 }
 
 extension Zi { var lung: String { "\(zi) \(["ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie"][luna - 1]) \(an)" } }

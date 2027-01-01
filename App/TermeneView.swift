@@ -125,6 +125,6 @@ enum Amintiri {
                 if (try? await c.add(UNNotificationRequest(identifier: "\(x.fel.rawValue)-\(x.data.iso)-\(zile)", content: m, trigger: tr))) != nil { n += 1 }
             }
         }
-        return "Am programat \(n) notificări. Apasă din nou dacă se schimbă lista."
+        return "Am programat \(numarat(n, "o notificare", "notificări")). Apasă din nou dacă se schimbă lista."
     }
 }

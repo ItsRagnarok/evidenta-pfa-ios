@@ -69,7 +69,10 @@ struct DocumentNouView: View {
         .modifier(BaraTotal(arata: gata && depozit.facturare?.gata == true, total: total, moneda: valuta, titlu: "Emite", merge: l.merge) { pregateste() })
         .interactiveDismissDisabled(schimbat || l.merge)
         .confirmationDialog("Renunți la modificări?", isPresented: $renunta, titleVisibility: .visible) { Button("Renunță la ele", role: .destructive) { inchide() } } message: { Text("Ce ai completat nu se salvează.") }
-        .onAppear { if !gata { l.fa { try await ia() } } }
+        .onAppear {
+            // La întoarcerea din setări, seria adăugată acolo se alege singură.
+            if !gata { l.fa { try await ia() } } else if let s = depozit.facturare?.seriiDe(tip), !s.contains(where: { $0.serie == serie }) { serie = s.first?.serie ?? "" }
+        }
         .background { foi }
         .navigationDestination(item: $emis) { e in DocumentView(id: e.id, faraInapoi: true, mesaj: e.mesaj, eroare: e.eroare).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Gata") { inchide() } } } }
     }
@@ -248,6 +251,11 @@ private struct RandFactura: View {
     let gata: (LinieScrisa) -> Void, sterge: () -> Void
     @Environment(\.dismiss) private var inchide
     @State private var eroare: String?
+    @State private var initial: LinieScrisa?
+    @State private var renunta = false
+    /// Prețul pus de aplicație din listă, nu scris de om.
+    @State private var pretPus: String?
+    private var schimbat: Bool { initial != nil && rand != initial }
     private static let unitati = ["buc", "ore", "zile", "luni", "serv", "set", "kg", "m", "m²", "km", "l"]
     var body: some View {
         NavigationStack {
@@ -268,7 +276,10 @@ private struct RandFactura: View {
             }
             .fondulListei().listSectionSpacing(12).scrollDismissesKeyboard(.interactively)
             .navigationTitle("Ce facturezi").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide", systemImage: "xmark", role: .cancel) { inchide() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide", systemImage: "xmark", role: .cancel) { if schimbat { renunta = true } else { inchide() } } } }
+            .confirmationDialog("Renunți la modificări?", isPresented: $renunta, titleVisibility: .visible) { Button("Renunță la ele", role: .destructive) { inchide() } } message: { Text("Ce ai completat nu se salvează.") }
+            .interactiveDismissDisabled(schimbat)
+            .onAppear { if initial == nil { initial = rand; pretPus = produse.first { $0.id != nil && $0.id == rand.produs }.map { pretScris($0.pret) } } }
             .baraJos {
                 if vechi { Button(role: .destructive) { sterge(); inchide() } label: { Label("Șterge", systemImage: "trash").foregroundStyle(Color.rosu) }.buttonStyle(StilButon(.contur, intins: false)).accessibilityIdentifier("Șterge rândul") }
                 ButonPlin("Gata") { termina() }
@@ -289,10 +300,9 @@ private struct RandFactura: View {
             }.padding(.vertical, 4)
         }
     }
-    /// Prețul scris de om nu se atinge; se pune doar cel gol sau cel venit de la alt produs.
+    /// Prețul scris de om nu se atinge; se pune doar cel gol sau cel venit de la alt produs, chiar dacă numele s-a schimbat între timp.
     private func alege(_ p: ProdusFacturare) {
-        let vechi = produse.first { $0.id != nil && $0.id == rand.produs }
-        if rand.pret.isEmpty || vechi.map({ pretScris($0.pret) == rand.pret }) == true { rand.pret = pretScris(p.pret) }
+        if rand.pret.isEmpty || rand.pret == pretPus { rand.pret = pretScris(p.pret); pretPus = rand.pret }
         rand.nume = p.nume; rand.um = p.um; rand.produs = p.id
     }
     private func pas(_ s: String, _ t: String, _ cu: Int64) -> some View {

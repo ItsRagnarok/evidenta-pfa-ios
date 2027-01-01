@@ -87,11 +87,11 @@ struct GhidTermen: View {
             "Notează banii în numerar ai activității, dacă ai.",
             "Fă lista bunurilor cumpărate pe activitate și încă folosite, de exemplu imprimanta sau telefonul. Bunurile personale nu intră.",
             "Notează facturile emise și neîncasate, apoi pe cele primite și neplătite.",
-            "Completează sumele mai sus și fă PDF-ul. Conține decizia, procesul-verbal și Registrul-inventar.",
+            "Completează sumele mai jos și fă PDF-ul. Conține decizia, procesul-verbal și Registrul-inventar.",
             "Printează-l, semnează-l și păstrează-l cu extrasul de cont, cel puțin 5 ani."]
         case .evidentaFiscala: return [
             "Verifică în Registru că ai trecut toate încasările și plățile din \(anVenit).",
-            "Fă PDF-ul de mai sus, înainte să depui Declarația unică.",
+            "Fă PDF-ul de mai jos, înainte să depui Declarația unică.",
             "Compară totalurile cu Declarația unică. Trebuie să fie aceleași.",
             "Păstrează-l pe hârtie sau electronic. Îl arăți doar dacă ți-l cere ANAF."]
         case .d212:
@@ -214,11 +214,13 @@ struct InventarView: View {
             else if !gol { Label("Nu se potrivește cu registrul: acolo ies \(sold.banca.text) lei în bancă și \(sold.numerar.text) lei numerar.", systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Color.atentie).listRowBackground(Color.atentiePal) }
         } header: { Text("La 31 decembrie") } footer: { Text("Din registru ies \(sold.banca.text) lei în bancă și \(sold.numerar.text) lei numerar. Scrie suma din extras. Dacă diferă, lipsește o operațiune din registru, de exemplu o retragere personală. De încasat: facturi emise și neplătite de clienți. De plătit: primite și neachitate de tine.") }
     }
+    private func cumparate(_ e: Evidenta) -> [MijlocFix] { e.mijloaceFixe.filter { m in m.pusInFunctiune.an <= an && m.operatiune.map { !e.registru.esteStornata($0) } ?? true } }
     private func bunuri(_ b: Binding<Inventar>, _ e: Evidenta) -> some View {
         Section {
-            ForEach(e.mijloaceFixe.filter { m in m.pusInFunctiune.an <= an && m.operatiune.map { !e.registru.esteStornata($0) } ?? true }, id: \.denumire) { m in
+            // Două bunuri de la același magazin au același nume, deci numărul de ordine le deosebește.
+            ForEach(Array(cumparate(e).enumerated()), id: \.offset) { _, m in
                 let trecute = min(m.luni, max(0, (an - m.pusInFunctiune.an) * 12 + 12 - m.pusInFunctiune.luna))
-                Rand(m.denumire, "\(m.pusInFunctiune.scurt(depozit.azi)), \(trecute) din \(m.luni) luni", suma: m.valoare.text)
+                Rand(m.denumire, "\(m.pusInFunctiune.scurt(depozit.azi)), \(trecute) din \(numarat(m.luni, "o lună", "luni"))", suma: m.valoare.text)
             }
             ForEach(b.bunuri) { x in BunCampuri(bun: x) }.onDelete { b.wrappedValue.bunuri.remove(atOffsets: $0) }
             Button("Adaugă un bun", systemImage: "plus") { b.wrappedValue.bunuri.append(.init(id: (b.wrappedValue.bunuri.map(\.id).max() ?? 0) + 1, nume: "", valoare: .zero)) }.fontWeight(.semibold)

@@ -74,7 +74,7 @@ struct FacturareView: View {
         do { let t = try await o.autentifica(email: c.email, cheie: c.cheie); toti = try await o.clienti(token: t, cif: c.firma.cif) } catch { throw EroareCont(mesajOblio(error)) }
         var n = 0
         for i in stride(from: 0, to: toti.count, by: 500) { let r: Aduse = try await depozit.cont.api("POST", "/facturare/import", corp: MutareOblio(Array(toti[i..<min(i + 500, toti.count)]))); n += r.aduse }
-        l.mesaj = n == 1 ? "Un client adus din Oblio" : "\(n) clienți aduși din Oblio"
+        l.mesaj = numarat(n, "Un client adus din Oblio", "clienți aduși din Oblio")
         let r: ListaClienti = try await depozit.cont.api("GET", "/facturare/clienti"); clienti = r.clienti.count
     }
 }
@@ -205,6 +205,9 @@ struct AspectFacturaView: View {
     @State private var alege = false
     @State private var poza: PhotosPickerItem?
     @State private var mare: URL?
+    @State private var renunta = false
+    /// Sigla se salvează pe loc, deci nu intră aici.
+    private var schimbat: Bool { !model.isEmpty && (model != depozit.facturare?.model || culoare != depozit.facturare?.culoare) }
     private struct Proba: Encodable { struct Stil: Encodable { let model: String, culoare: String }; let linii: [LinieFactura], emitent: ParteFactura, stil: Stil }
 
     var body: some View {
@@ -216,7 +219,10 @@ struct AspectFacturaView: View {
         }
         .background(Color.fond).navigationTitle("Cum arată factura").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .primaryAction) { Button("Vezi mare", systemImage: "arrow.up.left.and.arrow.down.right") { if let foaie { mare = try? Temporare.scrie("previzualizare.pdf", foaie) } }.disabled(foaie == nil) } }
-        .modifier(Mesaje(l: l))
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Renunță", role: .cancel) { if schimbat { renunta = true } else { inapoi() } }.disabled(l.merge) } }
+        .confirmationDialog("Renunți la modificări?", isPresented: $renunta, titleVisibility: .visible) { Button("Renunță la ele", role: .destructive) { inapoi() } } message: { Text("Facturile rămân cu aspectul de acum.") }
+        .interactiveDismissDisabled(schimbat || l.merge)
+        .modifier(Mesaje(l: l, faraInapoi: true))
         .baraJos { ButonPlin("Salvează", "checkmark", merge: l.merge) { salveaza() } }
         .quickLookPreview($mare)
         .photosPicker(isPresented: $alege, selection: $poza, matching: .images)

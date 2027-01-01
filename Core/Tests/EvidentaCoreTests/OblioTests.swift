@@ -119,6 +119,10 @@ final class FacturiOblioTests: XCTestCase {
         XCTAssertEqual(IncasareOblio.din(p).map { FormularOblio.codifica($0.campuri(cif: "1")) }, ["cif=1&seriesName=AM&number=0014&collect%5Btype%5D=Ordin%20de%20plata&collect%5BdocumentNumber%5D=R20&collect%5Bvalue%5D=5200.00&collect%5BissueDate%5D=2026-12-20"])
         // Până se marchează în Oblio, factura spune că plata e deja în registru și nu se mai așteaptă.
         let d = deIncasat(inainte, e); XCTAssertEqual(d.map { $0.dinRegistru?.suma }, [.lei(5200), nil]); XCTAssertEqual(FacturaDeIncasat.totalLei(d), .lei(4000))
+        // O plată parțială lasă restul de primit.
+        var y = gol; _ = try y.incasare(data: Zi(2026, 12, 20), document: "AM 0014", explicatie: "Studio Nord SRL", suma: .lei(200), mod: .banca)
+        XCTAssertEqual(deIncasat(inainte, y).map(\.deLuat), [.lei(5000), .lei(4000)]); XCTAssertEqual(FacturaDeIncasat.totalLei(deIncasat(inainte, y)), .lei(9000))
+        XCTAssertEqual(FacturiSiPlati(registru: y.registru, facturi: deIncasat(inainte, y), primite: [], azi: azi) { _ in true }.totalDePrimit, .lei(9000))
         // După marcare, importul din Oblio o recunoaște; cea fără factură rămâne de verificat, nu nouă.
         let dupa = try citeste(f(14, "Studio Nord SRL", "5200", c("2026-12-20", "5200")), f(15, "Atelier Brad", "4000", c("2026-12-21", "4000")))
         XCTAssertEqual(ImportOblio(dupa, registru: e.registru, an: 2026, azi: azi).propuneri.map(\.stare), [.importata, .posibilDublu]); XCTAssertEqual(deIncasat(dupa, e), [])

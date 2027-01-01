@@ -164,17 +164,17 @@ private struct CineEDator: View {
         }
     }
     private func lista(_ toate: [FacturaDeIncasat]) -> some View {
-        let l = toate.filter { $0.dinRegistru == nil }.sorted { ($0.intarziere(depozit.azi), $1.scadenta?.numar ?? .max) > ($1.intarziere(depozit.azi), $0.scadenta?.numar ?? .max) }
+        let l = toate.filter { $0.deLuat > .zero }.sorted { ($0.intarziere(depozit.azi), $1.scadenta?.numar ?? .max) > ($1.intarziere(depozit.azi), $0.scadenta?.numar ?? .max) }
         return Cartela {
             TitluCartela("Cine îți e dator") { Button("Toate") { abonament.cuAcces { drum.facturi(.emise) } }.font(.subheadline.weight(.bold)).frame(minHeight: 30).accessibilityLabel("Toate facturile").accessibilityIdentifier("anunt-facturi") }
             if l.isEmpty { Text("Toate facturile sunt plătite.").foregroundStyle(Color.stins).randCartela() }
             ForEach(l.prefix(4)) { f in NavigationLink { FacturaDeschisa(id: f.id) } label: { rand(f) }.buttonStyle(.plain).accessibilityIdentifier("dator-\(f.id)") }
-            if !l.isEmpty { RandSuma(titlu: l.count > 4 ? "De încasat, din \(l.count) facturi" : "De încasat", suma: FacturaDeIncasat.totalLei(l).text, tare: true).randCartela().accessibilityIdentifier("de-incasat") }
+            if !l.isEmpty { RandSuma(titlu: l.count > 4 ? "De încasat, din " + numarat(l.count, "o factură", "facturi") : "De încasat", suma: FacturaDeIncasat.totalLei(l).text, tare: true).randCartela().accessibilityIdentifier("de-incasat") }
         }
     }
     private func rand(_ f: FacturaDeIncasat) -> some View {
         let z = f.intarziere(depozit.azi)
-        return Rand(f.client, f.document + (z > 0 ? "" : f.scadenta.map { ", până pe \($0.scurt(depozit.azi))" } ?? ""), suma: f.rest.text + (f.inLei ? "" : " \(f.moneda)")) {
+        return Rand(f.client, f.document + (z > 0 ? "" : f.scadenta.map { ", până pe \($0.scurt(depozit.azi))" } ?? ""), suma: f.deLuat.text + (f.inLei ? "" : " \(f.moneda)")) {
             if z > 0 { Chip("Întârzie \(zile(z))").padding(.top, 3) }
         }.randCartela()
     }

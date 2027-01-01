@@ -171,6 +171,6 @@ struct OblioView: View {
 private struct BaraImport: ViewModifier {
     let arata: Bool, cate: Int, lucreaza: Bool, importa: () -> Void
     func body(content: Content) -> some View {
-        if arata { content.baraJos { ButonPlin("Importă \(cate) \(cate == 1 ? "încasare" : "încasări")", "checkmark", merge: lucreaza, id: "importa", importa).disabled(cate == 0) } } else { content }
+        if arata { content.baraJos { ButonPlin("Importă " + numarat(cate, "o încasare", "încasări"), "checkmark", merge: lucreaza, id: "importa", importa).disabled(cate == 0) } } else { content }
     }
 }

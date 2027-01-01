@@ -36,8 +36,9 @@ struct FacturiView: View {
             .sheet(isPresented: $leaga, onDismiss: { reia() }) { OblioView() }
             .background { Color.clear.sheet(item: $operatiune) { AdaugaView(modifica: $0) } }
             .modifier(Mesaje(l: l))
+            // Pe listă, nu pe NavigationStack: așa se reia și la întoarcerea dintr-o factură sau din setări.
+            .onAppear { reia() }
         }
-        .onAppear { reia() }
         .onChange(of: drum.foaie == nil) { _, inchisa in if inchisa { reia() } }
         // Lista se ia când se termină ce era în lucru; o singură încercare pentru fiecare fel, ca o eroare să nu se repete la nesfârșit.
         .task(id: "\(drum.filtru.tip)\(l.merge)") { if drum.filtru.tip != luat, !l.merge { luat = drum.filtru.tip; documente = nil; l.fa { try await documentele() } } }
@@ -93,7 +94,7 @@ struct FacturiView: View {
     private func cautaPrimite() {
         l.fa {
             let r: FacturaPrimita.Lista = try await depozit.cont.api("POST", "/primite"), n = r.noi ?? 0
-            try await primitele(); l.mesaj = n == 0 ? "Nimic nou" : n == 1 ? "A venit o factură" : "Au venit \(n) facturi"
+            try await primitele(); l.mesaj = n == 0 ? "Nimic nou" : n == 1 ? "A venit o factură" : "Au venit " + numarat(n, "", "facturi")
         }
     }
     private var noi: Int { (primite ?? []).filter { x in x.stare == "noua" && x.seCheltuie && depozit.evidenta.map { x.inRegistru($0.registru) == nil } ?? true }.count }
@@ -101,7 +102,7 @@ struct FacturiView: View {
     // MARK: Emise
     @ViewBuilder private var emise: some View {
         if f?.gata == true || oblio {
-            DeIncasat(toate: depozit.deIncasat.filter { $0.dinRegistru == nil }, azi: depozit.azi)
+            DeIncasat(toate: depozit.deIncasat.filter { $0.deLuat > .zero }, azi: depozit.azi)
             if f?.gata == true { aleMele }
             if oblio { dinOblio }
         } else { pornire }
@@ -142,9 +143,8 @@ struct FacturiView: View {
         case .toate: "Nicio factură încă"
         case .proforme: "Nicio proformă încă"
         case .chitante: "Nicio chitanță încă. Se face din factura plătită în numerar."
-        case .deIncasat: "Toate sunt plătite"
-        case .netrimise: "Toate au ajuns în SPV"
-        case .incasate: "Nicio factură încasată încă"
+        // Se caută doar în ce s-a încărcat, deci nu spunem nimic despre restul.
+        case .deIncasat, .netrimise, .incasate: dupa == nil ? "Nicio factură aici" : "Nicio factură aici, printre cele încărcate. Apasă Arată mai multe."
         }
     }
     @ViewBuilder private var dinOblio: some View {
@@ -165,10 +165,10 @@ private struct DeIncasat: View {
     var body: some View {
         let tarzii = toate.filter { $0.intarziere(azi) > 0 }, n = toate.count
         Section {
-            if tarzii.isEmpty { parte("De încasat", FacturaDeIncasat.totalLei(toate), n == 0 ? "Toate facturile sunt plătite" : n == 1 ? "O factură" : "\(n) facturi", 34, .cobalt, .white).clipShape(.rect(cornerRadius: 20)) }
+            if tarzii.isEmpty { parte("De încasat", FacturaDeIncasat.totalLei(toate), n == 0 ? "Toate facturile sunt plătite" : numarat(n, "O factură", "facturi"), 34, .cobalt, .white).clipShape(.rect(cornerRadius: 20)) }
             else {
                 ImpartitPeLat(parte: 0.6) {
-                    parte("De încasat", FacturaDeIncasat.totalLei(toate), n == 1 ? "O factură" : "\(n) facturi", 31, .cobalt, .white)
+                    parte("De încasat", FacturaDeIncasat.totalLei(toate), numarat(n, "O factură", "facturi"), 31, .cobalt, .white)
                     parte("Întârziate", FacturaDeIncasat.totalLei(tarzii), zile(tarzii.map { $0.intarziere(azi) }.max() ?? 0), 21, .portocaliu, .cerneala)
                 }.clipShape(.rect(cornerRadius: 20))
             }
@@ -276,7 +276,7 @@ private struct PlatiLista: View {
     private func dePrimit(_ f: FacturaDeIncasat) -> some View {
         let z = f.intarziere(depozit.azi)
         return NavigationLink { FacturaDeschisa(id: f.id) } label: {
-            Rand(f.client, f.document + (z > 0 ? "" : f.scadenta.map { ", până pe \($0.scurt(depozit.azi))" } ?? ""), suma: f.rest.text + (f.inLei ? "" : " \(f.moneda)")) { if z > 0 { Chip("Întârzie \(zile(z))").padding(.top, 3) } }
+            Rand(f.client, f.document + (z > 0 ? "" : f.scadenta.map { ", până pe \($0.scurt(depozit.azi))" } ?? ""), suma: f.deLuat.text + (f.inLei ? "" : " \(f.moneda)")) { if z > 0 { Chip("Întârzie \(zile(z))").padding(.top, 3) } }
         }
     }
     private func dePlatit(_ f: FacturaPrimita, _ par: Bool) -> some View {

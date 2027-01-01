@@ -136,18 +136,19 @@ struct ClientiView: View {
         facturi = Dictionary(grouping: f) { Self.cheia($0.cui ?? "", $0.client) }
     }
     private func rand(_ y: ParteFactura) -> some View {
-        let f = facturi[Self.cheia(y.cui, y.nume)] ?? [], n = f.filter { $0.tip == "factura" }.count, rest = f.dePlata
+        let f = facturi[Self.cheia(y.cui, y.nume)] ?? [], n = f.filter { $0.tip == "factura" }.count, rest = f.dePlata, valuta = f.dePlataInValuta
         return HStack(spacing: 13) {
             Initiala(nume: y.nume, fond: .palid, scris: .scris)
-            VStack(alignment: .leading, spacing: 2) { Text(y.nume).font(.body.weight(.semibold)).foregroundStyle(Color.scris); Text([y.oras.isEmpty ? y.detaliu : y.oras, n == 0 ? "" : n == 1 ? "o factură" : "\(n) facturi"].filter { !$0.isEmpty }.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.stins) }
+            VStack(alignment: .leading, spacing: 2) { Text(y.nume).font(.body.weight(.semibold)).foregroundStyle(Color.scris); Text([y.oras.isEmpty ? y.detaliu : y.oras, n == 0 ? "" : numarat(n, "o factură", "facturi")].filter { !$0.isEmpty }.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.stins) }
             Spacer(minLength: 6)
-            if n > 0 { VStack(alignment: .trailing, spacing: 1) { Text(rest.text).font(.body.weight(.bold)).monospacedDigit().foregroundStyle(Color.scris); Text(rest > .zero ? "de plată" : "la zi").font(.footnote).foregroundStyle(Color.stins) } }
+            if n > 0 {
+                VStack(alignment: .trailing, spacing: 1) {
+                    ForEach((rest > .zero || valuta.isEmpty ? [rest.text] : []) + valuta, id: \.self) { Text($0).font(.body.weight(.bold)).monospacedDigit().foregroundStyle(Color.scris) }
+                    Text(rest > .zero || !valuta.isEmpty ? "de plată" : "la zi").font(.footnote).foregroundStyle(Color.stins)
+                }
+            }
         }.contentShape(.rect).accessibilityElement(children: .combine)
     }
-}
-extension [DocumentFactura] {
-    var facturat: Bani { Bani(filter { $0.moneda == "RON" }.reduce(0) { $0 + $1.total }) }
-    var dePlata: Bani { Bani(filter { $0.moneda == "RON" && $0.tip == "factura" && $0.stare != "stornata" }.reduce(0) { $0 + $1.rest }) }
 }
 
 struct ClientFacturaView: View {
@@ -186,7 +187,8 @@ struct ClientFacturaView: View {
     private var bani: some View {
         Section {
             ImpartitPeLat(parte: 0.5) { parte("Facturat", facturi.facturat, .card2, .scris); parte("De plată", facturi.dePlata, .cobalt, .white) }.clipShape(.rect(cornerRadius: 20))
-        }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+        } footer: { if !facturi.dePlataInValuta.isEmpty { Text("În altă monedă, de plată: \(facturi.dePlataInValuta.joined(separator: ", ")).").font(.subheadline.weight(.semibold)).foregroundStyle(Color.scris) } }
+        .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
     }
     private func parte(_ t: String, _ b: Bani, _ fond: Color, _ c: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) { Text(t).font(.subheadline.weight(.bold)); SumaMare(suma: b, marime: 25) }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).foregroundStyle(c).background(fond).accessibilityElement(children: .combine)

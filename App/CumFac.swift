@@ -246,7 +246,7 @@ struct DeFacut: View {
         let n = depozit.netrimise.count, urgent = f.termen.numar - azi.numar <= 2
         let cand = f.termen < azi ? "Termenul a trecut pe \(f.termen.zi) \(f.termen.numeLuna)" : "Până pe \(f.termen.zi) \(f.termen.numeLuna)"
         if n == 1 { NavigationLink { FacturaDeschisa(id: f.id) } label: { desen("Trimite \(f.document) în SPV", cand, "paperplane", urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-efactura") }
-        else { Button { abonament.cuAcces { drum.facturi(.emise, .netrimise) } } label: { desen("Trimite \(n) facturi în SPV", cand, "paperplane", urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-efactura") }
+        else { Button { abonament.cuAcces { drum.facturi(.emise, .netrimise) } } label: { desen("Trimite \(numarat(n, "o factură", "facturi")) în SPV", cand, "paperplane", urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-efactura") }
     }
     private func faraFactura(_ o: Operatiune, _ n: Int) -> some View {
         Button { if n == 1 { operatiune = IdOperatiune(id: o.id) } else { abonament.cuAcces { drum.facturi(.plati) } } } label: {
