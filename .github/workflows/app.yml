@@ -62,13 +62,13 @@ jobs:
       - name: Celelalte probe
         if: ${{ matrix.parte == 'restul' }}
         run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath R.xcresult -skip-testing:EvidentaPFAUITests/Capturi/testContCuEmail -skip-testing:EvidentaPFAUITests/Capturi/testAdministrare -skip-testing:EvidentaPFAUITests/Capturi/testCont -skip-testing:EvidentaPFAUITests/Capturi/testFacturare -skip-testing:EvidentaPFAUITests/Capturi/testAltCont | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
-      # Dacă aplicația rămâne ocupată, se vede și în ce funcție.
+      # Dacă aplicația rămâne ocupată, se vede și în ce funcție. Dacă stă liberă, a așteptat degeaba proba, nu aplicația.
       - name: Registrul nu se blochează
         if: ${{ !cancelled() && matrix.parte == 'restul' && steps.build.outcome == 'success' }}
         run: |
           mkdir -p capturi/blocaj; bash Site/test/blocaj.sh capturi/blocaj & P=$!
-          set +e; xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testRegistrulRaspunde -test-iterations 8 | grep -E 'error|Test |\*\*'; C=${PIPESTATUS[0]}
-          kill $P; exit $C
+          set +e; xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testRegistrulRaspunde -test-iterations 8 | tee r.log | grep -E 'error|Test |\*\*'; C=${PIPESTATUS[0]}
+          kill $P; bash Site/test/blocaj.sh verdict capturi/blocaj r.log $C
       - name: Capturi
         if: ${{ !cancelled() }}
         run: for r in RC R; do test -d $r.xcresult && xcrun xcresulttool export attachments --path $r.xcresult --output-path capturi/$r || true; done
