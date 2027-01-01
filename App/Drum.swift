@@ -23,8 +23,10 @@ struct PornireFactura {
 enum Foaie: Identifiable {
     case plus, adauga(plata: Bool, foto: Bool), document(Data), extras, oblio, cautare, setari, facturaOblio
     case factura(PornireFactura)
+    /// Fișa unei operațiuni din registru.
+    case operatiune(Int)
     var id: String {
-        switch self { case .plus: "plus"; case .adauga: "adauga"; case .document: "document"; case .extras: "extras"; case .oblio: "oblio"; case .cautare: "cautare"; case .setari: "setari"; case .facturaOblio: "factura-oblio"; case .factura: "factura" }
+        switch self { case .plus: "plus"; case .adauga: "adauga"; case .document: "document"; case .extras: "extras"; case .oblio: "oblio"; case .cautare: "cautare"; case .setari: "setari"; case .facturaOblio: "factura-oblio"; case .factura: "factura"; case .operatiune: "operatiune" }
     }
 }
 
@@ -36,14 +38,22 @@ enum Foaie: Identifiable {
     var filtru = FiltruFacturi.toate
     /// Luna cerută din alt ecran, ca an * 12 + luna - 1.
     var luna: Int?
+    /// Operațiunea la care se derulează registrul; se evidențiază o clipă.
+    var deAratat: Int?
+    /// Crește la fiecare mers în registru, ca ecranele deschise peste el să se închidă.
+    private(set) var laRegistru = 0
     @ObservationIgnored private var dupa: (() -> Void)?
 
     /// Face ceva după ce se închide foaia de acum: două foi nu se pot deschide una peste alta din același loc.
     func apoi(_ f: @escaping () -> Void) { if foaie == nil { f() } else { dupa = f; foaie = nil } }
+    /// La fel, când foaia de acum e a altui ecran: el o închide, apoi cheamă `inchisa`.
+    func dupaInchidere(_ f: @escaping () -> Void) { dupa = f }
     func inchisa() { let f = dupa; dupa = nil; f?() }
     func mergi(_ f: Fila) { foaie = nil; fila = f }
     func facturi(_ p: ParteFacturi, _ f: FiltruFacturi = .toate) { parte = p; filtru = f; mergi(.facturi) }
-    func registru(_ an: Int, _ l: Int) { luna = an * 12 + l - 1; mergi(.registru) }
+    func registru(_ an: Int, _ l: Int, arata: Int? = nil) { luna = an * 12 + l - 1; deAratat = arata; laRegistru += 1; mergi(.registru) }
+    /// Fișa operațiunii, peste luna ei din registru. Se cheamă după ce nu mai e nicio foaie deschisă.
+    func fisa(_ id: Int, _ z: Zi) { registru(z.an, z.luna, arata: id); foaie = .operatiune(id) }
     /// Factura nouă se face aici, în Oblio sau, dacă nu e pornit nimic, începe cu alegerea.
     func facturaNoua(_ d: Depozit, _ a: Abonament, _ p: PornireFactura = .init()) {
         apoi {

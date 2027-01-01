@@ -4,6 +4,8 @@ import CryptoKit
 import Security
 import EvidentaCore
 
+extension Data { var amprenta: String { SHA256.hash(data: self).map { String(format: "%02x", $0) }.joined() } }
+
 /// Leagă contul de telefon: internetul, Keychain și fișierele.
 @MainActor enum ContTelefon {
     static let server = Bundle.main.object(forInfoDictionaryKey: "ServerCont") as? String ?? ""
@@ -21,7 +23,7 @@ import EvidentaCore
             token: { try Seif.citeste(seif) }, puneToken: { if let t = $0 { try Seif.salveaza(t, seif) } else { try Seif.sterge(seif) } },
             meta: { try? Data(contentsOf: meta) }, puneMeta: { try scrie($0, meta) },
             proprietar: { (try? Data(contentsOf: proprietar)).map { String(decoding: $0, as: UTF8.self) } }, puneProprietar: { try scrie($0.map { Data($0.utf8) }, proprietar) }
-        ), sha: { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() })
+        ), sha: { $0.amprenta })
     }
     private static func retea(_ server: String) -> Cont.Trimite {
         let c = URLSessionConfiguration.ephemeral   // fără cache, fără cookie-uri pe disc

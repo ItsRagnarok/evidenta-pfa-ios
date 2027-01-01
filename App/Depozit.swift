@@ -35,16 +35,21 @@ final class Depozit {
     let cont: Cont
     /// Crește la fiecare document adăugat sau șters, ca listele să se redeseneze.
     private var versiuneDocumente = 0
+    /// Ce scrie pe documentele plăților, pentru verificarea registrului.
+    let citite: Citite
+    @ObservationIgnored private var versiuneRegistru = 0
+    @ObservationIgnored private var gasite: (cheie: CheieProbleme, lista: [Problema])?
 
     init(evidenta: Evidenta?, azi: Zi, fisier: URL?, cont: Cont? = nil) {
         self.cont = cont ?? .oprit; self.evidenta = evidenta; self.azi = azi; self.an = azi.an; self.fisier = fisier
+        citite = Citite(fisier: fisier?.deletingLastPathComponent().appending(path: "citite.json"))
     }
 
     static func laPornire() -> Depozit {
         Temporare.goleste()
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments
-        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); if a.contains("-facturi-straine") { e.cuFacturiStraine() }; if a.contains("-copii") { for _ in 1...3 { _ = try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii) } }; return Depozit(evidenta: e, azi: a.contains("-anul-nou") ? Zi(2027, 1, 1) : Zi(2026, 12, 23), fisier: nil) }
+        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); if a.contains("-facturi-straine") { e.cuFacturiStraine() }; if a.contains("-copii") { for _ in 1...3 { _ = try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii) } }; let d = Depozit(evidenta: e, azi: a.contains("-anul-nou") ? Zi(2027, 1, 1) : Zi(2026, 12, 23), fisier: nil); d.cuDocumenteDeProba(a); return d }
         if a.contains("-gol") { return Depozit(evidenta: nil, azi: Zi(2026, 12, 23), fisier: nil) }
         // Contul, cu un server de probă și un dosar separat.
         if let s = Probe.argument("-server") {
@@ -81,7 +86,7 @@ final class Depozit {
             try FileManager.default.createDirectory(at: fisier.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(noua).write(to: fisier, options: [.atomic, .completeFileProtection])
         }
-        evidenta = noua
+        evidenta = noua; versiuneRegistru += 1
     }
     @discardableResult
     func modifica<T>(_ f: (inout Evidenta) throws -> T) throws -> T {
@@ -92,19 +97,25 @@ final class Depozit {
     }
 
     // MARK: Poze de bonuri
-    private var dosarBonuri: URL? { fisier?.deletingLastPathComponent().appending(path: "bonuri") }
+    private var dosarBonuri: URL? {
+        #if DEBUG
+        if let dosarProba { return dosarProba }
+        #endif
+        return fisier?.deletingLastPathComponent().appending(path: "bonuri")
+    }
     func pozaBon(_ id: Int) -> URL? {
         _ = versiuneDocumente
         guard let dosar = dosarBonuri else { return nil }
         return ["jpg", "pdf"].map { dosar.appending(path: "\(id).\($0)") }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
-    func salveazaPoza(_ d: Data, id: Int) throws { try scrieDocument(d, id: id); cont.documentSchimbat(id) }
+    func salveazaPoza(_ d: Data, id: Int) throws { try scrieDocument(d, id: id); cont.documentSchimbat(id); citesteInFundal() }
     private func scrieDocument(_ d: Data, id: Int) throws {
         defer { versiuneDocumente += 1 }
         guard let dosarBonuri else { return }
         try FileManager.default.createDirectory(at: dosarBonuri, withIntermediateDirectories: true)
         try d.write(to: dosarBonuri.appending(path: "\(id).\(d.estePDF ? "pdf" : "jpg")"), options: [.atomic, .completeFileProtection])
         try? FileManager.default.removeItem(at: dosarBonuri.appending(path: "\(id).\(d.estePDF ? "jpg" : "pdf")"))
+        citite.uita(id)
     }
     /// Aplicația poate rămâne deschisă în fundal zile la rând.
     func actualizeazaZiua() {
@@ -139,6 +150,19 @@ final class Depozit {
     /// Aplicația unui client, cu date inventate, doar în memorie. Nu atinge nimic din ce e pe telefon.
     static func caClientul(_ s: StareCont) -> Depozit { Depozit(evidenta: Exemplu.evidenta(.azi), azi: .azi, fisier: nil, cont: .caClientul(s)) }
     #if DEBUG
+    /// Datele de probă stau doar în memorie; documentele lor, într-un dosar temporar.
+    @ObservationIgnored private var dosarProba: URL?
+    /// `-verificare`: greșeli de toate felurile, în doi ani. `-factura-achitata`: o plată pusă cu data facturii, fără document.
+    private func cuDocumenteDeProba(_ a: [String]) {
+        guard a.contains("-verificare") || a.contains("-factura-achitata"), var e = evidenta else { return }
+        let dosar = URL.temporaryDirectory.appending(path: "documente-proba"); try? FileManager.default.removeItem(at: dosar); dosarProba = dosar
+        let plata = try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii)
+        if a.contains("-verificare") { for z in [Zi(2025, 11, 3), Zi(2026, 2, 3)] { _ = try? e.plata(data: z, document: "B 200", explicatie: "Exemplu Hartie SRL", suma: Bani(5_000), mod: .banca, categorie: .materiale) }; e.inchideLuna(an: 2026, luna: 1) }
+        evidenta = e; versiuneRegistru += 1
+        guard a.contains("-verificare"), let plata else { return }
+        try? scrieDocument(FacturaDemo.achitata, id: plata)
+        if let t = e.registru.operatiuni.first(where: { $0.document == "TEL-12" }) { try? scrieDocument(FacturaDemo.goala, id: t.id) }
+    }
     @ObservationIgnored private var contDemo: ContOblio?
     private static var demo: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     #endif
@@ -247,6 +271,15 @@ final class Depozit {
     /// Termenele de arătat: întâi D301 și D390 trecute și nefăcute, apoi cele care urmează. Regula e în motor.
     var termene: [Termen] { evidenta?.termeneDeAratat(azi: azi) ?? [] }
 
+    private struct CheieProbleme: Equatable { let registru: Int, citite: Int, azi: Zi, lipsa: Set<Int> }
+    /// Ce a găsit verificarea registrului, pe toți anii. Se calculează din nou doar când s-a schimbat ceva.
+    var probleme: [Problema] {
+        guard let e = evidenta else { return [] }
+        let c = CheieProbleme(registru: versiuneRegistru, citite: citite.versiune, azi: azi, lipsa: Set(faraFactura.map(\.id)))
+        if let g = gasite, g.cheie == c { return g.lista }
+        let l = e.verifica(azi: azi, citite: citite.bonuri, areDocument: { !c.lipsa.contains($0) }); gasite = (c, l); return l
+    }
+
     /// Ce a șters singură din copii; se spune omului o dată.
     var copiiSterse: String?
     /// Aceeași operațiune pusă de mai multe ori se socotește de mai multe ori, deci rămâne una singură. Se face doar cu registrul la zi din cont.
@@ -264,19 +297,21 @@ final class Depozit {
         if let fisier {
             if let d = dosarBonuri, fm.fileExists(atPath: d.path) { try fm.removeItem(at: d) }
             try SeifOblio.sterge()
+            try citite.goleste()
             if fm.fileExists(atPath: fisier.path) { try fm.removeItem(at: fisier) }
             Temporare.goleste()
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         }
-        primit = nil; uitaOblio(); proprii = nil; netrimiseAici = []; facturare = nil; an = azi.an; evidenta = nil
+        primit = nil; uitaOblio(); proprii = nil; netrimiseAici = []; facturare = nil; an = azi.an; evidenta = nil; versiuneRegistru += 1
     }
 
     /// Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic.
-    func sterge(_ id: Int) throws {
-        try modifica { try $0.sterge(id) }
+    func sterge(_ id: Int, redeschide: Bool = false) throws {
+        try modifica { if redeschide { try $0.repara(.sterge(id)) } else { try $0.sterge(id) } }
         // Și cel care nu a coborât încă: altfel următoarea operațiune cu numărul acesta l-ar primi pe al ei.
         if areDocument(id) { cont.documentSchimbat(id) }
         defer { versiuneDocumente += 1 }
+        citite.uita(id)
         while let u = pozaBon(id) { do { try FileManager.default.removeItem(at: u) } catch { return } }
     }
 }
@@ -287,6 +322,7 @@ extension Depozit: RegistruLocal {
     func documentDinCont(_ d: Data, id: Int) throws { try scrieDocument(d, id: id) }
     func stergeDocumentele() throws {
         defer { versiuneDocumente += 1 }
+        try citite.goleste()
         if let d = dosarBonuri, FileManager.default.fileExists(atPath: d.path) { try FileManager.default.removeItem(at: d) }
     }
 }

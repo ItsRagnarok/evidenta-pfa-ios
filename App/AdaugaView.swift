@@ -48,6 +48,8 @@ struct AdaugaView: View {
     @State private var dataDeVerificat: Zi?
     /// Seamănă cu una din registru; se întreabă la salvare.
     @State private var dublata: Dublura?
+    /// Factura citită acum e pe CNP, deci cheltuiala s-ar putea să nu fie acceptată.
+    @State private var peCNP = false
     /// Factura pe care omul a spus că o plătește încasarea aceasta.
     @State private var legata: FacturaDeIncasat?
     @State private var lucreaza = false
@@ -111,10 +113,12 @@ struct AdaugaView: View {
         } message: { Text("Se șterge și documentul atașat. Nu se poate recupera.") }
         .alertaEroare($eroare)
         .background { Color.clear.alert(dublata?.titlu ?? "", isPresented: Binding(get: { dublata != nil }, set: { if !$0 { dublata = nil } }), presenting: dublata) { d in
-            Button("Arată-mi-o") { drum.registru(d.operatiune.data.an, d.operatiune.data.luna); inchide() }
+            // Cu aceeași zi, nu e nimic de mutat: diferă doar numele.
+            if d.fel == .altaZi, d.operatiune.data != Zi(data) { Button(d.butonMuta(Zi(data))) { muta(d.operatiune) } }
+            Button("Arată-mi-o") { arataFisa(d.operatiune.id, d.operatiune.data) }
             if d.fel == .altaZi { Button(d.butonAlta) { salveaza(oricum: true) } }
             Button("Înapoi", role: .cancel) {}
-        } message: { Text($0.text) } }
+        } message: { Text(textDublata($0)) } }
         .background { Color.clear.alert("Mai e un pas", isPresented: Binding(get: { ramas != nil }, set: { if !$0 { ramas = nil } })) { Button("Am înțeles") { inchide() } } message: { Text(ramas ?? "") } }
     }
 
@@ -131,7 +135,7 @@ struct AdaugaView: View {
                 }.foregroundStyle(Color.scris).listRowBackground(Color.palid)
                 if poza != nil, !abonament.acces { Button("Citește-l automat, cu ȚinCont Pro", systemImage: "wand.and.stars") { oferta = true }.listRowBackground(Color.card) }
             } else { surse.listRowBackground(Color.card) }
-        } footer: { if !are, !citeste { Text("Suma, data și furnizorul se citesc singure, pe telefonul tău.") } }
+        } footer: { if peCNP { Text("Factura e pe CNP, nu pe activitate. Cere-i furnizorului una cu CUI-ul tău.").foregroundStyle(Color.atentie).accessibilityIdentifier("pe-cnp") } else if !are, !citeste { Text("Suma, data și furnizorul se citesc singure, pe telefonul tău.") } }
     }
     @ViewBuilder private var surse: some View {
         if Scaner.disponibil { Button("Scanează bonul", systemImage: "camera.viewfinder") { camera = true } }
@@ -245,13 +249,13 @@ struct AdaugaView: View {
         if f.moneda == "RON" { suma = f.plata.text; sumaAuto = suma } else { valuta = ValutaCitita(suma: f.plata, moneda: f.moneda); Task { await converteste() } }
     }
     private func proceseaza(_ d: Data) {
-        poza = d
+        poza = d; peCNP = false
         // Fără abonament documentul se atașează, dar datele le scrie utilizatorul.
         guard abonament.acces else { return }
         citeste = true
         Task {
             let b = await CititorBon.citeste(d)
-            citeste = false; citit = b.total != nil
+            citeste = false; citit = b.total != nil; peCNP = b.peCNP
             if let f = b.furnizor, explicatie.isEmpty || explicatie == explicatieAuto { explicatie = f; explicatieAuto = f }
             if let n = b.numar, document.isEmpty || document == documentAuto { document = n; documentAuto = n }
             // La modificare păstrăm data și suma deja verificate.
@@ -353,27 +357,51 @@ struct AdaugaView: View {
                 do { try depozit.salveazaPoza(poza, id: id) }
                 catch { self.poza = nil; suma = ""; eroare = "Plata a fost salvată în registru, dar documentul nu. Păstrează originalul."; return }
             }
-            if plata, let factura {
-                struct Stare: Encodable { let stare = "folosita" }
-                let c = depozit.cont; Task { let _: FacturaPrimita? = try? await c.api("POST", "/primite/\(factura.id)", corp: Stare()) }
-            }
+            if plata { facturaFolosita() }
             // Încasarea e în registru; mai trebuie trecută și pe factură.
             if !plata, veche == nil, esteVenit, let f = legata, f.document == document {
                 lucreaza = true
                 let i = IncasareOblio(serie: f.serie, numar: f.numar, data: z, suma: bani, mod: mod, document: f.document)
-                Task { let m = await depozit.marcheaza([i]); lucreaza = false; if let m { ramas = m } else { gata(z) } }
+                Task { let m = await depozit.marcheaza([i]); lucreaza = false; if let m { ramas = m } else { gata(z, id) } }
                 return
             }
-            gata(z)
+            gata(z, id)
         } catch { eroare = error.localizedDescription }
     }
     /// O operațiune nouă se vede imediat în registru. La modificare și la facturile din SPV rămâi unde erai.
-    private func gata(_ z: Zi) {
+    private func gata(_ z: Zi, _ id: Int) {
         #if DEBUG
         // Pentru probe: foaia se închide peste ecranul de dinainte.
         if ProcessInfo.processInfo.arguments.contains("-ramane") { inchide(); return }
         #endif
-        if veche == nil, factura == nil { drum.registru(z.an, z.luna) }; inchide()
+        if veche == nil, factura == nil { drum.registru(z.an, z.luna, arata: id) }; inchide()
+    }
+    /// Factura din SPV nu mai apare la „de trecut”.
+    private func facturaFolosita() {
+        guard let factura else { return }
+        struct Stare: Encodable { let stare = "folosita" }
+        let c = depozit.cont; Task { let _: FacturaPrimita? = try? await c.api("POST", "/primite/\(factura.id)", corp: Stare()) }
+    }
+
+    // MARK: E deja în registru
+    private func textDublata(_ d: Dublura) -> String {
+        guard d.fel == .altaZi, d.operatiune.data != Zi(data), let a = depozit.evidenta?.atentie(.muta(d.operatiune.id, Zi(data)), azi: depozit.azi) else { return d.text }
+        return d.text + "\n\nDacă o muți: " + a
+    }
+    /// Plata era pusă cu altă zi: se mută pe cea bună și primește documentul, dacă nu are.
+    private func muta(_ o: Operatiune) {
+        let z = Zi(data)
+        do { try depozit.repara(.muta(o.id, z)) } catch { eroare = error.localizedDescription; return }
+        if plata, let poza, !depozit.areDocument(o.id) {
+            do { try depozit.ataseaza(poza, la: o.id) } catch { eroare = "Plata s-a mutat pe \(z.text), dar documentul nu s-a atașat. Păstrează originalul."; return }
+        }
+        if plata { facturaFolosita() }
+        arataFisa(o.id, z)
+    }
+    /// Fișa se deschide abia după ce se închide foaia aceasta, fie că e a aplicației, fie a facturii din SPV.
+    private func arataFisa(_ id: Int, _ z: Zi) {
+        let d = drum, f = { d.fisa(id, z) }
+        if d.foaie != nil { d.apoi(f) } else { d.dupaInchidere(f); inchide() }
     }
 }
 

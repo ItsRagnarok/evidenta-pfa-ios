@@ -228,12 +228,13 @@ struct DeFacut: View {
     @Environment(\.abonament) private var abonament
     @Environment(\.drum) private var drum
     @State private var operatiune: IdOperatiune?
+    @State private var verifica = false
 
     var body: some View {
-        let e = evidenta, azi = depozit.azi, fara = depozit.faraFactura
+        let e = evidenta, azi = depozit.azi, fara = depozit.faraFactura, gresite = depozit.deVerificat
         let luna = azi.zi >= 5 ? e.lunaDeInchis(azi: azi) : nil
         let brut = e.situatie(an: azi.an).venitBrut, tva = brut >= Praguri.tva.procent(80)
-        let cate = [!depozit.netrimise.isEmpty, tva, !fara.isEmpty, luna != nil].filter { $0 }.count
+        let cate = [!depozit.netrimise.isEmpty, tva, gresite > 0, !fara.isEmpty, luna != nil].filter { $0 }.count
         Cartela {
             TitluCartela("De făcut") { if cate > 0 { Chip(String(cate)) } }
             if cate == 0 { Text("Nimic acum. Totul e la zi.").foregroundStyle(Color.stins).randCartela() }
@@ -241,12 +242,17 @@ struct DeFacut: View {
             if tva, let s = CumFac.subiect("tva") {
                 NavigationLink { SubiectView(subiect: s) } label: { desen(brut >= Praguri.tva ? "Ai trecut de plafonul de TVA" : "Te apropii de plafonul de TVA", "\(brut.lei) din \(Praguri.tva.lei) lei", s.simbol, brut >= Praguri.tva) }.buttonStyle(.plain).accessibilityIdentifier("defacut-tva")
             }
+            if gresite > 0 {
+                Button { verifica = true } label: { desen("De verificat în registru", numarat(gresite, "Un lucru de văzut", "lucruri de văzut"), "checklist", false) }.buttonStyle(.plain).accessibilityIdentifier("defacut-verificare")
+            }
             if let o = fara.first { faraFactura(o, fara.count) }
             if let luna {
                 Button { drum.registru(luna.an, luna.luna) } label: { desen("Închide luna \(Zi.luni[luna.luna - 1])", "După ce ai verificat-o", "lock", false) }.buttonStyle(.plain).accessibilityIdentifier("defacut-lunar")
             }
         }
         .sheet(item: $operatiune) { OperatiuneView(id: $0.id) }
+        // Nu e legat de rând: după ultima reparație rândul dispare, iar ecranul rămâne.
+        .navigationDestination(isPresented: $verifica) { VerificareView() }
     }
     /// O singură factură se deschide direct; mai multe, în lista celor netrimise.
     @ViewBuilder private func netrimise(_ f: FacturaNetrimisa, _ azi: Zi) -> some View {

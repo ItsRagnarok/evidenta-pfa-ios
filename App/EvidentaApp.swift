@@ -69,7 +69,7 @@ struct Radacina: View {
         // Pleacă în cont la scurt timp după ultima schimbare.
         .task(id: depozit.cont.schimbari) {
             guard depozit.cont.schimbari > 0, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
-            await depozit.cont.sincronizeaza(depozit)
+            await depozit.cont.sincronizeaza(depozit); depozit.citesteInFundal()
         }
         .onOpenURL { u in
             // Butonul „Înapoi în aplicație” de pe pagina de după plată.
@@ -90,7 +90,7 @@ struct Radacina: View {
         .onChange(of: paznic?.blocat) { _, b in if b == false { verifica() } }
     }
 
-    private func verifica() { Task { await depozit.cont.sincronizeaza(depozit); depozit.curataCopiile(); if abonament.acces { await depozit.verificaOblio() } } }
+    private func verifica() { Task { await depozit.cont.sincronizeaza(depozit); depozit.curataCopiile(); depozit.citesteInFundal(); if abonament.acces { await depozit.verificaOblio() } } }
     /// iOS mai lasă câteva secunde ca ultima schimbare să ajungă în cont.
     private func terminaInFundal() {
         let t = UIApplication.shared.beginBackgroundTask()
@@ -158,6 +158,7 @@ private struct FoaieView: View {
         case .cautare: Cautare()
         case .setari: SetariView()
         case .factura(let p): NavigationStack { DocumentNouView(pornire: p) }
+        case .operatiune(let id): OperatiuneView(id: id)
         }
     }
 }

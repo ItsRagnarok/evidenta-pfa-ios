@@ -18,6 +18,9 @@ struct RegistruView: View {
     @State private var deStornat: Operatiune?
     @State private var deSters: Operatiune?
     @State private var inchide = false
+    @State private var verifica = false
+    /// Operațiunea abia salvată sau cerută din alt ecran: se derulează până la ea și rămâne colorată o clipă.
+    @State private var aratata: Int?
     @State private var eroare: String?
 
     private var index: Int { luna == 0 ? depozit.azi.an * 12 + depozit.azi.luna - 1 : luna }
@@ -27,16 +30,31 @@ struct RegistruView: View {
     var body: some View {
         if let e = depozit.evidenta {
             NavigationStack {
-                lista(e)
+                ScrollViewReader { p in lista(e).task(id: aratata) { await arata(p) } }
                     .navigationTitle("Registru").toolbarTitleDisplayMode(.inlineLarge)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) { Button("Caută", systemImage: "magnifyingglass") { drum.foaie = .cautare } }
                         ToolbarItem(placement: .topBarTrailing) { actiuni(e) }
                     }
+                    .navigationDestination(isPresented: $verifica) { VerificareView() }
             }
             .sheet(item: $aleasa) { OperatiuneView(id: $0.id) }
             .onChange(of: drum.luna, initial: true) { _, n in if let n { luna = n; fel = .toate; drum.luna = nil } }
+            .onChange(of: drum.deAratat, initial: true) { _, n in if let n { aratata = n; drum.deAratat = nil } }
+            .onChange(of: drum.laRegistru) { verifica = false }
         }
+    }
+    /// A doua derulare prinde și cazul în care luna sau foaia de deasupra încă se schimbau. Culoarea așteaptă să se închidă fișa.
+    private func arata(_ p: ScrollViewProxy) async {
+        guard let id = aratata else { return }
+        for pauza in [300, 600] {
+            guard (try? await Task.sleep(for: .milliseconds(pauza))) != nil else { return }
+            withAnimation { p.scrollTo(id, anchor: .center) }
+        }
+        while drum.foaie != nil { guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return } }
+        if let o = depozit.evidenta?.registru.operatiuni.first(where: { $0.id == id }) { AccessibilityNotification.Announcement("\(o.explicatie), \(o.sumaCuSemn) lei, în registru").post() }
+        guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+        withAnimation { aratata = nil }
     }
     private func lista(_ e: Evidenta) -> some View {
         let toate = e.registru.cronologic(an: an, luna: l), inchisa = e.registru.esteInchisa(an: an, luna: l), dublate = e.registru.dublate
@@ -44,7 +62,7 @@ struct RegistruView: View {
         return List {
             Section { capul(inchisa); totaluri(e, toate); alege }.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
             ForEach(zile(ops)) { z in
-                Section(titlul(z.zi)) { ForEach(z.operatiuni) { o in rand(o, e, dublate.contains(o.id)) } }.listRowBackground(Color.card)
+                Section(titlul(z.zi)) { ForEach(z.operatiuni) { o in rand(o, e, dublate.contains(o.id)).listRowBackground(aratata == o.id ? Color.palid : Color.card).id(o.id) } }
             }
             if ops.isEmpty { ContentUnavailableView("Nimic în această lună", systemImage: "tray", description: Text("Adaugă prima încasare sau plată cu butonul de jos.")).listRowBackground(Color.clear) }
             else { Section { Avertisment(inchisa ? "Luna e închisă. Trage spre stânga ca să stornezi." : "Trage spre stânga ca să ștergi sau să stornezi.").listRowBackground(Color.clear) } }
@@ -93,6 +111,7 @@ struct RegistruView: View {
             Button("Importă extrasul bancar", systemImage: "building.columns") { drum.cuAcces(abonament, .extras) }
             Button("Importă din Oblio", systemImage: "square.and.arrow.down") { drum.cuAcces(abonament, .oblio) }
             Button("Facturi și plăți", systemImage: "arrow.left.arrow.right") { abonament.cuAcces { drum.facturi(.plati) } }
+            Button("Verifică registrul", systemImage: "checklist") { verifica = true }
             if !gol {
                 LinkExport("Registrul lunii (PDF)", e, .registruPDF(an: an, luna: l))
                 LinkExport("Exportă luna (CSV)", e, .registruCSV(an: an, luna: l))
@@ -302,7 +321,7 @@ struct InchideLuna: View {
             VStack(alignment: .leading, spacing: 14) {
                 Patrat(simbol: "lock", latura: 54)
                 Text("Închizi luna \(Zi.luni[luna - 1])?").font(.title2.weight(.heavy)).foregroundStyle(Color.scris).accessibilityAddTraits(.isHeader)
-                Text("Nu mai poți adăuga, schimba sau șterge nimic în ea sau în lunile dinainte, doar stornezi. Nu se redeschide.").foregroundStyle(Color.stins)
+                Text("Nu mai adaugi și nu mai schimbi nimic în ea sau în lunile dinainte, doar stornezi. O greșeală se repară din Verificare.").foregroundStyle(Color.stins)
                 ForEach(verificari, id: \.text) { v in
                     Label { Text(v.text).foregroundStyle(Color.scris) } icon: { Image(systemName: v.bun ? "checkmark.circle" : "exclamationmark.triangle").foregroundStyle(v.bun ? Color.verde : Color.atentie) }.accessibilityElement(children: .combine)
                 }

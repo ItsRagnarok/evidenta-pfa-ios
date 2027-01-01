@@ -11,7 +11,7 @@ struct TaxeView: View {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if let t = e.taxe(an: d.an), let r = ReguliFiscale.pentru(d.an) { continut(e, t, r, d.an) } else { lipsa(d.an) }
+                        if let t = e.taxe(an: d.an), let r = ReguliFiscale.pentru(d.an) { continut(e, t, r, d.an) } else { lipsa(d.an); Cartela { RandVerificare(linie: false) } }
                     }.padding(16)
                 }
                 .background(Color.fond).scrollDismissesKeyboard(.interactively)
@@ -33,6 +33,7 @@ struct TaxeView: View {
         Cartela {
             NavigationLink { DeclaratieView(an: an) } label: { Rand("Declarația unică", "Valorile de copiat, pas cu pas", simbol: "doc.text", sageata: true).randCartela(linie: false) }.buttonStyle(.plain).accessibilityIdentifier("Declarația unică")
             NavigationLink { TermeneView() } label: { Rand("Termene", urmatorul(e), simbol: "calendar", nuanta: urgent(e) ? .urgent : .pal, sageata: true).randCartela() }.buttonStyle(.plain).accessibilityIdentifier("Termene")
+            RandVerificare()
         }
         Cartela {
             TitluCartela("Praguri pe \(String(an))")

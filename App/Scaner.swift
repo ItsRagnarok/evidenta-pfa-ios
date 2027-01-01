@@ -140,8 +140,20 @@ enum FacturaDemo {
             for (i, r) in [("Subtotal", "€5.00"), ("Total excluding tax", "€5.00"), ("VAT - Romania (21% on €5.00)", "€1.05"), ("Total", "€6.05"), ("Amount due", "€6.05")].enumerated() { t(r.0, 300, 320 + CGFloat(i) * 15); t(r.1, 530, 320 + CGFloat(i) * 15) }
         }
     }
+    /// O factură cu rânduri simple, fiecare dedesubtul celuilalt.
+    private static func simpla(_ l: [String]) -> Data {
+        UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 770)).pdfData { c in
+            c.beginPage()
+            for (i, s) in l.enumerated() { (s as NSString).draw(at: CGPoint(x: 40, y: 50 + CGFloat(i) * 26), withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .regular)]) }
+        }
+    }
+    /// Factura din decembrie, plătită în ianuarie și făcută pe CNP.
+    static var achitata: Data { simpla(["FACTURĂ FF-431000", "Emisă la 2026-12-10", "Achitată la 2027-01-01", "Proiecte Exemplu SRL", "CUI RO1590082", "Client Ana Marin", "CNP 1900101000000", "Servicii de tipar 19,74", "Total 19,74 RON"]) }
+    /// O pagină albă, din care nu se citește nimic.
+    static var goala: Data { simpla([]) }
     static var ceruta: Data? {
         let a = ProcessInfo.processInfo.arguments
+        if a.contains("-factura-achitata") { return achitata }
         if a.contains("-factura-pdf") { return pdf }
         if a.contains("-factura-poza") { return PDFDocument(data: pdf).flatMap(CititorBon.primaPagina) }
         return nil

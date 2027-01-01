@@ -61,13 +61,13 @@ struct Cautare: View {
     }
 
     private enum Loc: String, CaseIterable, Identifiable {
-        case facturaNoua, incasare, plata, extras, plati, declaratie, termene, taxe, registru, oblio, setariFacturi, setari, cumFac
+        case facturaNoua, incasare, plata, extras, plati, declaratie, termene, taxe, registru, verificare, oblio, setariFacturi, setari, cumFac
         var id: String { rawValue }
         var nume: String {
-            switch self { case .facturaNoua: "Factură nouă"; case .incasare: "Încasare nouă"; case .plata: "Plată nouă"; case .extras: "Extras bancar"; case .plati: "Facturi și plăți"; case .declaratie: "Declarația unică"; case .termene: "Termene"; case .taxe: "Taxe"; case .registru: "Registru"; case .oblio: "Import din Oblio"; case .setariFacturi: "Setările facturilor"; case .setari: "Setări"; case .cumFac: "Cum fac?" }
+            switch self { case .facturaNoua: "Factură nouă"; case .incasare: "Încasare nouă"; case .plata: "Plată nouă"; case .extras: "Extras bancar"; case .plati: "Facturi și plăți"; case .declaratie: "Declarația unică"; case .termene: "Termene"; case .taxe: "Taxe"; case .registru: "Registru"; case .verificare: "Verifică registrul"; case .oblio: "Import din Oblio"; case .setariFacturi: "Setările facturilor"; case .setari: "Setări"; case .cumFac: "Cum fac?" }
         }
         var simbol: String {
-            switch self { case .facturaNoua: "doc.badge.plus"; case .incasare: "arrow.down.to.line"; case .plata: "banknote"; case .extras: "building.columns"; case .plati: "arrow.left.arrow.right"; case .declaratie: "doc.text"; case .termene: "calendar"; case .taxe: "percent"; case .registru: "list.bullet"; case .oblio: "square.and.arrow.down"; case .setariFacturi, .setari: "gearshape"; case .cumFac: "questionmark.circle" }
+            switch self { case .facturaNoua: "doc.badge.plus"; case .incasare: "arrow.down.to.line"; case .plata: "banknote"; case .extras: "building.columns"; case .plati: "arrow.left.arrow.right"; case .declaratie: "doc.text"; case .termene: "calendar"; case .taxe: "percent"; case .registru: "list.bullet"; case .verificare: "checklist"; case .oblio: "square.and.arrow.down"; case .setariFacturi, .setari: "gearshape"; case .cumFac: "questionmark.circle" }
         }
     }
     private func loc(_ l: [Loc]) -> some View {
@@ -78,6 +78,7 @@ struct Cautare: View {
         switch x {
         case .declaratie: NavigationLink { DeclaratieView(an: depozit.an) } label: { eticheta }
         case .termene: NavigationLink { TermeneView() } label: { eticheta }
+        case .verificare: NavigationLink { VerificareView() } label: { eticheta }
         case .cumFac: NavigationLink { CumFacView() } label: { eticheta }
         case .setariFacturi: NavigationLink { FacturareView() } label: { eticheta }
         default: Button { mergi(x) } label: { eticheta }.buttonStyle(.plain)

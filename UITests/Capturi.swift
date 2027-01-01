@@ -183,9 +183,64 @@ final class Capturi: XCTestCase {
         let a = porneste("-demo", "-factura-pdf", "-anul-nou"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40); vad(a, el(a, "Pune ziua în care ai plătit")); captura("Adauga-verifica-data"); a.buttons["salveaza"].tap()
         apare(a.navigationBars["Registru"], 10); apare(buton(a, "Exemplu Ireland, Limited"), 5); XCTAssertTrue(el(a, "Decembrie 2026").exists); captura("Registru-luna-platii")
         adauga(a, "Plată"); apare(a.staticTexts["curs"], 40); a.buttons["salveaza"].tap(); apare(a.alerts["O ai deja în registru"], 5); captura("Adauga-dublura")
-        a.alerts.buttons["Arată-mi-o"].firstMatch.tap(); apare(a.navigationBars["Registru"], 10); apare(buton(a, "Exemplu Ireland, Limited"), 5)
+        // „Arată-mi-o” deschide chiar fișa ei; sub fișă, registrul e pe luna ei.
+        a.alerts.buttons["Arată-mi-o"].firstMatch.tap(); apare(el(a, "prin bancă, 21 decembrie"), 10); captura("Dublura-fisa"); inchideFisa(a); XCTAssertTrue(el(a, "Decembrie 2026").exists); seVede(a, buton(a, "Exemplu Ireland, Limited"))
         XCTAssertEqual(a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Exemplu Ireland, Limited")).count, 1)
     }
+    private func inchideFisa(_ a: XCUIApplication, linie: UInt = #line) { let b = a.buttons["Închide"].firstMatch; apare(b, 5, "Închide", linie: linie); b.tap(); XCTAssertTrue(b.waitForNonExistence(timeout: 5), "fișa nu s-a închis", line: linie) }
+    /// E chiar pe ecran, fără să derulezi tu.
+    private func seVede(_ a: XCUIApplication, _ e: XCUIElement, linie: UInt = #line) {
+        apare(e, 10, linie: linie)
+        func bine() -> Bool { e.exists && e.isHittable && e.frame.midY < a.frame.height * 0.88 }
+        for _ in 0..<20 where !bine() { usleep(300_000) }
+        XCTAssertTrue(bine(), "nu e pe ecran: \(e.frame)", line: linie)
+    }
+    /// Plata nouă nu e în capul listei și nici nu se potrivește cu filtrul ales: registrul renunță la filtru și se derulează până la ea.
+    func testSeVedeDupaSalvare() {
+        let a = porneste("-demo"); fila(a, "Registru"); a.buttons["Încasări"].firstMatch.tap(); XCTAssertTrue(buton(a, "Petrol Vest SRL").waitForNonExistence(timeout: 5))
+        adauga(a, "Plată"); scrie(a, "Suma, lei", "12,50"); scrie(a, "document", "B9"); scrie(a, "explicatie", "Exemplu Papetarie\n"); ziua(a, "data-platii", "10 decembrie"); a.buttons["salveaza"].tap()
+        apare(a.navigationBars["Registru"], 10); seVede(a, buton(a, "Exemplu Papetarie")); captura("Registru-dupa-salvare")
+    }
+    /// Plata era pusă cu data facturii, iar pe document scrie că s-a plătit în ianuarie: se mută pe ziua bună, își primește documentul și rămâne una singură.
+    func testMutaPlataDejaPusa() {
+        let a = porneste("-demo", "-anul-nou", "-factura-achitata"), r = buton(a, "Proiecte Exemplu SRL")
+        func intreaba() -> XCUIElement { adauga(a, "Plată"); apare(el(a, "Factura e pe CNP, nu pe activitate."), 40); let b = a.buttons["salveaza"].firstMatch; captura("Adauga-pe-cnp"); b.tap(); let q = a.alerts["E aceeași factură?"]; apare(q, 5); return q }
+        let q = intreaba(); XCTAssertTrue(q.buttons["Mut-o pe 1 ianuarie 2027"].exists); XCTAssertTrue(q.buttons["E altă plată"].exists); XCTAssertTrue(q.buttons["Înapoi"].exists); captura("Dublura-alta-zi")
+        q.buttons["Arată-mi-o"].firstMatch.tap(); apare(el(a, "prin bancă, 10 decembrie"), 10); XCTAssertFalse(a.buttons["Vezi documentul"].exists); inchideFisa(a); XCTAssertTrue(el(a, "Decembrie 2026").exists); seVede(a, r)
+        intreaba().buttons["Mut-o pe 1 ianuarie 2027"].firstMatch.tap(); apare(el(a, "prin bancă, 1 ianuarie"), 10); apare(a.buttons["Vezi documentul"].firstMatch, 5); captura("Dublura-mutata")
+        inchideFisa(a); XCTAssertTrue(el(a, "Ianuarie 2027").exists); seVede(a, r); XCTAssertEqual(a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Proiecte Exemplu SRL")).count, 1)
+        a.buttons["Luna precedentă"].firstMatch.tap(); apare(el(a, "Decembrie 2026"), 5); XCTAssertFalse(r.exists, "a rămas și în decembrie")
+    }
+
+    /// Ecranul de verificare, pornit de pe Acasă: documentele se citesc, iar fiecare problemă se rezolvă de acolo, fără să plece omul din el.
+    func testVerificare() {
+        let a = porneste("-demo", "-anul-nou", "-verificare"), b = a.buttons["defacut-verificare"].firstMatch; vad(a, b); XCTAssertTrue(b.label.contains("De verificat în registru"), b.label); captura("Acasa-de-verificat"); apasa(a, b)
+        let sus = a.navigationBars["Verificare"]; apare(sus, 5); apare(el(a, "4 lucruri de văzut"), 60); XCTAssertTrue(el(a, "Un document nu s-a putut citi.").exists); captura("Verificare")
+        // Un singur an, apoi ghidul declarației lui.
+        apasa(a, a.buttons["2025"].firstMatch); apare(el(a, "Ai depus declarația pe 2025?"), 5); XCTAssertFalse(el(a, "Aceeași factură, în două zile").exists); captura("Verificare-2025")
+        apasa(a, a.buttons["Vezi ce depui"].firstMatch); apare(a.navigationBars["Declarația unică"], 5); a.navigationBars.buttons.firstMatch.tap(); apare(sus, 5)
+        apasa(a, a.buttons["Am depus-o"].firstMatch); apare(el(a, "3 lucruri de văzut"), 10)
+        // Ștergerea întreabă mereu și spune ce se întâmplă cu luna închisă și cu declarația.
+        let s = a.buttons["Șterge-o pe cea din 3 noiembrie 2025"].firstMatch, q = a.alerts["Ștergi operațiunea?"]
+        apasa(a, s); apare(q, 5); XCTAssertTrue(el(a, "Luna noiembrie 2025 e închisă.").exists); XCTAssertTrue(el(a, "depui una rectificativă").exists); captura("Verificare-sterge"); q.buttons["Renunță"].firstMatch.tap(); XCTAssertTrue(q.waitForNonExistence(timeout: 5)); XCTAssertTrue(el(a, "3 lucruri de văzut").exists)
+        apasa(a, s); apare(q, 5); q.buttons["Șterge definitiv"].firstMatch.tap(); apare(el(a, "2 lucruri de văzut"), 10); XCTAssertTrue(sus.exists)
+        // Mutarea într-o lună deschisă se face pe loc.
+        apasa(a, a.buttons["Mut-o pe 1 ianuarie 2027"].firstMatch); apare(el(a, "Am mutat-o pe 1 ianuarie 2027"), 5); apare(el(a, "Un lucru de văzut"), 5); captura("Verificare-mutata")
+        apasa(a, a.buttons["Vezi plata"].firstMatch); apare(el(a, "prin bancă, 1 ianuarie"), 10); XCTAssertTrue(a.buttons["Vezi documentul"].exists); inchideFisa(a)
+        apasa(a, a.buttons["E bine așa"].firstMatch); apare(el(a, "Nimic de corectat"), 10); XCTAssertTrue(sus.exists, "a plecat din ecran după ultima reparație"); captura("Verificare-gata")
+        a.navigationBars.buttons.firstMatch.tap(); XCTAssertTrue(b.waitForNonExistence(timeout: 5))
+    }
+    /// Celelalte intrări: meniul din Registru, Taxe și căutarea. O plată salvată între timp readuce registrul, nu ecranul de verificare rămas deschis.
+    func testVerificareIntrari() {
+        let a = porneste("-demo"), sus = a.navigationBars["Verificare"]; fila(a, "Registru"); a.buttons["Acțiuni"].tap(); let m = a.buttons["Verifică registrul"].firstMatch; apare(m, 5); m.tap(); apare(sus, 5); apare(el(a, "Nimic de corectat"), 30); captura("Verificare-nimic")
+        adauga(a, "Încasare"); scrie(a, "Suma, lei", "100"); scrie(a, "document", "F9"); scrie(a, "explicatie", "Client Test"); a.buttons["salveaza"].tap(); apare(a.navigationBars["Registru"], 10); seVede(a, buton(a, "Client Test"))
+        fila(a, "Taxe"); apasa(a, a.buttons["Verifică registrul"].firstMatch); apare(sus, 5); a.navigationBars.buttons.firstMatch.tap()
+        fila(a, "Registru"); a.buttons["Caută"].firstMatch.tap(); let s = a.searchFields.firstMatch; apare(s); s.prinde(); s.typeText("verific"); apasa(a, buton(a, "Verifică registrul")); apare(sus, 5)
+    }
+    func testVerificareIntunecat() {
+        let a = porneste("-demo", "-anul-nou", "-verificare", "-intunecat"); apasa(a, a.buttons["defacut-verificare"].firstMatch); apare(a.navigationBars["Verificare"], 5); apare(el(a, "4 lucruri de văzut"), 60); captura("VerificareIntunecat"); a.swipeUp(); captura("VerificareIntunecat-jos")
+    }
+
     /// Aceeași plată pusă de trei ori: la deschidere rămâne una singură, iar omul află.
     func testCopiiSterse() {
         let a = porneste("-demo", "-copii"); apare(a.alerts["Registrul e curat"], 20); XCTAssertTrue(el(a, "Am șters 2 copii din registru: FF-431000").exists); captura("Copii-sterse"); a.alerts.buttons["Am înțeles"].firstMatch.tap()
