@@ -197,7 +197,8 @@ fun LazyListScope.cart(titlu: String? = null, act: (@Composable RowScope.() -> U
 /** Mai multe etichete pe același rând; trec pe următorul când nu încap. */
 @Composable fun Etichete(continut: @Composable () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) { continut() }
 /** Nume și valoare, ca într-o fișă. */
-@Composable fun Pereche(a: String, b: String) = Layout({ T(a, c = cul.stins); T(b, gros = 650, aliniat = TextAlign.End, cifre = true) }, Modifier.fillMaxWidth().padding(18.dp, 12.dp).semantics(mergeDescendants = true) { }) { m, c ->
+/** [valoareStinsa]: valoarea nu se ia de aici, deci numele e cel care se vede. */
+@Composable fun Pereche(a: String, b: String, valoareStinsa: Boolean = false) = Layout({ T(a, c = if (valoareStinsa) cul.text else cul.stins); T(b, c = if (valoareStinsa) cul.stins else Color.Unspecified, gros = if (valoareStinsa) 400 else 650, aliniat = TextAlign.End, cifre = true) }, Modifier.fillMaxWidth().padding(18.dp, 12.dp).semantics(mergeDescendants = true) { }) { m, c ->
     // Valoarea ia cât îi trebuie, cel mult două treimi; numele, restul.
     val loc = 16.dp.roundToPx(); val nume = minOf(m[0].maxIntrinsicWidth(Constraints.Infinity), (c.maxWidth - loc) * 38 / 100); val v = m[1].measure(Constraints(maxWidth = c.maxWidth - loc - nume)); val n = m[0].measure(Constraints(maxWidth = c.maxWidth - loc - v.width)); val h = maxOf(v.height, n.height)
     layout(c.maxWidth, h) { n.place(0, 0); v.place(c.maxWidth - v.width, 0) } }

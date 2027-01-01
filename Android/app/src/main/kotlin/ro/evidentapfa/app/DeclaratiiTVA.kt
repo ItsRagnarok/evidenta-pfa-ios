@@ -37,11 +37,11 @@ internal fun LazyListScope.declaratiaTVA(t: Termen, x: FisaTVA, e: Evidenta, d: 
         NumarMare(numar, if (lei) " lei" else "", if (!lei) 34 else if (' ' in numar) 36 else 50, Cerneala, Modifier.padding(top = if (x.titluSuma == null) 0.dp else 8.dp, bottom = 8.dp))
         T(x.termen, gros = 700, c = Cerneala); for (r in listOfNotNull(x.explicatie, x.atentie)) T(r, Modifier.padding(top = 3.dp), 15, c = Cerneala)
     } }
-    cart("Ce scrii în formular", cheie = "valori") { for (r in x.randuri) key(r.cheie) { Pliat(r.titlu, r.detaliu, r.suma, x.randuri.size == 1) { Column {
+    cart(TexteTVA.CE_SCRII, cheie = "valori") { for (r in x.randuri) key(r.cheie) { Pliat(r.titlu, r.detaliu, r.suma, x.randuri.size == 1) { Column {
         r.explicatie?.let { Explicatie(it) }
-        if (r.deAles.isNotEmpty()) Column(Modifier.padding(18.dp, 2.dp, 18.dp, 14.dp), Arrangement.spacedBy(10.dp)) { T(TexteTVA.ALEGE, marime = 14.5, c = cul.stins)
+        if (r.deAles.isNotEmpty()) Column(Modifier.padding(18.dp, 2.dp, 18.dp, 14.dp), Arrangement.spacedBy(10.dp)) { if (r.tvaInBaza == null) T(TexteTVA.ALEGE, marime = 14.5, c = cul.stins)
             Segmente(r.tvaInBaza, listOf<Pair<Boolean?, String>>(true to TexteTVA.TOATA_FACTURA, false to TexteTVA.FARA_TVA)) { v -> copiat.value = null; erori.incearca { d.modifica { it.alegeTVA(r.deAles, v) } } } }
-        for (k in r.casute) { HorizontalDivider(color = cul.linie); val cheie = "${r.cheie}#${k.nume}"; if (k.seCopiaza) RandCopiat(k.nume, k.valoare, copiat.value == cheie, k.explicatie) { pune(cheie, k.nume, k.valoare) } else Pereche(k.nume, k.valoare) }
+        for (k in r.casute) { HorizontalDivider(color = cul.linie); val cheie = "${r.cheie}#${k.nume}"; if (k.seCopiaza) RandCopiat(k.nume, k.valoare, copiat.value == cheie, k.explicatie) { pune(cheie, k.nume, k.valoare) } else Pereche(k.nume, k.valoare, valoareStinsa = true) }
         r.deCorectat?.let { id -> HorizontalDivider(color = cul.linie); Box(Modifier.padding(10.dp, 4.dp, 10.dp, 8.dp)) { Buton("Corectează plata", Icons.Outlined.Edit, 'g', Modifier.fillMaxWidth()) { nav.du("adauga/$id") } } }
     } } } }
     cart("Cum depui", act = { Et("${e.pasiFacuti(t.cheie, x.pasi.size)} din ${x.pasi.size}", 'b') }, cheie = "pasi") { PasiBifati(t.cheie, x.pasi.map { it.text }, erori)
@@ -51,7 +51,6 @@ internal fun LazyListScope.declaratiaTVA(t: Termen, x: FisaTVA, e: Evidenta, d: 
     for (k in x.cartele) cart(cheie = k.cheie) { Pliat(k.titlu, ico = { Patrat(when (k.cheie) { "semnatura" -> Icons.Outlined.Draw; "cod" -> Icons.Outlined.Badge; else -> Icons.Outlined.Description }, s = 40.dp) }) { Column {
         Explicatie(k.text, if (k.pasi.isEmpty()) 18 else 4)
         if (k.pasi.isNotEmpty()) PasiFacuti(k.pasi.map { Triple(it.titlu, it.detaliu, false) })
-        k.incheiere?.let { Explicatie(it, 18) }
         if (k.mesaje.isNotEmpty()) Column(Modifier.padding(18.dp, 0.dp, 18.dp, 18.dp), Arrangement.spacedBy(12.dp)) { k.mesaje.forEachIndexed { i, m -> val cheie = "mesaj$i"; val gata = copiat.value == cheie
             ButonLat(if (gata) "Copiat" else m.buton, if (gata) Icons.Outlined.Check else Icons.Outlined.ContentCopy) { pune(cheie, "Mesajul", m.text) }; m.subButon?.let { T(it, marime = 14, c = cul.stins) } } }
     } } }

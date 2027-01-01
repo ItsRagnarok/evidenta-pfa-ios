@@ -45,8 +45,8 @@ fun leiIntregi(n: Int) = if (n == 1) "un leu" else if (n % 100 in 1..19) "$n lei
     val an = d.an; val s = e.situatie(an); val t = e.taxe(an); val r = ReguliFiscale.pentru(an); val real = e.profil.regim == Regim.real
     var inPlus by rememberSaveable { mutableStateOf("") }
     Ecran("Taxe", act = { AlegeAnul(e) }) {
-        val urm = d.termeneViitoare(e).firstOrNull { !e.esteGata(it) }
-        @Composable fun Termene() = Rand("Termene", urm?.let { val z = it.data.numar - d.azi.numar; "Următorul e ${if (z == 0) "azi" else if (z == 1) "mâine" else "peste ${zile(z)}"}: ${it.fel.scurt}" } ?: "Totul e făcut", ico = { Patrat(Icons.Outlined.CalendarMonth, if (urm != null && urm.data.numar - d.azi.numar <= 3) 1 else 0) }, sageata = true) { nav.du("termene") }
+        val urm = e.termeneDeAratat(d.azi).firstOrNull { !e.esteGata(it) }
+        @Composable fun Termene() = Rand("Termene", urm?.let { val z = it.data.numar - d.azi.numar; if (z < 0) "${it.fel.scurt}: termenul a trecut" else "Următorul e ${if (z == 0) "azi" else if (z == 1) "mâine" else "peste ${zile(z)}"}: ${it.fel.scurt}" } ?: "Totul e făcut", ico = { Patrat(Icons.Outlined.CalendarMonth, if (urm != null && urm.data.numar - d.azi.numar <= 3) 1 else 0) }, sageata = true) { nav.du("termene") }
         if (t == null || r == null) { item { if (r == null) Gol(Icons.Outlined.Percent, "Nu avem regulile pentru $an", "Actualizează aplicația când apar.") else Gol(Icons.Outlined.Percent, "Lipsește norma pe $an", "Fără ea nu putem socoti taxele.") }; if (r != null) item { ButonLat("Scrie norma", Icons.Outlined.Edit, 'p') { nav.du("activitate") } }; cart { Termene() }; return@Ecran }
         val salarii = if (t.bazaCAS == r.salarii(24)) 24 else 12; val la100 = if (s.venitBrut > Bani.zero) Math.round(t.total.valoare * 100.0 / s.venitBrut.valoare).toInt() else 0
         item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Portocaliu)) {
@@ -90,7 +90,7 @@ fun leiIntregi(n: Int) = if (n == 1) "un leu" else if (n % 100 in 1..19) "$n lei
     val t = e.taxe(an); val s = e.situatie(an)
     val real = e.profil.regim == Regim.real
     val erori = rememberErori(); var copiat by remember { mutableStateOf<String?>(null) }
-    val termen = remember(e, an) { d.termeneViitoare(e).firstOrNull { it.fel == Termen.Fel.d212 && it.anulVenitului == an } }
+    val termen = remember(e, an) { e.termeneDeAratat(d.azi).firstOrNull { it.fel == Termen.Fel.d212 && it.anulVenitului == an } }
     Ecran("Declarația unică", { nav.inapoi() }, "Pentru anul $an", jos = {
         Buton("SPV", Icons.Outlined.OpenInNew, m = Modifier.weight(if (termen == null) 1f else .7f)) { erori.incearca { Export.pagina(c, CumFac.spv.adresa) } }
         termen?.let { x -> val g = e.esteGata(x); Buton(if (g) "Depusă" else "Am depus-o", Icons.Outlined.Check, if (g) 's' else 'p', Modifier.weight(1f)) { erori.incearca { d.modifica { it.bifeaza(x, !g) } } } }

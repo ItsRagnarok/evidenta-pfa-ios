@@ -40,14 +40,14 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
     val d = LocalDepozit.current
     val e = d.evidenta ?: return
     val c = LocalContext.current; val erori = rememberErori()
-    val (gata, t) = d.termeneViitoare(e).partition { e.esteGata(it) }
+    val (gata, t) = e.termeneDeAratat(d.azi).partition { e.esteGata(it) }
     var amintiri by remember { mutableStateOf(false) }; var stare by rememberSaveable { mutableStateOf<String?>(null) }
     fun programeaza() { stare = if (d.cont.previzualizare) "Asta e doar o previzualizare." else Amintiri.programeaza(c, t) }
     val permisiune = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { programeaza() }
     if (amintiri) Foaie({ amintiri = false }) { H2("Să nu uiți", "Cu 7 zile și cu o zi înainte de fiecare termen.")
         Cart {
             Rand("Amintește-mi pe telefon", stare ?: "Primești câte o notificare, la ora 9", ico = { Patrat(Icons.Outlined.Notifications) }) { if (Build.VERSION.SDK_INT >= 33) permisiune.launch(Manifest.permission.POST_NOTIFICATIONS) else programeaza() }
-            Rand("Pune termenele în calendar", "Google Calendar, Samsung sau altul", ico = { Patrat(Icons.Outlined.Event) }, sageata = true) { amintiri = false; erori.incearca { Export.deschide(c, Export.calendar(c, t, d.azi)) } }
+            Rand("Pune termenele în calendar", "Google Calendar, Samsung sau altul", ico = { Patrat(Icons.Outlined.Event) }, sageata = true) { amintiri = false; erori.incearca { Export.deschide(c, Export.calendar(c, t.filter { it.data >= d.azi }, d.azi)) } }
         } }
     Ecran("Termene", { nav.inapoi() }, act = { IB(Icons.Outlined.NotificationsActive, "Amintește-mi") { amintiri = true } }) {
         class R(val z: Zi, val rand: @Composable () -> Unit)
@@ -74,7 +74,8 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
 @Composable fun GhidTermen(nav: NavHostController, cheie: String) {
     val d = LocalDepozit.current
     val e = d.evidenta ?: return
-    val t = remember(cheie) { d.termeneViitoare(e).firstOrNull { it.cheie == cheie } }
+    // Nu din lista de afișat: un termen trecut iese din ea imediat ce e bifat.
+    val t = remember(cheie) { (e.termene(d.azi.an - 1) + e.termene(d.azi.an)).firstOrNull { it.cheie == cheie } }
     val c = LocalContext.current
     val erori = rememberErori()
     if (t == null) { Ecran("Termen", { nav.inapoi() }) { item { Gol(Icons.Outlined.Event, "Termenul nu mai este în listă", "Vezi termenele care urmează în Termene.") } }; return }
