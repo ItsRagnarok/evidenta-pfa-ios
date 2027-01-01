@@ -75,7 +75,6 @@ struct GhidTVA: View {
         RandPliat(c.titlu, id: c.cheie, deschis: este(c.cheie)) {
             Text(c.text).foregroundStyle(Color.scris)
             ForEach(Array(c.pasi.enumerated()), id: \.offset) { i, p in Pas(nr: i + 1, titlu: p.titlu, detaliu: p.detaliu) }
-            if let t = c.incheiere { Text(t).foregroundStyle(Color.scris) }
             ForEach(c.mesaje) { m in
                 let k = "\(c.cheie)-\(m.id)"
                 Button { UIPasteboard.general.string = m.text; copiat = k } label: { Rand(m.buton, m.subButon, simbol: "doc.on.doc") { if copiat == k { Chip("Copiat", .bine) } } }.accessibilityIdentifier(m.buton)

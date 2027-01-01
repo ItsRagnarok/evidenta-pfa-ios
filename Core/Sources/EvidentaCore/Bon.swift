@@ -36,12 +36,13 @@ public struct BonCitit: Equatable, Sendable {
         let partial = ["TVA", "VAT", "SUBTOTAL", "SUB TOTAL", "SUB-TOTAL", "TOTAL TAXE", "TOTAL TAX", "EXCLUDING", "EXCL", "FARA", "WITHOUT"]
         let siguri = mari.indices.filter { i in dePlata.contains { mari[i].contains($0) } }
         let restul = mari.indices.filter { i in mari[i].contains("TOTAL") && !partial.contains { mari[i].contains($0) } }
-        // „Total (incl. VAT)” e chiar totalul, nu TVA-ul.
+        // „Total (incl. VAT)” e chiar totalul, nu TVA-ul, dar numai cu suma lângă el: singur, e capul unui tabel. „TOTAL TVA” e doar TVA-ul. Pe rând poate scrie și cât e TVA-ul, deci ia suma cea mai mare.
         let cuTVA = mari.indices.filter { i in
             let c = Self.litere(mari[i])
-            return c.contains("TOTAL") && c.contains { Self.cuvinteTVA.contains($0) } && (c.contains { Self.inclus.contains($0) } || mari[i].contains("CU TVA")) && !partial.contains { $0 != "TVA" && $0 != "VAT" && mari[i].contains($0) }
+            return Self.sume(mari[i]).contains { $0 > .zero } && !Self.totalDeTVA(mari[i]) && c.contains("TOTAL") && c.contains { Self.cuvinteTVA.contains($0) } && (c.contains { Self.inclus.contains($0) } || mari[i].contains("CU TVA")) && !partial.contains { $0 != "TVA" && $0 != "VAT" && mari[i].contains($0) }
         }
         for i in siguri + cuTVA + restul {
+            if cuTVA.contains(i) { total = Self.sume(mari[i]).max(); moneda = Self.moneda(mari[i]) ?? "RON"; break }
             guard let (s, rand) = Self.suma(mari[i]).map({ ($0, i) }) ?? (i + 1 < mari.count ? Self.suma(mari[i + 1]).map { ($0, i + 1) } : nil) else { continue }
             total = s; moneda = Self.moneda(mari[rand]) ?? Self.moneda(mari[i]) ?? "RON"; break
         }
@@ -55,6 +56,8 @@ public struct BonCitit: Equatable, Sendable {
 
     private static func litere(_ l: String) -> [String] { l.split { !$0.isLetter }.map(String.init) }
     private static let cuvinteTVA: Set<String> = ["VAT", "TVA", "TAX", "TAXES", "MWST", "UST", "IVA", "BTW", "GST"]
+    /// Cuvântul de taxă vine imediat după TOTAL: „TOTAL TVA INCLUS 21,00”.
+    private static func totalDeTVA(_ l: String) -> Bool { l.split(separator: "TOTAL", omittingEmptySubsequences: false).dropFirst().contains { cuvinteTVA.contains(String($0.drop { $0.isWhitespace }.prefix { $0.isLetter })) } }
     private static let inclus: Set<String> = ["INCL", "INC", "INCLUDES", "INCLUDING", "INCLUDED", "INCLUSIVE", "INKL", "INCLUS"]
     /// Rânduri care pomenesc TVA-ul, dar au altă sumă sau un număr: baza, codul firmei, titlul facturii.
     private static let altceva: Set<String> = ["EXCL", "EXCLUDING", "EXCLUSIVE", "EX", "WITHOUT", "BEFORE", "FARA", "CU", "SUBTOTAL", "SUB", "TAXABLE", "BASE", "BAZA", "EXEMPT", "INVOICE", "DATE", "ID", "IDNR", "NUMBER", "NO", "NR", "REG", "REGISTRATION", "COD"]

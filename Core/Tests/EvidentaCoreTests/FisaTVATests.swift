@@ -20,11 +20,13 @@ final class FisaTVATests: XCTestCase {
         let a = f.randuri[0], b = f.randuri[1]; XCTAssertEqual([a.titlu, a.detaliu, a.suma], ["Exemplu Ltd", "F-1. Secțiunea 4 și 4.1", "între 107,10 și 129,57 lei"]); XCTAssertEqual(a.deAles, [1]); XCTAssertNil(a.tvaInBaza); XCTAssertEqual(a.deCorectat, 1); XCTAssertNotNil(a.explicatie)
         XCTAssertEqual([b.titlu, b.detaliu, b.suma], ["Sample Inc", "US-2. Secțiunea 4", "18,48 lei"]); XCTAssertTrue(b.deAles.isEmpty); XCTAssertNil(b.explicatie); XCTAssertEqual(b.casute[4].explicatie, "Cursul BNR dinaintea zilei facturii, cum cere formularul.")
         XCTAssertEqual(f.cartele.map(\.cheie), ["semnatura", "cod", "tva"]); XCTAssertEqual(f.cartele[2].mesaje.map(\.buton), ["Copiază întrebarea pentru ANAF", "Copiază mesajul pentru furnizor"]); XCTAssertEqual(f.cartele[2].mesaje[1].subButon, "Trimite-l după ce ai codul special. Nu pune CUI-ul în loc.")
-        XCTAssertEqual(f.cartele[2].mesaje[0].text, e.intrebareANAF(an: 2026, luna: 12)); XCTAssertTrue(f.cartele[1].text.hasPrefix("Nu aștepta codul.")); XCTAssertEqual(f.cartele[1].formular, "700"); XCTAssertEqual(f.cartele[1].incheiere, "Ai deja cod? Pune-l în locul CUI-ului și bifează art. 317.")
+        XCTAssertEqual(f.cartele[2].mesaje[0].text, e.intrebareANAF(an: 2026, luna: 12)); XCTAssertTrue(f.cartele[1].text.hasPrefix("Nu aștepta codul.")); XCTAssertEqual(f.cartele[1].formular, "700"); XCTAssertEqual(f.cartele[2].text, "Legea spune suma fără TVA-ul furnizorului. Un ghid ANAF spune cu el. Întreabă ANAF din SPV. Dacă nu răspunde până la termen, alege una și depune. O poți corecta după.")
         XCTAssertEqual(f.rezumat(adresa: adresa), """
             D301, decembrie 2026
             De plătit între 125,58 și 148,05 lei, până pe 25 ianuarie 2027.
             Factura are deja TVA. Întreabă ANAF care sumă e bună.
+
+            Ce scrii în formular
 
             Exemplu Ltd, F-1. Secțiunea 4 și 4.1
             Scrii aceleași valori și în 4, și în 4.1. Plătești o singură dată.
@@ -52,8 +54,8 @@ final class FisaTVATests: XCTestCase {
 
             Cum depui
             1. Fă-o de pe calculator. Îți trebuie semnătură electronică.
-            2. Descarcă formularul și deschide-l în Adobe Reader. Pune luna decembrie 2026, CUI-ul fără RO, banca și IBAN-ul tău. Bifează că nu ești înregistrat în scopuri de TVA.
-            3. Copiază valorile de mai sus. Validează, semnează și trimite pe e-guvernare.ro. Păstrează recipisa.
+            2. Descarcă formularul și deschide-l în Adobe Reader. Pune luna decembrie 2026, CUI-ul fără RO, banca și IBAN-ul tău. Bifează că nu ești înregistrat în scopuri de TVA. Ai cod special de TVA? Pune-l în locul CUI-ului și bifează art. 317.
+            3. Copiază valorile din «Ce scrii în formular». Validează, semnează și trimite pe e-guvernare.ro. Păstrează recipisa.
             4. Plătește prin bancă. În contul de TVA al trezoreriei tale. IBAN-ul e pe anaf.ro, la Coduri IBAN.
 
             Formularul 301: https://exemplu.ro/formular/301
@@ -68,7 +70,22 @@ final class FisaTVATests: XCTestCase {
         var e = try cuTVA(); try e.alegeTVA([1], inBaza: false); let f = try XCTUnwrap(e.fisaTVA(d301, azi: Zi(2027, 1, 24)))
         XCTAssertEqual(f.suma, "125,58 lei"); XCTAssertNil(f.atentie); XCTAssertEqual(f.antet, "Pentru decembrie 2026. Mai e o zi."); XCTAssertEqual(f.randuri[0].tvaInBaza, false); XCTAssertEqual(f.randuri[0].suma, "107,10 lei"); XCTAssertEqual(f.randuri[0].deAles, [1])
         let t = f.rezumat(adresa: adresa); XCTAssertTrue(t.contains("De plătit 125,58 lei, până pe 25 ianuarie 2027.")); XCTAssertTrue(t.contains("Valoare în valută: 100,00\nTip valută: EUR")); XCTAssertFalse(t.contains("Toată factura") || t.contains("121,00")); XCTAssertTrue(f.cartele.contains { $0.cheie == "tva" })
-        XCTAssertEqual(try cuTVA().fisaTVA(d301, azi: Zi(2027, 1, 25))?.antet, "Pentru decembrie 2026. Termenul e azi."); XCTAssertEqual(try cuTVA().fisaTVA(d301, azi: Zi(2027, 1, 26))?.antet, "Pentru decembrie 2026. Termenul a trecut.")
+        XCTAssertEqual(try cuTVA().fisaTVA(d301, azi: Zi(2027, 1, 25))?.antet, "Pentru decembrie 2026. Termenul e azi.")
+    }
+    func testDupaTermen() throws {
+        let dupa = Zi(2027, 1, 26), a = try XCTUnwrap(cuTVA().fisaTVA(d301, azi: dupa)), b = try XCTUnwrap(cuTVA().fisaTVA(d390, azi: dupa))
+        for f in [a, b] { XCTAssertEqual(f.antet, "Pentru decembrie 2026. Termenul a trecut. Depune cât mai repede.") }; XCTAssertEqual(a.termen, "termenul a fost 25 ianuarie"); XCTAssertEqual(b.termen, "Termenul a fost 25 ianuarie")
+        XCTAssertTrue(a.rezumat(adresa: adresa).contains("De plătit între 125,58 și 148,05 lei, termenul a fost 25 ianuarie 2027.\n")); XCTAssertTrue(b.rezumat(adresa: adresa).contains("Nu plătești nimic. Termenul a fost 25 ianuarie 2027.\n"))
+    }
+    /// Factură din octombrie, plătită în decembrie: termenul a trecut, dar omul tot o găsește, prima.
+    func testTermeneDeAratat() throws {
+        let zi = Zi(2026, 12, 30); var e = gol(); try e.plata(data: Zi(2026, 12, 28), document: "F-1", explicatie: "Exemplu Ltd", suma: Bani(61_710), mod: .banca, categorie: .software, origine: .ue, dataFactura: Zi(2026, 10, 20))
+        func chei(_ z: Zi = Zi(2026, 12, 30)) -> [String] { e.termeneDeAratat(azi: z).map(\.cheie) }; let viitoare = (e.termene(anVenit: 2025) + e.termene(anVenit: 2026)).filter { $0.data >= zi }.sorted { $0.data < $1.data }.map(\.cheie), trecute = ["d301-2026-11-25", "d390-2026-11-25"]
+        XCTAssertEqual(chei(), trecute + viitoare); XCTAssertEqual(viitoare.first, "inventar-2026-12-31"); XCTAssertEqual(e.fisaTVA(e.termeneDeAratat(azi: zi)[0], azi: zi)?.antet, "Pentru octombrie 2026. Termenul a trecut. Depune cât mai repede.")
+        // 180 de zile, și peste An Nou. Celelalte termene trecute nu apar.
+        XCTAssertEqual(Array(chei(Zi(2026, 11, 25).plus(180)).prefix(2)), trecute); XCTAssertFalse(chei(Zi(2026, 11, 25).plus(181)).contains { trecute.contains($0) }); XCTAssertFalse(chei(Zi(2027, 1, 5)).contains { $0.hasPrefix("inventar-2026") })
+        // Ce e bifat și trecut pleacă; ce e bifat și urmează rămâne.
+        e.bifeaza(e.termeneDeAratat(azi: zi)[0], gata: true); e.bifeaza(e.termene(anVenit: 2026).first { $0.fel == .inventar }!, gata: true); XCTAssertEqual(chei(), trecute.dropFirst() + viitoare)
     }
     /// Fără furnizori din UE și fără TVA pe factură rămân doar pașii și semnătura.
     func testDoarCeTrebuie() throws {
@@ -79,10 +96,18 @@ final class FisaTVATests: XCTestCase {
         var e = try cuTVA(); try e.plata(data: Zi(2026, 12, 22), document: "F-3", explicatie: "EXEMPLU LTD", suma: Bani(5_100), mod: .banca, categorie: .software, origine: .ue, valuta: Valuta(suma: Bani(1_000), moneda: "EUR", curs: 51_000)); let f = try XCTUnwrap(e.fisaTVA(d390, azi: azi))
         XCTAssertEqual([f.titluSuma, f.suma, f.termen, f.explicatie], [nil, "Nu plătești nimic", "Depui până pe 25 ianuarie", "Spui la ANAF ce ai cumpărat din UE."]); XCTAssertEqual(f.randuri.count, 1); let r = f.randuri[0]; XCTAssertEqual([r.titlu, r.detaliu, r.suma], ["Exemplu Ltd", "2 facturi", "între 561 și 668 lei"]); XCTAssertEqual(r.deAles, [1]); XCTAssertNil(r.deCorectat)
         XCTAssertEqual(r.casute.map(\.nume), ["Tip operațiune", "Țara", "Codul de TVA al furnizorului", "Denumire", "Bază de impozitare"]); XCTAssertEqual(r.casute.map(\.valoare), ["S", "de pe factură", "de pe factură", "Exemplu Ltd", "alege mai sus"]); XCTAssertEqual(r.casute.map(\.seCopiaza), [true, false, false, true, false])
-        XCTAssertEqual(f.cartele.map(\.cheie), ["semnatura", "cod"]); XCTAssertEqual(f.cartele[1].text, "Dacă nu aveai codul în decembrie, întreabă ANAF dacă depui D390."); XCTAssertNil(f.cartele[1].incheiere)
+        XCTAssertEqual(f.cartele.map(\.cheie), ["semnatura", "cod"]); XCTAssertEqual(f.cartele[1].text, "Dacă nu aveai codul în decembrie, întreabă ANAF dacă depui D390."); XCTAssertEqual(f.atentie, "Factura are deja TVA. Întrebarea pentru ANAF e gata în D301."); XCTAssertEqual(f.pasi[2], PasFormular("Copiază valorile din «Ce scrii în formular»", "Codul de pe factură începe cu două litere, de exemplu IE. Ele sunt țara, restul e codul."))
         let t = f.rezumat(adresa: adresa); XCTAssertTrue(t.hasPrefix("D390, decembrie 2026\nNu plătești nimic. Depui până pe 25 ianuarie 2027.\n")); XCTAssertTrue(t.contains("Toată factura:\nBază de impozitare: 668\nFără TVA-ul ei:\nBază de impozitare: 561"))
         // Alegerea făcută în D301 se vede și aici.
         try e.alegeTVA([1], inBaza: true); let x = try XCTUnwrap(e.fisaTVA(d390, azi: azi)?.randuri.first); XCTAssertEqual(x.suma, "668 lei"); XCTAssertEqual(x.casute.last?.valoare, "668"); XCTAssertEqual(x.tvaInBaza, true)
+    }
+    /// Cartela portocalie numără doar facturile la care omul nu a ales încă.
+    func testCateFacturiNealese() throws {
+        var e = try cuTVA(); try e.plata(data: Zi(2026, 12, 16), document: "US-3", explicatie: "Sample Inc", suma: Bani(61_710), mod: .banca, categorie: .software, origine: .afaraUE, valuta: eur, tvaFactura: Bani(10_710))
+        func a(_ t: Termen) -> String? { e.fisaTVA(t, azi: azi)?.atentie }
+        XCTAssertEqual(a(d301), "2 facturi au deja TVA. Întreabă ANAF care sume sunt bune."); XCTAssertEqual(a(d390), "Factura are deja TVA. Întrebarea pentru ANAF e gata în D301.")
+        try e.alegeTVA([1], inBaza: true); XCTAssertEqual(a(d301), "Factura are deja TVA. Întreabă ANAF care sumă e bună."); XCTAssertNil(a(d390)); try e.alegeTVA([3], inBaza: false); XCTAssertNil(a(d301))
+        XCTAssertEqual(TexteTVA.atentie(2, e301: false), "2 facturi au deja TVA. Întrebarea pentru ANAF e gata în D301."); XCTAssertEqual(TexteTVA.atentie(20, e301: true), "20 de facturi au deja TVA. Întreabă ANAF care sume sunt bune.")
     }
     func testFormularul700DupaForma() throws {
         for f in Forma.allCases { XCTAssertEqual(try cuTVA(f).fisaTVA(d301, azi: azi)?.cartele[1].pasi[1].detaliu.contains("alege 070."), f == .pfa || f == .ii || f == .if, f.nume) }
@@ -98,6 +123,7 @@ final class FisaTVATests: XCTestCase {
         XCTAssertNil(n(.romania)); XCTAssertEqual(n(.ue), "Până pe 25 ianuarie depui D301 și D390. Ce scrii în formular găsești în Termene."); XCTAssertEqual(n(.afaraUE), "Până pe 25 ianuarie depui D301. Ce scrii în formular găsești în Termene.")
         XCTAssertEqual(n(.ue, .echipament), "La produse din străinătate regula e alta, deci nu intră în D301."); XCTAssertEqual(n(.afaraUE, .software, Zi(2026, 6, 30)), "Termenul pentru D301 a trecut pe 27 iulie 2026. Depune cât mai repede.")
         XCTAssertEqual(TexteTVA.campTVA("EUR"), "TVA pe factură, EUR"); XCTAssertEqual(TexteTVA.campTVA(nil), "TVA pe factură, lei"); XCTAssertEqual(TexteTVA.campTVA("RON"), "TVA pe factură, lei")
+        XCTAssertEqual(TexteTVA.peFactura(Bani(121_000), "EUR"), "Pe factură sunt 1.210,00 EUR."); XCTAssertEqual(TexteTVA.tvaGresit, "TVA-ul de pe factură nu e scris corect.")
         XCTAssertEqual(TexteTVA.conversie(Bani(12_100), "EUR", curs(51_000, 1, Zi(2026, 12, 10))), "121,00 EUR × 5,1000, cursul BNR din 10 dec, înseamnă 617,10 lei. Dacă ai plătit cu un card în lei, scrie suma luată de bancă.")
         XCTAssertTrue(TexteTVA.conversie(Bani(1_000_000), "HUF", curs(13_456, 100, Zi(2026, 12, 10))).hasPrefix("10.000,00 HUF × 1,3456 la 100, cursul BNR din 10 dec, înseamnă 134,56 lei.")); XCTAssertTrue(TexteTVA.conversie(Bani(100), "EUR", curs(51_000, oficial: false)).contains("cursul BCE (aproximativ, BNR nu răspunde) din 9 dec")); XCTAssertTrue(TexteTVA.conversie(Bani(100), "EUR", nil).contains("Nu am putut lua cursul BNR."))
     }
@@ -112,6 +138,12 @@ final class FacturaStrainaTests: XCTestCase {
     private func veche(_ v: Valuta? = nil) throws -> Operatiune { var e = Evidenta(nume: "Ana", profil: .init(forma: .pfa, regim: .real)); try e.plata(data: Zi(2026, 12, 10), document: "F-1", explicatie: "Exemplu Ltd", suma: Bani(61_710), mod: .banca, categorie: .software, origine: .ue, valuta: v ?? eur); return e.registru.operatiuni[0] }
 
     func testZiuaCursului() { XCTAssertEqual(FacturaStraina.ziuaCursului(dataFacturii: Zi(2026, 12, 10), dataPlatii: Zi(2027, 1, 5)), zi); XCTAssertEqual(FacturaStraina.ziuaCursului(dataFacturii: Zi(2026, 12, 10), dataPlatii: Zi(2026, 12, 1)), Zi(2026, 11, 30)) }
+    func testDataFacturiiLaCorectare() throws {
+        let ianuarie = Zi(2027, 1, 5); func d(_ v: Operatiune?) -> Zi { FacturaStraina.dataFacturii(veche: v, dataPlatii: ianuarie) }
+        func plata(_ v: Valuta?, _ z: Zi?) throws -> Operatiune { var e = Evidenta(nume: "Ana", profil: .init(forma: .pfa, regim: .real)); try e.plata(data: Zi(2026, 12, 10), document: "F-1", explicatie: "Exemplu Ltd", suma: Bani(61_710), mod: .banca, categorie: .software, origine: .ue, valuta: v, dataFactura: z); return e.registru.operatiuni[0] }
+        for v in [eur, nil] { XCTAssertEqual(d(try plata(v, Zi(2026, 10, 20))), Zi(2026, 10, 20)) }
+        XCTAssertEqual(d(try plata(eur, nil)), Zi(2026, 12, 10)); XCTAssertEqual(d(try plata(nil, nil)), ianuarie); XCTAssertEqual(d(nil), ianuarie)
+    }
     func testSumaSePotriveste() {
         XCTAssertEqual(f(61_710, bun), FacturaStraina(eur, Bani(10_710))); XCTAssertEqual(f(63_000, bun), FacturaStraina(eur, Bani(10_934)))
         // Exact 10% se mai ține: 617,10 + 61,71.

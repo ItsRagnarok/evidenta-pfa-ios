@@ -30,8 +30,11 @@ class BonTest {
         assertNull(tva("VAT 21.00"))
     }
     @Test fun totalulCuTVA() {
-        for ((l, t) in listOf(listOf("Total (incl. VAT) €121.00") to 12_100L, listOf("Total 100,00", "MwSt 19,00", "Total inkl. MwSt 119,00 EUR") to 11_900L, listOf("TOTAL (TVA inclus) 121,00") to 12_100L, listOf("Total cu TVA 121,00") to 12_100L, listOf("Total incl. VAT", "€121.00") to 12_100L,
-            listOf("Subtotal incl. VAT 50.00", "Total 60.00") to 6_000L, listOf("Total excl. VAT 100.00", "Total 121.00") to 12_100L, listOf("Total VAT 21.00", "Total 121.00") to 12_100L, listOf("Total incl. VAT 121.00", "Amount due 21.00") to 2_100L)) assertEquals(t, b(*l.toTypedArray()).total?.valoare, "$l")
+        for ((l, t) in listOf(listOf("Total (incl. VAT) €121.00") to 12_100L, listOf("Total 100,00", "MwSt 19,00", "Total inkl. MwSt 119,00 EUR") to 11_900L, listOf("TOTAL (TVA inclus) 121,00") to 12_100L, listOf("Total cu TVA 121,00") to 12_100L, listOf("Total €121.00 (incl. 21.00% VAT €21.00)") to 12_100L, listOf("Total incl. VAT", "€121.00") to null,
+            listOf("Subtotal incl. VAT 50.00", "Total 60.00") to 6_000L, listOf("Total excl. VAT 100.00", "Total 121.00") to 12_100L, listOf("Total VAT 21.00", "Total 121.00") to 12_100L, listOf("Total incl. VAT 121.00", "Amount due 21.00") to 2_100L,
+            // Un cap de tabel nu e total, iar „TOTAL TVA” e doar TVA-ul.
+            listOf("Denumire Cant Pret Total cu TVA", "Gazduire web 1 60,50", "Domeniu 1 60,50", "TOTAL 121,00 lei") to 12_100L, listOf("Description Qty Total (incl. VAT)", "Hosting 1 €60.50", "Backup 1 €60.50", "Total €121.00") to 12_100L,
+            listOf("TOTAL LEI 121,00", "TOTAL TVA INCLUS 21,00") to 12_100L, listOf("TOTAL TVA INCLUS 21,00") to null)) assertEquals(t, b(*l.toTypedArray()).total?.valoare, "$l")
     }
     @Test fun facturaSUA() {
         val b = b("Receipt", "Receipt number 2211-9988", "Date paid Dec 3, 2026", "Example Labs, LLC", "United States", "EU372000000", "Amount paid $1,210.00")

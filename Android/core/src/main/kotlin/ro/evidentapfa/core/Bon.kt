@@ -46,12 +46,13 @@ data class BonCitit(
             val dePlata = listOf("AMOUNT DUE", "AMOUNT PAID", "TOTAL DE PLATA", "TOTAL PLATA", "TOTAL DUE", "GRAND TOTAL")
             val partial = listOf("TVA", "VAT", "SUBTOTAL", "SUB TOTAL", "SUB-TOTAL", "TOTAL TAXE", "TOTAL TAX", "EXCLUDING", "EXCL", "FARA", "WITHOUT")
             val siguri = mari.indices.filter { i -> dePlata.any { it in mari[i] } }
-            // „Total (incl. VAT)” e chiar totalul, nu TVA-ul.
-            val cuTVA = mari.indices.filter { i -> val c = litere(mari[i]); "TOTAL" in c && c.any { it in cuvinteTVA } && (c.any { it in inclus } || "CU TVA" in mari[i]) && (partial - listOf("TVA", "VAT")).none { it in mari[i] } }
+            // „Total (incl. VAT)” e chiar totalul, nu TVA-ul, dar numai cu suma lângă el: singur, e capul unui tabel. „TOTAL TVA” e doar TVA-ul. Pe rând poate scrie și cât e TVA-ul, deci ia suma cea mai mare.
+            val cuTVA = mari.indices.filter { i -> val c = litere(mari[i]); sume(mari[i]).any { it > Bani.zero } && !totalDeTVA(mari[i]) && "TOTAL" in c && c.any { it in cuvinteTVA } && (c.any { it in inclus } || "CU TVA" in mari[i]) && (partial - listOf("TVA", "VAT")).none { it in mari[i] } }
             val restul = mari.indices.filter { i -> "TOTAL" in mari[i] && partial.none { it in mari[i] } }
             var total: Bani? = null
             var moneda = "RON"
             for (i in siguri + cuTVA + restul) {
+                if (i in cuTVA) { total = sume(mari[i]).max(); moneda = moneda(mari[i]) ?: "RON"; break }
                 val rand = listOf(i, i + 1).firstOrNull { it < mari.size && suma(mari[it]) != null } ?: continue
                 total = suma(mari[rand])
                 moneda = moneda(mari[rand]) ?: moneda(mari[i]) ?: "RON"
@@ -64,6 +65,8 @@ data class BonCitit(
 
         private fun litere(l: String) = l.bucati { !it.isLetter() }
         private val cuvinteTVA = setOf("VAT", "TVA", "TAX", "TAXES", "MWST", "UST", "IVA", "BTW", "GST")
+        /** Cuvântul de taxă vine imediat după TOTAL: „TOTAL TVA INCLUS 21,00”. */
+        private fun totalDeTVA(l: String) = l.split("TOTAL").drop(1).any { r -> r.trimStart().takeWhile { it.isLetter() } in cuvinteTVA }
         private val inclus = setOf("INCL", "INC", "INCLUDES", "INCLUDING", "INCLUDED", "INCLUSIVE", "INKL", "INCLUS")
         /** Rânduri care pomenesc TVA-ul, dar au altă sumă sau un număr: baza, codul firmei, titlul facturii. */
         private val altceva = setOf("EXCL", "EXCLUDING", "EXCLUSIVE", "EX", "WITHOUT", "BEFORE", "FARA", "CU", "SUBTOTAL", "SUB", "TAXABLE", "BASE", "BAZA", "EXEMPT", "INVOICE", "DATE", "ID", "IDNR", "NUMBER", "NO", "NR", "REG", "REGISTRATION", "COD")

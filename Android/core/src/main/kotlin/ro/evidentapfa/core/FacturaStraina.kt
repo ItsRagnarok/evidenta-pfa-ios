@@ -6,6 +6,9 @@ data class FacturaStraina(val valuta: Valuta?, /** În lei, cum se dă mai depar
         /** Ziua până la care se caută cursul pentru D301: cea dinaintea facturii sau a plății, care a fost prima (norme, pct. 35). Suma din registru rămâne la cursul din ziua plății. */
         fun ziuaCursului(dataFacturii: Zi, dataPlatii: Zi) = minOf(dataFacturii, dataPlatii).plus(-1)
 
+        /** Data facturii, cât omul nu a scris-o el. [veche] e plata care se corectează: o factură citită, cu valută, rămâne la ziua ei; altfel urmează [dataPlatii]. */
+        fun dataFacturii(veche: Operatiune?, dataPlatii: Zi) = veche?.dataFactura ?: veche?.takeIf { it.valuta != null }?.data ?: dataPlatii
+
         /**
          * [suma] e în lei, cea din registru; [sumaFacturii] și [tva] sunt în [moneda] facturii. Fără sumă în valută, [tva] e în lei.
          * [curs] e cel din [ziuaCursului], null dacă nu a venit sau dacă ziua nu s-a schimbat. [veche] e plata care se corectează.
