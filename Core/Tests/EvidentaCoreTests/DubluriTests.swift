@@ -21,4 +21,14 @@ final class DubluriTests: XCTestCase {
         var x = e.registru; for k in ["s1", "s2"] { _ = try x.adauga(data: zi, document: "EX 12", explicatie: "Comision", suma: Bani(500), mod: .banca, fel: .cheltuiala(.integral), categorie: .altele, sursa: k) }; XCTAssertEqual(x.dublate, [b, c]); XCTAssertEqual(x.copiiDeSters { _ in false }.count, 2)
         XCTAssertEqual(e.registru.dublate, [b, c]); _ = try e.storneaza(c, data: alta, motiv: "dublură"); XCTAssertEqual(e.registru.dublate, [b])
     }
+
+    /// Codul fiscal, art. 68 alin. (4) lit. b): cheltuiala e a anului în care a fost plătită, nu a celui de pe factură. D301 merge după data facturii.
+    func testAnulPlatii() throws {
+        var e = Evidenta(nume: "Ana Marin PFA", profil: .init(forma: .pfa, regim: .real))
+        _ = try e.incasare(data: Zi(2027, 1, 2), document: "AM 1", explicatie: "Client", suma: Bani(500_000), mod: .banca)   // factură din decembrie, încasată în ianuarie
+        _ = try e.plata(data: Zi(2027, 1, 1), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(10_000), mod: .banca, categorie: .servicii)
+        _ = try e.plata(data: Zi(2027, 1, 1), document: "IE-1", explicatie: "Exemplu Limited", suma: Bani(20_000), mod: .banca, categorie: .software, origine: .ue, dataFactura: Zi(2026, 12, 10))
+        XCTAssertEqual(e.situatie(an: 2026).venitNet, .zero); XCTAssertEqual(e.situatie(an: 2027).venitNet, Bani(470_000))
+        XCTAssertEqual(e.declaratiaTVA(an: 2026, luna: 12).randuri.map(\.document), ["IE-1"]); XCTAssertTrue(e.declaratiaTVA(an: 2027, luna: 1).randuri.isEmpty)
+    }
 }

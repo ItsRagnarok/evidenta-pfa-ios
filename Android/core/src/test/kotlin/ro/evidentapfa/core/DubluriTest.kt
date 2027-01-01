@@ -22,4 +22,14 @@ class DubluriTest {
         var x = e.registru; for (k in listOf("s1", "s2")) x = x.adauga(zi, "EX 12", "Comision", Bani(500), Mod.banca, FelOperatiune.Cheltuiala(Deducere.Integral), Categorie.altele, sursa = k).first; assertEquals(setOf(b, c), x.dublate); assertEquals(2, x.copiiDeSters { false }.size)
         assertEquals(setOf(b, c), e.registru.dublate); assertEquals(setOf(b), e.registru.storneaza(c, alta, "dublură").first.dublate)
     }
+
+    /** Codul fiscal, art. 68 alin. (4) lit. b): cheltuiala e a anului în care a fost plătită, nu a celui de pe factură. D301 merge după data facturii. */
+    @Test fun anulPlatii() {
+        var e = Evidenta(nume = "Ana Marin PFA", profil = Profil(Forma.pfa, Regim.real))
+        e = e.incasare(Zi(2027, 1, 2), "AM 1", "Client", Bani(500_000), Mod.banca).first   // factură din decembrie, încasată în ianuarie
+        e = e.plata(Zi(2027, 1, 1), "FF-431000", "Proiecte Exemplu SRL", Bani(10_000), Mod.banca, Categorie.servicii).first
+        e = e.plata(Zi(2027, 1, 1), "IE-1", "Exemplu Limited", Bani(20_000), Mod.banca, Categorie.software, origine = Origine.ue, dataFactura = Zi(2026, 12, 10)).first
+        assertEquals(Bani.zero, e.situatie(2026).venitNet); assertEquals(Bani(470_000), e.situatie(2027).venitNet)
+        assertEquals(listOf("IE-1"), e.declaratiaTVA(2026, 12).randuri.map { it.document }); assertTrue(e.declaratiaTVA(2027, 1).randuri.isEmpty())
+    }
 }
