@@ -38,7 +38,7 @@ class AcasaEcran : Ecran() {
             div("rand2b") { nota("Ai mai lucrat în Oblio? Încasările se aduc de aici."); bt("Adu din Oblio", "download", "g", if (S.acces) "oblio" else "abonament") }
             return
         }
-        fun la100(b: Bani) = if (brut <= Bani.zero) "" else "${(kotlin.math.round(b.valoare.toDouble() / brut.valoare * 1000) / 10).toString().replace('.', ',')}%"
+        fun la100(b: Bani) = if (brut <= Bani.zero || s.venitNet < taxe) "" else "${(kotlin.math.round(b.valoare.toDouble() / brut.valoare * 1000) / 10).toString().replace('.', ',')}%"
         e("section", "antet3") {
             div { e("a", "bulina", "href" to "#/setari", "aria-label" to "Setări, contul tău") { +e.nume.trim().take(1).uppercase() }; div { t("h1", null, e.nume); t("span", null, "${ziuaSaptamanii(S.azi)}, ${S.azi.zi} ${S.azi.numeLuna}") }
                 e("select", "an3", "aria-label" to "Anul") { for (a in listOf(S.azi.an - 1, S.azi.an)) e("option", null, "value" to "$a") { +"$a" }; nod.valoare = "${S.an}"; la("change") { S.an = it.target.asDynamic().value.toString().toInt() } }; ib("search", "Caută") { Cautare.deschide() } }
@@ -86,7 +86,7 @@ class AcasaEcran : Ecran() {
         if (primaZi) { primaZi(e); return }
         anunturi()
         val real = e.profil.regim == Regim.real; val brut = s.venitBrut; val ramas = (if (real) s.venitNet else brut) - taxe
-        fun la100(b: Bani) = if (brut <= Bani.zero) "" else "${(kotlin.math.round(b.valoare.toDouble() / brut.valoare * 1000) / 10).toString().replace('.', ',')}%"
+        fun la100(b: Bani) = if (brut <= Bani.zero || ramas < Bani.zero) "" else "${(kotlin.math.round(b.valoare.toDouble() / brut.valoare * 1000) / 10).toString().replace('.', ',')}%"
         fun Fel.parte(b: Bani, l: String, c: String) = div("parte $c", "style" to "flex-grow:${maxOf(1.0, b.valoare.toDouble() / 100)}") { t("span", null, la100(b)); div { sumaMare(b, c); t("b", null, l) } }
         e("section", "impartit") {
             div { sumaMare(brut, "m40"); t("b", null, "încasați de firmă în ${S.an}"); t("span", null, e.textIncasari(S.an)) }

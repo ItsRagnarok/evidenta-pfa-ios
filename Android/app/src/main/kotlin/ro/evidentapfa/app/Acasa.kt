@@ -78,7 +78,8 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
 
 /** Banii încasați, împărțiți ca suprafață: sus ce rămâne, jos taxele și cheltuielile. Fiecare bucată păstrează loc pentru textul ei. */
 @Composable private fun Impartit(brut: Bani, ramas: Bani, taxe: Bani, chelt: Bani, cuTaxe: Boolean) {
-    fun la100(b: Bani) = if (brut <= Bani.zero) "" else "${(Math.round(b.valoare * 1000.0 / brut.valoare) / 10.0).toString().replace('.', ',')}%"
+    // La început de an, taxele minime pot trece de încasări: atunci procentele nu spun nimic.
+    fun la100(b: Bani) = if (brut <= Bani.zero || ramas < Bani.zero) "" else "${(Math.round(b.valoare * 1000.0 / brut.valoare) / 10.0).toString().replace('.', ',')}%"
     val sus = if (brut <= Bani.zero) .52f else (ramas.valoare.toFloat() / brut.valoare).coerceIn(.42f, .6f); val jos = taxe + chelt
     val st = if (jos <= Bani.zero) .5f else (taxe.valoare.toFloat() / jos.valoare).coerceIn(.4f, .6f)
     @Composable fun parte(b: Bani, l: String, marime: Int, f: Color, c: Color, h: Dp, m: Modifier) = Column(m.background(f).heightIn(min = h).padding(if (marime < 40) 15.dp else 18.dp, 15.dp).semantics(mergeDescendants = true) { }, Arrangement.SpaceBetween) { T(la100(b), marime = 13, gros = 750, c = c); Column(Modifier.padding(top = 8.dp)) { SumaMare(b, marime, c); T(l, Modifier.padding(top = 4.dp), 14.5, 650, c, 1.25) } }
