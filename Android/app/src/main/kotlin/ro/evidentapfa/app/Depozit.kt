@@ -71,6 +71,12 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         bonuri?.let { d -> listOf("jpg", "pdf").forEach { File(d, "$id.$it").delete() } }
         versiuneDocumente++
     }
+    /** Ce a șters singură din copii; se spune omului o dată. */
+    var copiiSterse by mutableStateOf<String?>(null)
+    /** Aceeași operațiune pusă de mai multe ori se socotește de mai multe ori, deci rămâne una singură. Se face doar cu registrul la zi din cont. */
+    fun curataCopiile() { if (!cont.acces || cont.previzualizare || cont.conflict != null) return
+        val sterse = mutableListOf<Operatiune>(); for (o in evidenta?.registru?.copiiDeSters(::areDocument).orEmpty()) { try { sterge(o.id) } catch (_: Exception) { break }; sterse += o }
+        if (sterse.isNotEmpty()) copiiSterse = textCopii(sterse) }
     fun stergeDocumentele() { bonuri?.deleteRecursively(); versiuneDocumente++ }
 
     /** Aplicația poate rămâne deschisă în fundal zile la rând. */

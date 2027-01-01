@@ -108,8 +108,9 @@ object S {
         azi = Zi.azi()
         val c = Server.cere("GET", "/cont")
         val r = c.text("revizie").toInt()
-        if (cont == null || r != revizie) { iaEvidenta(); iaDocumente() }
+        val nou = cont == null || r != revizie; if (nou) { iaEvidenta(); iaDocumente() }
         pune(c)
+        if (nou) curataCopiile()
     }
     private suspend fun iaEvidenta() {
         val r = Server.cere("GET", "/evidenta")
@@ -146,6 +147,10 @@ object S {
         val pdf = Uint8Array(b, 0, minOf(4, b.byteLength)).let { it.length == 4 && it[0].toInt() == 0x25 && it[1].toInt() == 0x50 }
         return Blob(arrayOf(b), org.w3c.files.BlobPropertyBag(type = if (pdf) "application/pdf" else "image/jpeg"))
     }
+    /** Aceeași operațiune pusă de mai multe ori se socotește de mai multe ori, deci rămâne una singură, iar omul află. */
+    private suspend fun curataCopiile() { if (!acces || eroareCitire != null) return
+        val sterse = mutableListOf<Operatiune>(); for (o in evidenta?.registru?.copiiDeSters { it in documente }.orEmpty()) { try { sterge(o.id) } catch (x: Throwable) { console.error(x); break }; sterse += o }
+        if (sterse.isNotEmpty()) eroare = textCopii(sterse) }
     suspend fun sterge(id: Int) {
         schimba { it.sterge(id) }
         if (id in documente) { documente = documente - id; try { Server.brut("DELETE", "/documente/$id") } catch (_: Refuz) { } }

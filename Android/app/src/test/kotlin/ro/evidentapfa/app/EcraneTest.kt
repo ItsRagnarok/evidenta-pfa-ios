@@ -67,6 +67,12 @@ class EcraneTest {
         adauga(); r.onNodeWithText("O ai deja în registru").assertExists(); poza("11b-dublura"); apasa("Arată-mi-o"); r.waitForIdle()
         assertEquals(n + 1, d.evidenta!!.registru.operatiuni.size); r.onNodeWithText("Venit din activitate").assertExists()
     }
+    /** Copiile se șterg singure, iar omul află. */
+    @Test fun copiiSterse() {
+        val d = porneste(); val n = d.evidenta!!.registru.operatiuni.size
+        r.runOnIdle { repeat(3) { d.modifica { x -> x.incasare(d.azi, "MD-99", "Client Nou SRL", Bani(123_456), Mod.banca).first } }; d.curataCopiile() }; r.waitForIdle()
+        assertEquals(n + 1, d.evidenta!!.registru.operatiuni.size); r.onNodeWithText("Am șters 2 copii din registru: MD-99, Client Nou SRL. A rămas câte una singură.").assertExists(); poza("11c-copii")
+    }
     @Test fun adaugaPlata() {
         val d = porneste(); simbol("Adaugă"); apasa("Plată"); r.waitForIdle()
         r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("7200"); deruleaza("Categorie"); r.onNodeWithText("Categorie").performClick(); r.onNodeWithText("Echipament").performScrollTo().performClick(); deruleaza("De la 5.000 lei se scade treptat"); deruleaza("Amortizare: 36 de luni"); poza("12-plata")
