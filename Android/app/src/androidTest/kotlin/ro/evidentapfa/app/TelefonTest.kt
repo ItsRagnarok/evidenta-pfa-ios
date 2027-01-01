@@ -40,13 +40,13 @@ class TelefonTest {
         d.finishPage(p); return ByteArrayOutputStream().also { d.writeTo(it); d.close() }.toByteArray()
     }
     @Test fun citesteFacturaPDF() = runBlocking {
-        val x = CititorBon.citeste(c, Atasament.pregateste(c, factura())); val b = x.bon; assertEquals(Bani(105), x.tva)
+        val b = CititorBon.citeste(c, Atasament.pregateste(c, factura())); assertEquals(Bani(105), b.tva)
         assertEquals(Bani(605), b.total); assertEquals("EUR", b.moneda); assertEquals(Zi(2026, 12, 21), b.data); assertEquals("AB12CD34-0007", b.numar); assertEquals(Origine.ue, b.origine); assertTrue(b.furnizor!!.startsWith("Exemplu Ireland"))
     }
     @Test fun citesteBonulDinPoza() = runBlocking {
         val b = Bitmap.createBitmap(900, 1200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }; val k = Canvas(b)
         listOf("PETROL VEST SRL", "CIF: RO1590082", "MOTORINA        280,00", "TOTAL LEI       280,00", "DATA: 17-12-2026").forEachIndexed { i, s -> k.drawText(s, 60f, 160f + i * 90, Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 48f; typeface = Typeface.MONOSPACE }) }
-        val x = CititorBon.citeste(c, Atasament.pregateste(c, ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray())).bon
+        val x = CititorBon.citeste(c, Atasament.pregateste(c, ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()))
         assertEquals(Bani.lei(280), x.total); assertEquals(Zi(2026, 12, 17), x.data); assertEquals("RO1590082", x.cif)
     }
     @Test fun documentStricatEsteRefuzat() { for (d in listOf("nu e poză", "%PDF-1.4 stricat")) assertThrows(EroareCuMesaj::class.java) { Atasament.pregateste(c, d.encodeToByteArray()) } }

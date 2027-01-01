@@ -29,11 +29,12 @@ import ro.evidentapfa.core.*
 
 fun Context.copiaza(nume: String, text: String) { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(nume, text)); if (android.os.Build.VERSION.SDK_INT < 33) spune("$nume: copiat") }
 /** O valoare pentru formular: se atinge și e copiată. */
-@Composable fun RandCopiat(nume: String, valoare: String, copiat: Boolean, apasa: () -> Unit) = Row(Modifier.fillMaxWidth().background(if (copiat) cul.pal else Color.Transparent).clickable(onClickLabel = "Copiază", role = Role.Button, onClick = apasa).heightIn(min = 56.dp).padding(18.dp, 8.dp).semantics(mergeDescendants = true) { if (copiat) stateDescription = "Copiat" }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-    Layout({ T(nume); T(valoare, marime = 18, gros = 700, rand = 1.25, aliniat = TextAlign.End, cifre = true) }, Modifier.weight(1f)) { m, c ->
+@Composable fun RandCopiat(nume: String, valoare: String, copiat: Boolean, explicatie: String? = null, apasa: () -> Unit) = Row(Modifier.fillMaxWidth().background(if (copiat) cul.pal else Color.Transparent).clickable(onClickLabel = "Copiază", role = Role.Button, onClick = apasa).heightIn(min = 56.dp).padding(18.dp, 8.dp).semantics(mergeDescendants = true) { if (copiat) stateDescription = "Copiat" }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) { Layout({ T(nume); T(valoare, marime = 18, gros = 700, rand = 1.25, aliniat = TextAlign.End, cifre = true) }) { m, c ->
         // Numele are loc măcar pentru cel mai lung cuvânt al lui; valoarea ia restul cât îi trebuie.
         val loc = 12.dp.roundToPx(); val v = m[1].measure(Constraints(maxWidth = maxOf(c.maxWidth / 3, c.maxWidth - loc - m[0].minIntrinsicWidth(Constraints.Infinity)))); val n = m[0].measure(Constraints(maxWidth = maxOf(0, c.maxWidth - loc - v.width))); val h = maxOf(v.height, n.height)
         layout(c.maxWidth, h) { n.place(0, (h - n.height) / 2); v.place(c.maxWidth - v.width, (h - v.height) / 2) } }
+        if (explicatie != null) T(explicatie, Modifier.padding(top = 2.dp), 14, c = cul.stins) }
     Icon(if (copiat) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.padding(start = 8.dp).size(21.dp), cul.prim) }
 /** „29 de lei”, scris corect. */
 fun leiIntregi(n: Int) = if (n == 1) "un leu" else if (n % 100 in 1..19) "$n lei" else "$n de lei"

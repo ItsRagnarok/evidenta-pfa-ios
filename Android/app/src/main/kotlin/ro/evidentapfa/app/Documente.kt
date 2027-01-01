@@ -64,9 +64,7 @@ object Atasament {
 
 /** Citește textul din document direct pe telefon. */
 object CititorBon {
-    /** [tva]: cât din total e TVA pus de furnizor, în moneda documentului. */
-    class Citit(val bon: BonCitit, val tva: Bani?)
-    suspend fun citeste(c: Context, d: ByteArray): Citit = bucati(c, d).let { l -> val b = BonCitit.dinFragmente(l); Citit(b, TvaFactura.dinFragmente(l, b.total)) }
+    suspend fun citeste(c: Context, d: ByteArray) = BonCitit.dinFragmente(bucati(c, d))
     /** Se schimbă doar în teste, unde nu există cititorul de text al telefonului. */
     internal var bucati: suspend (Context, ByteArray) -> List<Fragment> = ::dinDocument
     private suspend fun dinDocument(c: Context, d: ByteArray): List<Fragment> = withContext(Dispatchers.Default) {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
@@ -30,8 +31,7 @@ private fun peste(z: Int) = when { z < 0 -> "a trecut"; z == 0 -> "azi"; z == 1 
 /** Ce scrie sub numele termenului: suma, când o știm, altfel ce e de făcut. */
 private fun Termen.peScurt(e: Evidenta) = when (fel) {
     Termen.Fel.d212 -> e.taxe(anulVenitului)?.let { "${it.total.text} lei, prin SPV" } ?: "Prin SPV"
-    Termen.Fel.d301 -> lunaDeclarata.let { (a, l) -> "De plătit ${e.declaratiaTVA(a, l).textSuma}" }
-    Termen.Fel.inventar -> "Confirmi soldurile și bunurile"; Termen.Fel.evidentaFiscala -> "Îl faci înainte de declarație"; else -> fel.detaliu
+    Termen.Fel.inventar -> "Confirmi soldurile și bunurile"; Termen.Fel.evidentaFiscala -> "Îl faci înainte de declarație"; else -> e.detaliuTVA(this) ?: fel.detaliu
 }
 @Composable fun RandTermen(t: Termen, d: Depozit, e: Evidenta, cuZile: Boolean = false, apasa: () -> Unit) { val z = t.data.numar - d.azi.numar
     Rand(t.fel.titlu, (if (!cuZile && z <= 14) mareLa(if (z <= 1) peste(z) else "peste ${zile(z)}") + ". " else "") + t.peScurt(e), ico = { PatratZi(t.data, z <= 3, if (cuZile) 50.dp else 46.dp) }, dr = if (cuZile && z <= 45) ({ Et(peste(z), if (z <= 3) 'o' else if (z <= 14) 'a' else 'n') }) else null, sageata = !cuZile || z > 45, apasa = apasa) }
@@ -79,11 +79,11 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
     val erori = rememberErori()
     if (t == null) { Ecran("Termen", { nav.inapoi() }) { item { Gol(Icons.Outlined.Event, "Termenul nu mai este în listă", "Vezi termenele care urmează în Termene.") } }; return }
     val an = t.anulVenitului
-    val eTVA = t.fel == Termen.Fel.d301 || t.fel == Termen.Fel.d390; val copiat = remember { mutableStateOf<String?>(null) }; val z = t.data.numar - d.azi.numar; val gata = e.esteGata(t); val p = t.pasi(e)
-    Ecran(t.fel.titlu, { nav.inapoi() }, (if (z < 0) "termenul a trecut" else if (z <= 1) peste(z) else "mai sunt ${zile(z)}").let { if (eTVA) mareLa(it) else "Până pe ${ziLunga(t.data, d.azi)}, $it" }, jos = {
+    val fisa = remember(e, t, d.azi) { e.fisaTVA(t, d.azi) }; val copiat = remember { mutableStateOf<String?>(null) }; val z = t.data.numar - d.azi.numar; val gata = e.esteGata(t); val p = t.pasi(e)
+    Ecran(t.fel.titlu, { nav.inapoi() }, fisa?.antet ?: "Până pe ${ziLunga(t.data, d.azi)}, ${if (z < 0) "termenul a trecut" else if (z <= 1) peste(z) else "mai sunt ${zile(z)}"}", jos = {
         Buton(if (gata) "Făcut. Apasă ca să anulezi" else "Am făcut tot", Icons.Outlined.Check, if (gata) 's' else 'p', Modifier.weight(1f)) { erori.incearca { d.modifica { it.bifeaza(t, !gata) } } }
     }) {
-        if (eTVA) { declaratiaTVA(t, e, d, c, erori, copiat); return@Ecran }
+        if (fisa != null) { declaratiaTVA(t, fisa, e, d, nav, c, erori, copiat); return@Ecran }
         item { T(t.explicatie, Modifier.padding(horizontal = 6.dp)) }
         fun pasi() = cart("Bifezi pe rând", act = { Et("${e.pasiFacuti(t.cheie, p.size)} din ${p.size}", 'b') }) { PasiBifati(t.cheie, p, erori) }
         // La acestea pașii vorbesc despre PDF-ul „de mai sus”, deci el stă deasupra lor.
@@ -106,7 +106,9 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
         t.nota?.let { item { Nota(it) } }
     }
 }
-@Composable private fun Linkuri(l: List<LinkGhid>, erori: Erori) { val c = LocalContext.current; val cont = LocalDepozit.current.cont; for (x in l) Rand(x.titlu, ico = { Patrat(Icons.Outlined.OpenInNew, s = 40.dp) }, sageata = true) { erori.incearca { Export.pagina(c, listOf("301", "390", "700").firstOrNull { CumFac.formular(it).adresa == x.adresa }?.let(cont::formular) ?: x.adresa) } } }
+@Composable private fun Linkuri(l: List<LinkGhid>, erori: Erori) { val c = LocalContext.current; for (x in l) Rand(x.titlu, ico = { Patrat(Icons.Outlined.OpenInNew, s = 40.dp) }, sageata = true) { erori.incearca { Export.pagina(c, x.adresa) } } }
+/** Numărul formularului ANAF spre care duce un link; null dacă e altă pagină. Formularele se completează doar pe calculator. */
+private val LinkGhid.formular get() = listOf("301", "390", "700").firstOrNull { CumFac.formular(it).adresa == adresa }
 
 @Composable fun CumFacEcran(nav: NavHostController) {
     val real = LocalDepozit.current.evidenta?.profil?.regim != Regim.norma
@@ -119,7 +121,7 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
     }
 }
 @Composable fun SubiectEcran(nav: NavHostController, id: String) {
-    val s = CumFac.subiect(id) ?: return; val d = LocalDepozit.current
+    val s = CumFac.subiect(id) ?: return; val d = LocalDepozit.current; val c = LocalContext.current
     val erori = rememberErori()
     /** Ce poate face omul din aplicație, imediat după ce a citit. */
     val actiune: Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>? = when (id) {
@@ -132,7 +134,9 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
         item { Column(Modifier.padding(horizontal = 4.dp)) { Patrat(s.simbol, s = 58.dp, fond = Cobalt, c = Color.White); T(s.titlu, Modifier.padding(top = 16.dp).semantics { heading() }, 33, 850, strans = -.04, rand = 1.08); T(s.cand, Modifier.padding(top = 8.dp), 17, c = cul.stins) } }
         item { Column(Modifier.padding(4.dp, 6.dp, 4.dp, 0.dp), Arrangement.spacedBy(17.dp)) { s.pasi.forEachIndexed { i, p -> Row(Modifier.semantics(mergeDescendants = true) { }, Arrangement.spacedBy(14.dp)) { T("${i + 1}", Modifier.widthIn(min = 16.dp), 20, 700, cul.prim, 1.2); T(p, Modifier.weight(1f), 17, rand = 1.45) } } } }
         s.atentie?.let { item { Atentie(it) } }
-        if (s.linkuri.isNotEmpty()) cart { Linkuri(s.linkuri, erori) }
+        val pagini = s.linkuri.filter { it.formular == null }; val formulare = s.linkuri.mapNotNull { it.formular }
+        if (pagini.isNotEmpty()) cart { Linkuri(pagini, erori) }
+        if (formulare.isNotEmpty()) item { ButonLat("Trimite-mi pe email", Icons.AutoMirrored.Outlined.Send) { erori.incearca { Export.trimiteText(c, (listOf(s.titlu, "") + s.pasi.mapIndexed { i, p -> "${i + 1}. $p" } + listOfNotNull(s.atentie) + "" + formulare.map { "Formularul $it: ${d.cont.formular(it)}" }).joinToString("\n"), s.titlu, d.cont.stare?.email) } } }
         item { Nota("Sursa: ${s.sursa}.") }
     }
 }
