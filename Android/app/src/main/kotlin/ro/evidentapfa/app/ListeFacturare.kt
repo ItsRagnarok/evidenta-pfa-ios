@@ -38,7 +38,8 @@ import java.io.ByteArrayOutputStream
 @Composable fun FacturareEcran(nav: NavHostController) {
     val d = LocalDepozit.current; val l = rememberLucru(); val context = LocalContext.current; val oblio = remember { runCatching { d.contOblio() }.getOrNull() }
     var clienti by remember { mutableStateOf<Int?>(null) }; var produse by remember { mutableStateOf<List<ProdusFacturare>?>(null) }
-    LaunchedEffect(Unit) { l.citeste { d.iaFacturare(); if (d.facturare?.gata == true) { clienti = d.clientii().size; produse = ProdusFacturare.lista(d.cont.api("GET", "/facturare/produse")) } } }
+    suspend fun numara() { clienti = d.clientii().size; produse = ProdusFacturare.lista(d.cont.api("GET", "/facturare/produse")) }
+    LaunchedEffect(Unit) { l.citeste { d.iaFacturare(); if (d.facturare?.gata == true) { d.aduOdataDinOblio(); numara() } } }
     fun pune(x: Facturare) = l.fa { d.cont.api("PUT", "/facturare", x.json()); d.iaFacturare() }
     Ecran("Pentru facturi", { if (!l.merge) nav.inapoi() }) {
         val f = d.facturare ?: run { item { if (l.incarca) Roata() else Gol(Icons.Outlined.ErrorOutline, "Setările nu au venit", "Verifică internetul și deschide din nou.") }; return@Ecran }
@@ -57,7 +58,7 @@ import java.io.ByteArrayOutputStream
             if (f.anaf.disponibil) Comutator("Trimite singură în SPV", f.anaf.legat && f.trimiteSPV, if (f.anaf.legat) "Pleacă imediat după emitere" else "După ce conectezi SPV", f.anaf.legat && !l.merge) { pune(f.copy(trimiteSPV = it)) }
             Comutator("Țin și stocul", f.stoc, "Scade la fiecare factură, se întoarce la storno", !l.merge) { pune(f.copy(stoc = it)) }
         }
-        if (oblio != null) cart { Rand("Adu clienții din Oblio", "Numele, CUI-ul și adresa lor", ico = { Patrat(Icons.Outlined.Download) }, activ = !l.merge) { l.fa { val t = d.oblio.autentifica(oblio.email, oblio.cheie); var n = 0; for (b in d.oblio.clienti(t, oblio.firma.cif).chunked(500)) n += Json.parseToJsonElement(d.cont.api("POST", "/facturare/import", MutareOblio.clienti(b))).jsonObject.getValue("aduse").jsonPrimitive.int; clienti = d.clientii().size; context.spune(if (n == 1) "Un client adus din Oblio" else "${cate(n, "clienți")} aduși din Oblio") } } }
+        if (oblio != null) cart { Rand("Adu clienții și produsele din Oblio", "Doar ce nu ai deja aici", ico = { Patrat(Icons.Outlined.Download) }, activ = !l.merge) { l.fa { val (x, y) = d.aduDinOblio(); numara(); context.spune(MutareOblio.spune(x, y)) } } }
     }
 }
 

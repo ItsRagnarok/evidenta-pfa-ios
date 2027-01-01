@@ -107,6 +107,11 @@ class ClientOblio(private val trimite: suspend (CerereOblio) -> Raspuns = { c ->
         }
     }
     suspend fun serii(token: String, cif: String) = cere("nomenclature/series?" + Retea.formular("cif" to cif), token = token, citeste = RaspunsuriOblio::serii)
+    suspend fun produse(token: String, cif: String): List<ProdusFacturare> {
+        val toate = mutableListOf<ProdusFacturare>(); var de = 0
+        while (de < 5_000) { val r = cere("nomenclature/products?" + Retea.formular("cif" to cif, "offset" to "$de"), token = token, citeste = RaspunsuriOblio::produse); toate += r; if (r.size < 250) break; de += 250; delay(400) }
+        return toate
+    }
     suspend fun clienti(token: String, cif: String): List<ClientFactura> {
         val toti = mutableListOf<ClientFactura>()
         while (toti.size < 5_000) { val r = cere("nomenclature/clients?" + Retea.formular("cif" to cif, "offset" to "${toti.size}"), token = token, citeste = RaspunsuriOblio::clienti); toti += r; if (r.size < 250) break; delay(400) }

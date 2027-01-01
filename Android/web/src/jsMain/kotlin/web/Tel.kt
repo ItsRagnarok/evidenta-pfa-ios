@@ -62,11 +62,13 @@ fun Fel.telefon(e: Ecran, r: String) { val rad = S.evidenta != null && r in RADA
 /** Clienți, produse și setările facturilor, de pe telefon. */
 class MeniuFacturiEcran : Ecran() {
     override val titlu = "Pentru facturi"; override val inapoi = "facturi"; private var pornit = false; private var nClienti: Int? = null; private var produse: List<ProdusFacturare>? = null
+    private suspend fun numara() { nClienti = clientii().size; produse = listaProduselor() }
     override fun Fel.continut() {
-        if (!pornit) { pornit = true; S.laDeschidere { if (S.facturare == null) S.iaFacturare(); if (S.facturare?.gata == true) { nClienti = clientii().size; produse = listaProduselor() } } }
+        if (!pornit) { pornit = true; S.laDeschidere { if (S.facturare == null) S.iaFacturare(); if (S.facturare?.gata == true) { aduOdataDinOblio(); numara() } } }
         val f = S.facturare ?: return; val a = f.anaf
         if (f.gata) cart { rt("Clienți", nClienti?.let { if (it == 0) "Se țin minte singuri" else "$it, cu date gata puse" }, href = "clienti", simbol = "account_circle", sageata = true)
-            rt("Produse și stoc", produse?.let { l -> val s = l.count { it.stoc && it.cantitate <= 3000 }; if (l.isEmpty()) "Se țin minte singure" else "${l.size}" + if (f.stoc && s > 0) (if (s == 1) ", unul se termină" else ", $s se termină") else "" }, href = "produse", simbol = "shopping_cart", sageata = true) }
+            rt("Produse și stoc", produse?.let { l -> val s = l.count { it.stoc && it.cantitate <= 3000 }; if (l.isEmpty()) "Se țin minte singure" else "${l.size}" + if (f.stoc && s > 0) (if (s == 1) ", unul se termină" else ", $s se termină") else "" }, href = "produse", simbol = "shopping_cart", sageata = true)
+            if (S.firmaOblio != null) rt("Adu clienții și produsele din Oblio", "Doar ce nu ai deja aici", simbol = "download", sageata = true) { S.fa { val (c, p) = aduDinOblio(); numara(); S.spune(MutareOblio.spune(c, p)) } } }
         cart { if (f.gata) rt("Cum arată factura", f.modele.firstOrNull { it.cheie == f.model }?.nume + if (f.sigla != null) ", cu siglă" else "", href = "model", simbol = "visibility", sageata = true)
             rt("Datele tale și seriile", f.seriiDe("factura").firstOrNull()?.let { "Urmează ${it.text}" }, href = "facturare", simbol = "settings", sageata = true)
             if (f.gata && a.disponibil) rt("SPV, e-Factura", if (a.legat && a.cui == f.emitent.cui) "Conectat" else if (a.expirat) "Legătura a expirat" else "Neconectat", href = "conectare", simbol = "verified_user", fel = if (a.legat) "" else "o", sageata = true)

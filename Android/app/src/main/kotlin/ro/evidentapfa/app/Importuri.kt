@@ -52,22 +52,26 @@ private fun Context.numeFisier(u: Uri) = try { contentResolver.query(u, arrayOf(
     var cheie by remember { mutableStateOf("") }
     var firme by remember { mutableStateOf<List<FirmaOblio>>(emptyList()) }
     var lucreaza by remember { mutableStateOf(false) }
-    var rezultat by remember { mutableStateOf(d.noiOblio) }
+    /** Anul ales; 0 înseamnă toți. */ var an by remember { mutableIntStateOf(0) }
+    var gasite by remember { mutableStateOf(if (d.noiOblio != null) d.facturi else null) }
+    fun citeste(f: List<FacturaOblio>, a: Int) = ImportOblio.din(f, d.evidenta!!.registru, if (a == 0) ImportOblio.ani(d.azi) else a..a, d.azi)
+    // Deschis din anunț: se văd toate, dar bifate sunt doar cele anunțate.
+    var rezultat by remember { mutableStateOf(d.noiOblio?.let { n -> d.facturi?.let { citeste(it, 0) } ?: n }) }
     var alese by remember { mutableStateOf(d.noiOblio?.noi?.map { it.id }?.toSet().orEmpty()) }
     var cautat by remember { mutableStateOf(d.noiOblio != null) }
     var deconecteaza by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { erori.incearca { cont = d.contOblio() } }
     fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
-    fun tine(f: FirmaOblio) { val x = ContOblio(email.trim(), cheie.trim(), f); d.puneContOblio(x); cont = x; cheie = ""; firme = emptyList(); c.launch { runCatching { d.reiaFacturi() } } }
-    if (deconecteaza) Confirma("Deconectezi Oblio?", "Cheia se șterge de pe telefon. Încasările importate rămân în registru.", "Deconectează", renunta = { deconecteaza = false }) { erori.incearca { d.puneContOblio(null); cont = null; rezultat = null; alese = emptySet() } }
+    fun tine(f: FirmaOblio) { val x = ContOblio(email.trim(), cheie.trim(), f); d.puneContOblio(x); cont = x; cheie = ""; firme = emptyList(); c.launch { runCatching { d.reiaFacturi() }; d.aduOdataDinOblio() } }
+    if (deconecteaza) Confirma("Deconectezi Oblio?", "Cheia se șterge de pe telefon. Încasările importate rămân în registru.", "Deconectează", renunta = { deconecteaza = false }) { erori.incearca { d.puneContOblio(null); cont = null; rezultat = null; gasite = null; alese = emptySet() } }
 
     val x = cont; val r = rezultat
     fun cauta(y: ContOblio) = fa {
-        rezultat = null; alese = emptySet()
-        val z = ImportOblio.din(d.facturiOblio(y, d.an), d.evidenta!!.registru, d.an, d.azi)
-        rezultat = z; alese = z.noi.map { it.id }.toSet(); cautat = true
+        rezultat = null; alese = emptySet(); gasite = null
+        val f = d.facturiOblio(y, ImportOblio.ani(d.azi).first); gasite = f
+        val z = citeste(f, an); rezultat = z; alese = z.noi.map { it.id }.toSet(); cautat = true
     }
-    Ecran("Import din Oblio", { if (!lucreaza) nav.inapoi() }, act = { if (x != null && r != null) IB(Icons.Outlined.Refresh, "Caută din nou", !lucreaza) { cauta(x) } }, jos = if (x == null) null else if (r == null) ({ Buton("Caută încasările din ${d.an}", Icons.Outlined.Search, 'p', Modifier.weight(1f), lucreaza = lucreaza) { cauta(x) } })
+    Ecran("Import din Oblio", { if (!lucreaza) nav.inapoi() }, act = { if (x != null && r != null) IB(Icons.Outlined.Refresh, "Caută din nou", !lucreaza) { cauta(x) } }, jos = if (x == null) null else if (r == null) ({ Buton(if (an == 0) "Caută toate încasările" else "Caută încasările din $an", Icons.Outlined.Search, 'p', Modifier.weight(1f), lucreaza = lucreaza) { cauta(x) } })
         else if (r.propuneri.isEmpty()) null else ({ Buton("Importă ${incasari(alese.size)}", Icons.Outlined.Check, 'p', Modifier.weight(1f), alese.isNotEmpty(), lucreaza) { if (erori.incearca { d.modifica { e -> e.importa(r.propuneri.filter { it.id in alese }) } }) { d.noiOblio = null; nav.popBackStack() } } })) {
         if (x == null && firme.isEmpty()) {
             cart("Leagă contul Oblio", linie = false) { Campuri(2.dp) { T("Cheia este în Oblio, la Setări, Date Cont. Nu este parola ta.", marime = 14, c = cul.stins)
@@ -79,19 +83,20 @@ private fun Context.numeFisier(u: Uri) = try { contentResolver.query(u, arrayOf(
             return@Ecran
         }
         if (x == null) { cart("Alege firma") { for (f in firme) Rand(f.company, f.cif, ico = { Patrat(Icons.Outlined.Business, s = 40.dp) }, sageata = true) { erori.incearca { tine(f) } } }; return@Ecran }
+        item { Segmente(an, ImportOblio.ani(d.azi).map { it to "$it" } + (0 to "Toate")) { if (!lucreaza) { an = it; gasite?.let { f -> val z = citeste(f, it); rezultat = z; alese = z.noi.map { p -> p.id }.toSet() } } } }
         if (r != null) {
-            if (r.propuneri.isEmpty()) item { Gol(Icons.Outlined.Inbox, "Nicio încasare găsită", if (r.faraDetalii) "Oblio nu a trimis nicio încasare. Verifică în Oblio dacă facturile sunt marcate ca încasate." else "Nu există încasări pentru ${d.an}.") }
+            if (r.propuneri.isEmpty()) item { Gol(Icons.Outlined.Inbox, "Nicio încasare găsită", if (r.faraDetalii) "Oblio nu a trimis nicio încasare. Verifică în Oblio dacă facturile sunt marcate ca încasate." else if (an == 0) "Nu ai încasări în ultimii trei ani." else "Nu există încasări pentru $an.") }
             else cart {
                 for (p in r.propuneri) { val schimba = { alese = if (p.id in alese) alese - p.id else alese + p.id }
                     val nota = when (p.stare) {
                         PropunereImport.Stare.noua -> null; PropunereImport.Stare.importata -> "E deja în registru"; PropunereImport.Stare.posibilDublu -> "Seamănă cu una din registru. Verifică."; PropunereImport.Stare.stornata -> "Ai stornat-o în registru"
                         PropunereImport.Stare.lunaInchisa -> "Luna este închisă"; PropunereImport.Stare.valuta -> "În ${p.moneda}. Adaug-o manual, în lei."; PropunereImport.Stare.negativa -> "Sumă cu minus. Adaug-o manual."
                     }
-                    RandAles(p.client, "${p.data.zi} ${p.data.lunaScurta}, ${p.document}, ${if (p.mod == Mod.numerar) "numerar" else "prin bancă"}", p.suma.text, p.id in alese, p.sePoateAlege, schimba, null, nota?.let { { Et(it, if (p.stare == PropunereImport.Stare.posibilDublu) 'a' else 'n') } }) }
+                    RandAles(p.client, "${p.data.zi} ${p.data.lunaScurta}${if (p.data.an == d.azi.an) "" else " ${p.data.an}"}, ${p.document}, ${if (p.mod == Mod.numerar) "numerar" else "prin bancă"}", p.suma.text, p.id in alese, p.sePoateAlege, schimba, null, nota?.let { { Et(it, if (p.stare == PropunereImport.Stare.posibilDublu) 'a' else 'n') } }) }
                 RandTotal("De importat", r.propuneri.filter { it.id in alese }.totalDe { it.suma }.text)
             }
             listOfNotNull(if (r.neincasate > 0) "Facturi neîncasate: ${r.neincasate}. Nu intră la venit până nu sunt plătite." else null, if (r.necitite > 0) "Încasări fără dată sau sumă corectă: ${r.necitite}. Adaugă-le manual." else null).forEach { t -> item { Nota(t) } }
-        } else if (!cautat) item { Gol(Icons.Outlined.Download, "Caută încasările din ${d.an}", "Ne uităm în facturile emise din ${d.an - 2} încoace. Venitul se trece la data încasării, nu la data facturii.") }
+        } else if (!cautat) item { Gol(Icons.Outlined.Download, if (an == 0) "Caută toate încasările" else "Caută încasările din $an", "Ce e deja în registru nu se dublează. Fiecare încasare intră în anul în care ai primit banii, nu la data facturii.") }
         cart { Rand("Oblio e conectat", "${x.firma.company}, CIF ${x.firma.cif}", ico = { Patrat(Icons.Outlined.VerifiedUser, fond = cul.verdeF, c = cul.verde) }); Rand("Facturile tale", "Cine nu a plătit și factură nouă", ico = { Patrat(Icons.Outlined.Description) }, sageata = true) { nav.laFacturi(d, "emise") }
             Box(Modifier.padding(18.dp, 12.dp, 18.dp, 16.dp)) { ButonLat("Deconectează", Icons.Outlined.LinkOff, 'r', !lucreaza) { deconecteaza = true } } }
         item { Nota("Vine doar ce ți s-a plătit, la data încasării. Autofacturile, alte încasări și cheltuielile le adaugi manual.") }

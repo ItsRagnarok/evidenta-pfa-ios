@@ -597,7 +597,7 @@ class FacturareEcran(private val model: Boolean = false) : Ecran() {
     // ---- pe calculator
     override val sub get() = "Le pui o dată și se folosesc la fiecare factură."
     override val inapoiPc: String? get() = null
-    override fun Fel.actiuniPc() { val x = f ?: return; if (x.gata && S.firmaOblio != null) bt("Adu clienții din Oblio", "download") { S.fa { aduClientii() } }; bt(if (x.gata) "Salvează" else "Gata, pot factura", "check", "p") { salveaza() } }
+    override fun Fel.actiuniPc() { val x = f ?: return; if (x.gata && S.firmaOblio != null) bt("Adu clienții și produsele din Oblio", "download") { S.fa { aduClientii() } }; bt(if (x.gata) "Salvează" else "Gata, pot factura", "check", "p") { salveaza() } }
     override fun Fel.continutPc() {
         if (!pornit) { pornit = true; S.laDeschidere { ia() } }
         val x = f ?: return
@@ -660,14 +660,14 @@ class FacturareEcran(private val model: Boolean = false) : Ecran() {
     override fun Fel.continut() {
         if (!pornit) { pornit = true; S.laDeschidere { ia() } }
         val x = f ?: return
-        if (!model || !x.gata) { dateleTale(x); seriile(x); laFiecare(x); if (x.gata && x.anaf.disponibil && (x.anaf.legat || S.cont?.admin == true)) spvPc(x); if (x.gata && S.firmaOblio != null) bt("Adu clienții din Oblio", "download") { S.fa { aduClientii() } }; return }
+        if (!model || !x.gata) { dateleTale(x); seriile(x); laFiecare(x); if (x.gata && x.anaf.disponibil && (x.anaf.legat || S.cont?.admin == true)) spvPc(x); if (x.gata && S.firmaOblio != null) bt("Adu clienții și produsele din Oblio", "download") { S.fa { aduClientii() } }; return }
         // Foaia e un PDF adevărat, făcut de server cu modelul și culoarea alese.
         val k = "${x.model}${x.culoare}${x.sigla}"; if (exempluCerut != k) { exempluCerut = k; exempluPicat = false; S.lucru.launch { try { val b = pdfExemplu(x); if (exempluCerut == k) exempluPdf = k to b } catch (e: Throwable) { if (exempluCerut == k) exempluPicat = true; S.eroare = e.mesaj }; deseneaza() } }
         val p = exempluPdf; if (exempluPicat) div("picat") { t("p", null, "Factura nu s-a desenat."); bt("Încearcă din nou", "refresh") { exempluCerut = null } } else if (p == null) div("asteapta") { div("roata"); t("span", null, "Se desenează factura…") } else foaie(p.second, "ex${p.first}")
         segmente(x.model, x.modele.map { it.cheie to it.nume }, "Modelul facturii") { f = x.copy(model = it) }; culorile(x.culori, x.culoare) { f = x.copy(culoare = it) }
         cart { rt("Sigla ta", if (sigla == null) "Se pune sus, pe factură" else "E pusă pe factură", stanga = { val g = sigla; if (g == null) e("span", "patrat mic3") { simbol("photo_camera") } else e("img", "sigla", "src" to g, "alt" to "Sigla de pe factură") }, dreapta = { if (sigla != null) ib("delete", "Scoate sigla") { scoateSigla() }; bFisier(if (sigla == null) "Alege" else "Schimbă", "upload_file", "g doar-text", "image/*", f = ::puneSigla) }) }
     }
-    private suspend fun aduClientii() { val c = mutableListOf<ClientFactura>(); while (c.size < 5_000) { val p = RaspunsuriOblio.clienti(text("GET", "/oblio/clienti?offset=${c.size}")); c += p; if (p.size < 250) break }; var n = 0; for (b in c.chunked(500)) n += Json.parseToJsonElement(text("POST", "/facturare/import", MutareOblio.clienti(b))).jsonObject.text("aduse").toInt(); S.spune(if (n == 1) "Un client adus din Oblio" else "$n clienți aduși din Oblio") }
+    private suspend fun aduClientii() { val (c, p) = aduDinOblio(); S.spune(MutareOblio.spune(c, p)) }
 }
 private val FELURI = listOf("factura" to "Facturi", "proforma" to "Proforme", "chitanta" to "Chitanțe")
 private fun tine(cheie: String) = try { window.sessionStorage.getItem(cheie) } catch (_: Throwable) { null }
@@ -816,6 +816,21 @@ internal suspend fun listaProduselor() = ProdusFacturare.lista(text("GET", "/fac
 private suspend fun facturiEmise(): List<DocumentFactura> { val f = mutableListOf<DocumentFactura>(); var d: String? = null; if (S.facturare?.gata == true) do { val x = DocumentFactura.lista(text("GET", "/facturi?tip=factura" + (d?.let { "&dupa=${encodeURIComponent(it)}" } ?: ""))); f += x.first; d = x.second } while (d != null && f.size < 1_000); return f }
 /** Ce e neplătit în euro sau dolari, de exemplu „1.000,00 EUR”; null dacă nu e nimic. */
 private fun List<DocumentFactura>.inValuta() = filter { it.tip == "factura" && it.moneda != "RON" && it.stare != "stornata" && it.rest > 0 }.groupBy { it.moneda }.map { (m, l) -> "${Bani(l.sumOf { it.rest }).text} $m" }.joinToString(" + ").ifEmpty { null }
+/** Clienții și produsele din Oblio, puse în lista de facturare. Ce există deja nu se rescrie. Întoarce câți clienți și câte produse au intrat. */
+internal suspend fun aduDinOblio(odata: Boolean = false): Pair<Int, Int> {
+    suspend fun <T> toate(cale: String, citeste: (String) -> List<T>): List<T> { val l = mutableListOf<T>(); var de = 0; while (de < 5_000) { val x = citeste(text("GET", "$cale?offset=$de")); l += x; if (x.size < 250) break; de += 250 }; return l }
+    val c = toate("/oblio/clienti", RaspunsuriOblio::clienti); val p = toate("/oblio/produse", RaspunsuriOblio::produse); var n = 0 to 0
+    for (b in MutareOblio.bucati(c, p, odata)) { val (x, y) = MutareOblio.aduse(text("POST", "/facturare/import", b)); n = n.first + x to n.second + y }
+    S.facturare = S.facturare?.copy(oblioAdus = true); return n
+}
+private var aduceDinOblio = false
+/** Prima oară vin singure, fără să deranjeze dacă nu merge; rămâne butonul din Setările facturilor. */
+internal suspend fun aduOdataDinOblio() {
+    if (aduceDinOblio || S.previzualizare || !S.acces) return
+    aduceDinOblio = true
+    try { if (S.facturare == null) S.iaFacturare(); if (S.facturare?.let { it.gata && !it.oblioAdus } == true) { if (S.firmaOblio == null) S.iaFirmaOblio(); if (S.firmaOblio != null) aduDinOblio(true) } }
+    catch (e: Refuz) { if (e.cod == 401) throw e } catch (_: EroareCuMesaj) { } finally { aduceDinOblio = false }
+}
 internal suspend fun clientii() = Json.parseToJsonElement(text("GET", "/facturare/clienti")).jsonObject.getValue("clienti").jsonArray.map { ParteFactura.dinJson(it.toString()) }
 class ClientiEcran(private var ales: String? = null) : Ecran() {
     override val titlu = "Clienți"
@@ -830,7 +845,7 @@ class ClientiEcran(private var ales: String? = null) : Ecran() {
     override fun Fel.actiuni() { ib("add", "Client nou", "clientf/nou") }
     override fun Fel.actiuniPc() { bt("Client nou", "add", "p", "clientf/nou") }
     /** Cât i s-a facturat fiecăruia se adună din facturile emise, cel mult ultima mie. */
-    private suspend fun ia() { if (S.facturare == null) S.iaFacturare(); l = clientii(); facturi = facturiEmise() }
+    private suspend fun ia() { if (S.facturare == null) S.iaFacturare(); aduOdataDinOblio(); l = clientii(); facturi = facturiEmise() }
     private fun cheia(cui: String, nume: String) = cui.uppercase().removePrefix("RO").trim().ifEmpty { nume.simplificat }
     override fun Fel.continutPc() {
         if (!pornit) { pornit = true; S.laDeschidere { ia() } }

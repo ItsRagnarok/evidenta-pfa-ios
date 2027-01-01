@@ -35,6 +35,7 @@ class OblioDemo {
             u.endsWith("/authorize/token") -> if ("client_secret=cheie" in post.orEmpty()) Raspuns(200, """{"access_token":"demo"}""") else Raspuns(401, "{}")
             u.endsWith("/companies") -> Raspuns(200, """{"status":200,"data":[{"cif":"12345674","company":"Ana Marin PFA"}]}""")
             "/nomenclature/series" in u -> Raspuns(200, """{"data":[{"type":"Factura","name":"MD","next":"0055","default":true}]}""")
+            "/nomenclature/products" in u -> Raspuns(200, """{"data":[{"name":"Montare mobilă","code":"M1","measuringUnit":"ora","price":"119.00","currency":"RON"}]}""")
             "/nomenclature/clients" in u -> Raspuns(200, """{"data":[{"cif":"RO12345674","name":"Studio Nord SRL","city":"Cluj-Napoca"}]}""")
             u.endsWith("/docs/invoice") -> {
                 val x = org.json.JSONObject(post!!)

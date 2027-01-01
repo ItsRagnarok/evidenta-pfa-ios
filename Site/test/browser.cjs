@@ -68,7 +68,7 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
 
   // Oblio, cu cheie greșită și apoi bună
   await p.goto(U + "/app/#/oblio"); await camp(p, "Emailul din Oblio").fill("ana@exemplu.ro"); await camp(p, "Cheia secretă").fill("gresita"); await but(p, "Conectează").click(); await p.getByText("Oblio nu a acceptat").waitFor(); await but(p, "Am înțeles").click();
-  await camp(p, "Cheia secretă").fill("buna"); await but(p, "Conectează").click(); await p.getByText("CIF 12345674").waitFor(); await but(p, "Caută încasările din 2026").click(); await p.getByText("Client din Oblio").waitFor(); await poza(p, "08-oblio"); await but(p, "Importă o încasare").click(); await p.getByText("Încasările sunt în registru").waitFor();
+  await camp(p, "Cheia secretă").fill("buna"); await but(p, "Conectează").click(); await p.getByText("CIF 12345674").waitFor(); await but(p, "Caută toate încasările").click(); await p.getByText("Client din Oblio").waitFor(); await poza(p, "08-oblio"); await but(p, "Importă o încasare").click(); await p.getByText("Încasările sunt în registru").waitFor();
 
   // Facturile din Oblio: cine nu a plătit, extras legat de factură, emitere și încasare de mână
   const oblio = async () => (await fetch(U + "/test/oblio")).json(), incasate = async () => (await oblio()).filter((x) => x["collect[type]"]), suna = async (t) => p.getByText(t).first().waitFor(), deIncasat = async (t) => p.locator(".cifra.albastru", { hasText: t }).waitFor();
@@ -79,7 +79,7 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
   await p.getByRole("button", { name: /Ion Pop/ }).click(); await camp(p, "Factura plătită").selectOption({ label: "AM 0016, Casa Lemn, 3.200,00 lei" }); await but(p, "Gata").click(); await suna("Plătește AM 0016"); await p.getByRole("checkbox", { name: /Ion Pop/ }).click();
   await but(p, "Importă o mișcare").click(); await suna("Mișcările sunt în registru"); await suna("AM 0015");
   assert.deepEqual(await incasate(), [{ cif: "12345674", seriesName: "AM", number: "0015", "collect[type]": "Ordin de plata", "collect[documentNumber]": "OP77", "collect[value]": "4000.00", "collect[issueDate]": "2026-12-28" }]);
-  await p.goto(U + "/app/#/oblio"); await but(p, "Caută încasările din 2026").click(); await p.locator(".bifabil", { hasText: "AM 0015" }).getByText("Deja în registru").waitFor(); assert(await p.getByRole("button", { name: "Importă 0 încasări" }).isDisabled());
+  await p.goto(U + "/app/#/oblio"); await but(p, "Caută toate încasările").click(); await p.locator(".bifabil", { hasText: "AM 0015" }).getByText("Deja în registru").waitFor(); assert(await p.getByRole("button", { name: "Importă 0 încasări" }).isDisabled());
   // Încasare trecută de mână, numerar, parțial
   await p.goto(U + "/app/#/facturi"); await deIncasat("8.400,00 lei"); await p.getByRole("link", { name: /Casa Lemn/ }).click(); await suna("A fost plătită"); await poza(p, "23-factura");
   await camp(p, "Suma, lei").fill("9000"); await but(p, "Trece încasarea").click(); await suna("Suma e mai mare"); await but(p, "Am înțeles").click(); await camp(p, "Suma, lei").fill("1.200,50"); await p.getByRole("radio", { name: "Numerar" }).click(); await but(p, "Trece încasarea").click();

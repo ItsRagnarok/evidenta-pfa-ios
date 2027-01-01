@@ -168,7 +168,7 @@ object S {
     suspend fun reiaFacturi() {
         val f = facturiOblio(azi.an)
         facturi = f; ultimaOblio = acum()
-        noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, azi.an, azi).takeIf { it.noi.isNotEmpty() }
+        noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, ImportOblio.aniDeAnuntat(azi), azi).takeIf { it.noi.isNotEmpty() }
         netrimiseOblio = FacturaNetrimisa.gaseste(f, azi)
     }
     /** Marchează încasarea în Oblio. Se uită întâi dacă nu e deja acolo. */
@@ -197,7 +197,7 @@ object S {
         try {
             iaFacturare(); reiaProprii(); deseneaza()
             iaFirmaOblio(); if (firmaOblio == null) return
-            reiaFacturi()
+            reiaFacturi(); aduOdataDinOblio()
         } catch (_: Exception) { ultimaOblio = 0 }
         deseneaza()
     }

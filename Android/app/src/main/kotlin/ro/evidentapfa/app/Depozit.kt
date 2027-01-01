@@ -115,7 +115,21 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     private fun primeste(f: List<FacturaOblio>) {
         facturi = f; ultimaVerificare = System.currentTimeMillis()
         netrimiseOblio = FacturaNetrimisa.gaseste(f, azi)
-        noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, azi.an, azi).takeIf { it.noi.isNotEmpty() }
+        noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, ImportOblio.aniDeAnuntat(azi), azi).takeIf { it.noi.isNotEmpty() }
+    }
+    /** Clienții și produsele din Oblio, puse în lista de facturare. Ce există deja nu se rescrie. Întoarce câți clienți și câte produse au intrat. */
+    suspend fun aduDinOblio(odata: Boolean = false): Pair<Int, Int> {
+        val c = contOblio() ?: return 0 to 0; val g = golit; val t = oblio.autentifica(c.email, c.cheie); val l = oblio.clienti(t, c.firma.cif); val p = oblio.produse(t, c.firma.cif)
+        if (g != golit) throw Cont.RaspunsTarziu()
+        var n = 0 to 0; for (b in MutareOblio.bucati(l, p, odata)) { val (x, y) = MutareOblio.aduse(cont.api("POST", "/facturare/import", b)); n = n.first + x to n.second + y }
+        facturare = facturare?.copy(oblioAdus = true); return n
+    }
+    private var aduceDinOblio = false
+    /** Prima oară vin singure, fără să deranjeze dacă nu merge; rămâne butonul din Setările facturilor. */
+    suspend fun aduOdataDinOblio() {
+        if (aduceDinOblio || !cont.areFacturare || !cont.acces || cont.previzualizare || runCatching { contOblio() }.getOrNull() == null) return
+        aduceDinOblio = true
+        try { if (facturare == null) iaFacturare(); facturare?.let { if (it.gata && !it.oblioAdus) aduDinOblio(true) } } catch (_: java.io.IOException) { } finally { aduceDinOblio = false }
     }
     /** Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe. */
     suspend fun marcheaza(toate: List<IncasareOblio>): String? {
@@ -152,6 +166,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
             ultimaVerificare = 0
             if (e is kotlinx.coroutines.CancellationException) throw e
         }
+        aduOdataDinOblio()
     }
     suspend fun facturiOblio(c: ContOblio, an: Int): List<FacturaOblio> { val g = golit; return oblio.facturi(oblio.autentifica(c.email, c.cheie), c.firma.cif, Zi(an - 2, 1, 1), azi).also { if (g != golit) throw Cont.RaspunsTarziu() } }
 
