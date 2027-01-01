@@ -211,6 +211,12 @@ enum Nuanta {
     var fond: Color { switch self { case .urgent: .portocaliu; case .pal: .palid; case .neutru: .card2; case .bine: .verdePal; case .atentie: .atentiePal; case .plin: .cobalt } }
     var scris: Color { switch self { case .urgent: .cerneala; case .pal, .neutru: Color.scris; case .bine: .verde; case .atentie: Color.atentie; case .plin: .white } }
 }
+/// Etichetele stau una lângă alta; dacă nu încap pe rând, una sub alta, ca niciuna să nu se rupă.
+struct Etichete<C: View>: View {
+    private let continut: C
+    init(@ViewBuilder _ continut: () -> C) { self.continut = continut() }
+    var body: some View { ViewThatFits(in: .horizontal) { HStack(spacing: 6) { continut }.lineLimit(1); VStack(alignment: .leading, spacing: 4) { continut } } }
+}
 struct Chip: View {
     let text: String, nuanta: Nuanta
     init(_ text: String, _ nuanta: Nuanta = .urgent) { self.text = text; self.nuanta = nuanta }

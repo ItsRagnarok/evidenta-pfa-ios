@@ -215,7 +215,7 @@ final class Capturi: XCTestCase {
         let i = a.buttons["importa-extras"]; apare(i, 5); XCTAssertEqual(i.label, "Importă 2 mișcări"); XCTAssertTrue(el(a, "1, au nevoie de tine").exists); captura("Extras")
         buton(a, "Atelier Lemn SRL, ").tap(); let g = a.buttons["Gata"]; apare(g, 5); a.buttons["categorie-materiale"].firstMatch.tap(); captura("ExtrasAlege"); g.tap()
         apare(a.buttons.matching(NSPredicate(format: "identifier == 'importa-extras' AND label == 'Importă 3 mișcări'")).firstMatch, 5); i.tap()
-        let r = buton(a, "Atelier Lemn SRL"); apare(r, 5); XCTAssertTrue(r.label.contains("materiale și marfă"), r.label); XCTAssertTrue(r.label.contains("Lipsește factura"), r.label); apare(buton(a, "Orange Romania"), 5); captura("Registru-dupa-extras")
+        let r = buton(a, "Atelier Lemn SRL"); XCTAssertTrue(a.buttons["importa-extras"].waitForNonExistence(timeout: 10)); let oran = buton(a, "Orange Romania"); _ = oran.waitForExistence(timeout: 3); la(a, oran); apare(oran, 5); la(a, r); apare(r, 5); XCTAssertTrue(r.label.contains("materiale și marfă"), r.label); XCTAssertTrue(r.label.contains("Lipsește factura"), r.label); captura("Registru-dupa-extras")
         // Plata fără factură: din foaia ei se pune documentul, iar în Facturi apare la Plăți fără factură.
         r.tap(); apare(a.buttons["Fotografiază"].firstMatch, 5); XCTAssertTrue(a.buttons["Alege un fișier"].exists); captura("Operatiune-fara-factura"); a.buttons["Închide"].firstMatch.tap()
         fila(a, "Facturi"); let p = a.buttons["Plăți"].firstMatch; apare(p, 15); p.tap(); apare(el(a, "Plăți fără factură"), 15); apare(buton(a, "Atelier Lemn SRL"), 5); captura("FacturiPlati-extras")
@@ -380,7 +380,7 @@ final class Capturi: XCTestCase {
 
     /// Registrul unui cont nu ajunge în altul: nici în contul altei adrese, nici în cel refăcut pe aceeași adresă.
     func testAltCont() async throws {
-        let server = try serverul(), unic = UUID().uuidString.prefix(8).lowercased(), ana = "alt.\(unic)@gmail.com", ion = "ion.\(unic)@exemplu.ro"
+        let server = try serverul(), unic = UUID().uuidString.prefix(8).lowercased(), ana = "alt.\(unic)@gmail.com", ion = "ion.\(unic)@gmail.com"
         let cheie = try await clientGratuit(server, ana)
         let a = porneste("-server", server, "-bilet-proba", ana, "-curat"), g = a.buttons["Continuă cu Google"]; apare(g, 60); g.tap(); dupaCUI(a, capturi: true)
         adauga(a, "Încasare"); scrie(a, "Suma, lei", "1500,50"); scrie(a, "document", "F1"); scrie(a, "explicatie", "Clientul Anei"); a.buttons["salveaza"].tap()
@@ -454,7 +454,7 @@ final class Capturi: XCTestCase {
         let st = a.switches["Țin și stocul"].firstMatch; la(a, st); st.switches.firstMatch.exists ? st.switches.firstMatch.tap() : st.tap(); try apas("Gata, pot factura"); try astept("Nicio factură încă", 60)
         // Ce se pune o dată: modelul, SPV, seriile, clienții
         try apas("Setările facturilor"); try astept("Pentru facturi"); captura("Facturare"); try apas("Cum arată factura"); try apas("Modern"); sleep(4); captura("Model"); try apas("Salvează"); try cer(a.navigationBars["Pentru facturi"].waitForExistence(timeout: 60)); try astept("Modern")
-        try apas("SPV, e-Factura"); try astept("O faci o dată, de pe calculator"); captura("SPV"); inapoi(); try apas("Datele tale și seriile"); try astept("Urmează TC 0014"); captura("SetariFacturi"); try apas("Renunță"); try cer(a.navigationBars["Pentru facturi"].waitForExistence(timeout: 30)); inapoi()
+        try apas("SPV, e-Factura"); try astept("O faci o dată, de pe calculator"); captura("SPV"); inapoi(); try apas("Datele tale și seriile"); try astept("Numele de pe factură"); la(a, el(a, "Urmează TC 0014")); try astept("Urmează TC 0014"); captura("SetariFacturi"); try apas("Renunță"); try cer(a.navigationBars["Pentru facturi"].waitForExistence(timeout: 30)); inapoi()
         // Factura după CUI, văzută înainte cum o primește clientul
         try apas("Factură nouă"); pune("Nume sau CUI", "10000008"); try apas("Ia datele de la ANAF"); try astept("EXEMPLU SRL")
         // Un rând început nu se pierde fără întrebare.

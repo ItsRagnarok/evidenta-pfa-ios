@@ -14,6 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, macos-15]
+        # Probele cu serverul și celelalte merg în același timp, pe Mac-uri diferite.
+        parte: [cont, restul]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -24,16 +26,19 @@ jobs:
           echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"; echo "$X"
       - run: brew install xcodegen && xcodegen generate
       - name: Build pentru iPhone
+        if: ${{ matrix.parte == 'cont' }}
         run: |
           set -o pipefail
           xcodebuild build -scheme EvidentaPFA -configuration Release -destination 'generic/platform=iOS' -derivedDataPath DD CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO | grep -E 'error|warning: |BUILD|\*\*' | sort -u
       - name: Împachetează
+        if: ${{ matrix.parte == 'cont' }}
         run: |
           mkdir Payload && cp -R DD/Build/Products/Release-iphoneos/EvidentaPFA.app Payload/
           test "$(lipo -archs Payload/EvidentaPFA.app/EvidentaPFA)" = arm64
           for k in CFBundleIdentifier CFBundleVersion MinimumOSVersion; do echo "$k $(plutil -extract $k raw Payload/EvidentaPFA.app/Info.plist)"; done
           zip -qry EvidentaPFA.ipa Payload && ls -l EvidentaPFA.ipa
       - uses: actions/upload-artifact@v4
+        if: ${{ matrix.parte == 'cont' }}
         with: { name: "EvidentaPFA-ipa-${{ matrix.os }}", path: EvidentaPFA.ipa, retention-days: 30, if-no-files-found: error }
       - name: Build
         id: build
@@ -51,18 +56,22 @@ jobs:
           nohup node Site/test/local.js site 8790 > local.log 2>&1 &
           for i in $(seq 1 40); do grep -q PORT local.log && break; sleep 1; done; cat local.log
           echo "TEST_RUNNER_SERVER_PROBA=http://localhost:8790" >> "$GITHUB_ENV"
-      - name: Contul, întâi
-        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath RC.xcresult -only-testing:EvidentaPFAUITests/Capturi/testContCuEmail -only-testing:EvidentaPFAUITests/Capturi/testAdministrare -only-testing:EvidentaPFAUITests/Capturi/testCont -only-testing:EvidentaPFAUITests/Capturi/testFacturare | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
-      # Rulează și când probele contului pică, ca o singură rulare să arate tot.
-      - name: Test
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath R.xcresult | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
+      - name: Probele cu contul
+        if: ${{ matrix.parte == 'cont' }}
+        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath RC.xcresult -only-testing:EvidentaPFAUITests/Capturi/testContCuEmail -only-testing:EvidentaPFAUITests/Capturi/testAdministrare -only-testing:EvidentaPFAUITests/Capturi/testCont -only-testing:EvidentaPFAUITests/Capturi/testFacturare -only-testing:EvidentaPFAUITests/Capturi/testAltCont | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
+      - name: Celelalte probe
+        if: ${{ matrix.parte == 'restul' }}
+        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath R.xcresult -skip-testing:EvidentaPFAUITests/Capturi/testContCuEmail -skip-testing:EvidentaPFAUITests/Capturi/testAdministrare -skip-testing:EvidentaPFAUITests/Capturi/testCont -skip-testing:EvidentaPFAUITests/Capturi/testFacturare -skip-testing:EvidentaPFAUITests/Capturi/testAltCont | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
+      # Dacă aplicația rămâne ocupată, se vede și în ce funcție.
       - name: Registrul nu se blochează
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testRegistrulRaspunde -test-iterations 8 | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
+        if: ${{ !cancelled() && matrix.parte == 'restul' && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p capturi/blocaj; bash Site/test/blocaj.sh capturi/blocaj & P=$!
+          set +e; xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testRegistrulRaspunde -test-iterations 8 | grep -E 'error|Test |\*\*'; C=${PIPESTATUS[0]}
+          kill $P; exit $C
       - name: Capturi
         if: ${{ !cancelled() }}
         run: for r in RC R; do test -d $r.xcresult && xcrun xcresulttool export attachments --path $r.xcresult --output-path capturi/$r || true; done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
-        with: { name: "capturi-${{ matrix.os }}", path: capturi, retention-days: 14 }
+        with: { name: "capturi-${{ matrix.os }}-${{ matrix.parte }}", path: capturi, retention-days: 14 }

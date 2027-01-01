@@ -247,7 +247,7 @@ struct OperatiuneView: View {
                     .confirmationDialog("Ștergi operațiunea?", isPresented: $sterge, titleVisibility: .visible) { Button("Șterge definitiv", role: .destructive) { fa { try depozit.sterge(o.id); inchide() } } }
                     message: { Text("\(o.explicatie), \(o.suma.text) lei. Se șterge și documentul atașat.") }
             }
-        }
+        }.lineLimit(1).minimumScaleFactor(0.75)
     }
     private func fa(_ f: () throws -> Void) { do { try f() } catch { eroare = error.localizedDescription } }
 }

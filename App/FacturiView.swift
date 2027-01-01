@@ -59,7 +59,7 @@ struct RandDeIncasat: View {
     var body: some View {
         let z = f.intarziere(azi)
         Rand(f.client, f.document + (f.scadenta.map { ", până pe \($0.scurt(azi))" } ?? ""), suma: f.rest.text + (f.inLei ? "" : " \(f.moneda)")) {
-            HStack(spacing: 6) {
+            Etichete {
                 if f.dinRegistru != nil { Chip(f.deLuat > .zero ? "Încasată parțial, de marcat în Oblio" : "Plătită, de marcat în Oblio", .pal) } else if z > 0 { Chip("Întârzie \(zile(z))") }
                 if f.inSPV == false { Chip("Netrimisă în SPV", .atentie) } else if f.inSPV == true { Chip("În SPV", .bine) }
             }.padding(.top, 3)

@@ -184,7 +184,7 @@ struct RandEmisa: View {
     let x: DocumentFactura, azi: Zi
     var body: some View {
         Rand(x.client, x.document + ", " + (Zi(iso: x.emisa)?.scurt(azi) ?? ""), suma: Bani(x.total).text + (x.moneda == "RON" ? "" : " \(x.moneda)")) {
-            HStack(spacing: 6) { if let s = spv, x.stare != "platita" || x.anaf == "nok" { Chip(s.0, s.1) }; if let p = plata { Chip(p.0, p.1) } }.padding(.top, 3)
+            Etichete { if let s = spv, x.stare != "platita" || x.anaf == "nok" { Chip(s.0, s.1) }; if let p = plata { Chip(p.0, p.1) } }.padding(.top, 3)
         }
     }
     private var spv: (String, Nuanta)? {
