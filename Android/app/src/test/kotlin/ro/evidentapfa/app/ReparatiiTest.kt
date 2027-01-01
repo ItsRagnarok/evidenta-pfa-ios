@@ -105,7 +105,7 @@ class ReparatiiTest {
     /** Clienții și produsele din Oblio vin singure o dată; a doua oară, doar la cerere. */
     @Test fun clientiiSiProduseleVinDinOblio() {
         s.da("POST /facturare/import", """{"aduse":2,"clienti":1,"produse":1,"sarite":0}"""); val cont = ContOblio("a", "cheie", FirmaOblio("1", "Demo"))
-        val d = porneste(oblio = Demo.oblio) { it.puneContOblio(cont); it.iaFacturare(); it.aduOdataDinOblio(); it.aduOdataDinOblio() }
+        val d = porneste(oblio = Demo.oblio) { it.puneContOblio(cont); it.iaFacturare(); it.aduOdataDinOblio(); s.da("GET /facturare", Macheta.facturare.replaceFirst("{", "{\"oblioAdus\":true,")); it.iaFacturare(); it.aduOdataDinOblio() }
         val c = s.cereri.filter { it.ruta == "POST /facturare/import" }.map { it.corp }; assertEquals(1, c.size); assertTrue(c[0], "Studio Nord SRL" in c[0] && "Montare mobilă" in c[0] && "11900" in c[0] && "\"odata\":true" in c[0]); assertTrue(d.facturare!!.oblioAdus)
         apasa("Facturi"); apasa("Clienți, produse și setări"); deruleaza(hasText("Adu clienții și produsele din Oblio")); apasa("Adu clienții și produsele din Oblio"); r.waitUntil(15_000) { s.cereri.count { it.ruta == "POST /facturare/import" } == 2 }
         assertTrue("\"odata\":false" in s.cereri.last { it.ruta == "POST /facturare/import" }.corp)
