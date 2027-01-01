@@ -1,5 +1,6 @@
 // D301 și D390 pe înțelesul omului. Ecranele de pe toate trei doar arată ce e aici; în Kotlin sunt aceleași texte.
-// Surse: instrucțiunile D301 (OPANAF 592/2016) și D700 (OPANAF 15/2026); OPANAF 2213/2025 pentru semnătură; Codul fiscal, art. 286 și 317.
+// Surse: instrucțiunile D301 (OPANAF 592/2016) și D700 (OPANAF 15/2026); OPANAF 2213/2025 pentru semnătură; Codul fiscal, art. 286 și 317;
+// structura D390 (OPANAF 705/2020): țara și codul furnizorului sunt câmpuri separate, codul „fără codul de țară”.
 
 /// Un pas: fraza scurtă, scrisă îngroșat, și rândul mic de sub ea.
 public struct PasFormular: Equatable, Sendable, Identifiable {
@@ -13,7 +14,7 @@ public struct MesajTVA: Equatable, Sendable, Identifiable { public let buton: St
 /// O cartelă care se deschide la apăsare, doar când e cazul omului.
 public struct CartelaPliata: Equatable, Sendable, Identifiable {
     public let cheie: String, titlu: String, text: String
-    public var pasi: [PasFormular] = [], incheiere: String?, mesaje: [MesajTVA] = []
+    public var pasi: [PasFormular] = [], mesaje: [MesajTVA] = []
     /// Numărul formularului ANAF de care e nevoie; linkul se arată doar pe calculator.
     public var formular: String?
     public var id: String { cheie }
@@ -46,6 +47,7 @@ public struct FisaTVA: Equatable, Sendable {
     /// Ce are de lămurit cu ANAF înainte; `nil` dacă nimic.
     public let atentie: String?
     public let randuri: [RandFisa], pasi: [PasFormular], cartele: [CartelaPliata]
+    /// Cu anul, pentru email.
     let termenLung: String
 
     public var subiect: String { "D\(formular), \(luna)" }
@@ -53,8 +55,9 @@ public struct FisaTVA: Equatable, Sendable {
     public func rezumat(adresa: (String) -> String) -> String {
         var t = [subiect]
         func scrie(_ c: [Casuta]) { for x in c { t.append("\(x.nume): \(x.valoare)") } }
-        if let titluSuma { t.append("\(titluSuma) \(suma), până pe \(termenLung).") } else { t.append("\(suma). Depui până pe \(termenLung).") }
+        if let titluSuma { t.append("\(titluSuma) \(suma), \(termenLung).") } else { t.append("\(suma). \(termenLung).") }
         if let atentie { t.append(atentie) }
+        t.append(""); t.append(TexteTVA.ceScrii)
         for r in randuri {
             t.append(""); t.append("\(r.titlu), \(r.detaliu)")
             if let x = r.explicatie { t.append(x) }
@@ -77,7 +80,13 @@ public enum TexteTVA {
     public static let toataFactura = "Toată factura", faraTVA = "Fără TVA-ul ei"
     /// Deasupra celor două variante.
     public static let alege = "Alege după ce îți răspunde ANAF."
-    public static let intreaba = "Factura are deja TVA. Întreabă ANAF care sumă e bună."
+    /// Titlul căsuțelor, pe ecran și în textul trimis pe email.
+    public static let ceScrii = "Ce scrii în formular"
+    /// Cartela portocalie. `n` e câte facturi cu TVA nu au încă o alegere; `nil` la zero. Întrebarea gata scrisă e doar în D301.
+    public static func atentie(_ n: Int, e301: Bool) -> String? {
+        if n == 0 { return nil }
+        return (n == 1 ? "Factura are deja TVA." : "\(numarat(n, "", "facturi")) au deja TVA.") + " " + (!e301 ? "Întrebarea pentru ANAF e gata în D301." : n == 1 ? "Întreabă ANAF care sumă e bună." : "Întreabă ANAF care sume sunt bune.")
+    }
     public static let curs = "Cursul BNR dinaintea zilei facturii, cum cere formularul."
     public static let guvernare = "https://www.e-guvernare.ro"
     /// Lista ANAF cu IBAN-urile trezoreriilor, pe județe.
@@ -86,6 +95,9 @@ public enum TexteTVA {
     // Ecranul de adăugare a unei plăți.
     public static let dataFacturii = "Data facturii", subTVA = "Dacă scrie VAT sau Tax pe factură. Altfel lasă gol."
     public static let nuSeamana = "Suma în lei nu seamănă cu cea de pe factură. Dacă e bună, în D301 intră suma în lei."
+    public static let tvaGresit = "TVA-ul de pe factură nu e scris corect."
+    /// La corectarea unei plăți în valută.
+    public static func peFactura(_ factura: Bani, _ moneda: String) -> String { "Pe factură sunt \(factura.text) \(moneda)." }
     public static let faraCurs = "Nu am putut lua cursul BNR, deci în D301 intră suma în lei."
     public static let cursVechi = "Nu am putut lua cursul BNR pentru ziua nouă. În D301 rămâne cel vechi."
     public static func campTVA(_ moneda: String?) -> String { "TVA pe factură, \(moneda.flatMap { $0 == "RON" ? nil : $0 } ?? "lei")" }
@@ -111,13 +123,13 @@ extension Termen {
         switch fel {
         case .d301: return [
             PasFormular("Fă-o de pe calculator", "Îți trebuie semnătură electronică."),
-            PasFormular("Descarcă formularul și deschide-l în Adobe Reader", "Pune luna \(luna), CUI-ul fără RO, banca și IBAN-ul tău. Bifează că nu ești înregistrat în scopuri de TVA."),
-            PasFormular("Copiază valorile de mai sus", "Validează, semnează și trimite pe e-guvernare.ro. Păstrează recipisa."),
+            PasFormular("Descarcă formularul și deschide-l în Adobe Reader", "Pune luna \(luna), CUI-ul fără RO, banca și IBAN-ul tău. Bifează că nu ești înregistrat în scopuri de TVA. Ai cod special de TVA? Pune-l în locul CUI-ului și bifează art. 317."),
+            PasFormular("Copiază valorile din «\(TexteTVA.ceScrii)»", "Validează, semnează și trimite pe e-guvernare.ro. Păstrează recipisa."),
             PasFormular("Plătește prin bancă", "În contul de TVA al trezoreriei tale. IBAN-ul e pe anaf.ro, la Coduri IBAN.")]
         case .d390: return [
             PasFormular("Fă-o de pe calculator, odată cu D301", "Îți trebuie semnătură electronică."),
             PasFormular("Descarcă formularul și deschide-l în Adobe Reader", "Pune luna \(luna) și codul special de TVA."),
-            PasFormular("Copiază valorile de mai sus", "Țara și codul furnizorului le iei de pe factură."),
+            PasFormular("Copiază valorile din «\(TexteTVA.ceScrii)»", "Codul de pe factură începe cu două litere, de exemplu IE. Ele sunt țara, restul e codul."),
             PasFormular("Trimite pe e-guvernare.ro", "Întâi validează și semnează. Păstrează recipisa.")]
         default: return nil
         }
@@ -133,7 +145,8 @@ extension Evidenta {
     /// Ecranul unui termen D301 sau D390; `nil` la celelalte termene.
     public func fisaTVA(_ t: Termen, azi: Zi) -> FisaTVA? {
         guard let pasi = t.pasiTVA else { return nil }
-        let e301 = t.fel == .d301, l = t.lunaDeclarata, numeLuna = Zi.lunile[l.luna - 1], luna = "\(numeLuna) \(l.an)", d = declaratiaTVA(an: l.an, luna: l.luna), z = t.data.numar - azi.numar, pana = "până pe \(t.data.zi) \(Zi.lunile[t.data.luna - 1])"
+        let e301 = t.fel == .d301, l = t.lunaDeclarata, numeLuna = Zi.lunile[l.luna - 1], luna = "\(numeLuna) \(l.an)", d = declaratiaTVA(an: l.an, luna: l.luna), z = t.data.numar - azi.numar, trecut = z < 0
+        let termen = e301 ? (trecut ? "termenul a fost" : "până pe") : trecut ? "Termenul a fost" : "Depui până pe"
         func corectat(_ x: [RandTVA]) -> Int? { x.count == 1 && registru.sePoateModifica(x[0].operatiune) ? x[0].operatiune : nil }
         let randuri = e301 ? d.randuri.map { r in
             RandFisa(cheie: "f\(r.operatiune)", titlu: r.furnizor, detaliu: "\(r.document). Secțiunea \(r.sectiuni)", suma: r.textTVA, explicatie: r.dinUE ? "Scrii aceleași valori și în 4, și în 4.1. Plătești o singură dată." : nil, casute: r.casuteAlese,
@@ -145,9 +158,9 @@ extension Evidenta {
         var cartele = [CartelaPliata(cheie: "semnatura", titlu: "Nu ai semnătură electronică?", text: "O iei online de la un furnizor autorizat. O înregistrezi o dată la ANAF, cu formularul 150. Începe din timp.")]
         if !d.randuriUE.isEmpty { cartele.append(codSpecial(e301, numeLuna)) }
         if e301, d.areTVA { cartele.append(areTVA(d)) }
-        return FisaTVA(formular: e301 ? "301" : "390", luna: luna, antet: "Pentru \(luna). " + (z < 0 ? "Termenul a trecut." : z == 0 ? "Termenul e azi." : z == 1 ? "Mai e o zi." : "Mai sunt \(numarat(z, "", "zile"))."),
-                       titluSuma: e301 ? "De plătit" : nil, suma: e301 ? d.textSuma : "Nu plătești nimic", termen: e301 ? pana : "Depui \(pana)", explicatie: e301 ? "TVA pentru ce ai cumpărat din străinătate." : "Spui la ANAF ce ai cumpărat din UE.",
-                       atentie: (e301 ? d.nehotarat : d.randuriUE.contains(where: \.nehotarat)) ? TexteTVA.intreaba : nil, randuri: randuri, pasi: pasi, cartele: cartele, termenLung: t.data.lung)
+        return FisaTVA(formular: e301 ? "301" : "390", luna: luna, antet: "Pentru \(luna). " + (trecut ? "Termenul a trecut. Depune cât mai repede." : z == 0 ? "Termenul e azi." : z == 1 ? "Mai e o zi." : "Mai sunt \(numarat(z, "", "zile"))."),
+                       titluSuma: e301 ? "De plătit" : nil, suma: e301 ? d.textSuma : "Nu plătești nimic", termen: "\(termen) \(t.data.zi) \(Zi.lunile[t.data.luna - 1])", explicatie: e301 ? "TVA pentru ce ai cumpărat din străinătate." : "Spui la ANAF ce ai cumpărat din UE.",
+                       atentie: TexteTVA.atentie((e301 ? d.randuri : d.randuriUE).filter(\.nehotarat).count, e301: e301), randuri: randuri, pasi: pasi, cartele: cartele, termenLung: "\(termen) \(t.data.lung)")
     }
 
     private func codSpecial(_ e301: Bool, _ luna: String) -> CartelaPliata {
@@ -155,12 +168,11 @@ extension Evidenta {
             PasFormular("Descarcă formularul 700 și deschide-l în Adobe Reader", "Îl faci tot de pe calculator. Nu te face plătitor de TVA."),
             PasFormular("Alege „Declarație de mențiuni”", "La declarația depusă inițial alege \([.pfa, .ii, .if].contains(profil.forma) ? "070" : "formularul cu care te-ai înregistrat la ANAF")."),
             PasFormular("La Secțiunea B, Subsecțiunea VI, bifează punctul 1 litera a)", "Apoi căsuța 3 de la rândul 1.23.1. Codul îl lași gol. Nu completa Subsecțiunea I."),
-            PasFormular("Semnează și trimite pe e-guvernare.ro", "Codul e valabil din ziua cererii.")],
-            incheiere: e301 ? "Ai deja cod? Pune-l în locul CUI-ului și bifează art. 317." : nil, formular: "700")
+            PasFormular("Semnează și trimite pe e-guvernare.ro", "Codul e valabil din ziua cererii.")], formular: "700")
     }
     private func areTVA(_ d: DeclaratieTVA) -> CartelaPliata {
         let cu = d.randuri.filter { $0.faraTVA != nil }
-        return CartelaPliata(cheie: "tva", titlu: "Factura are deja TVA", text: "Legea spune suma fără TVA-ul furnizorului. Un ghid ANAF spune cu el. De aceea vezi două sume. Întreabă ANAF din SPV, înainte de termen.",
+        return CartelaPliata(cheie: "tva", titlu: "Factura are deja TVA", text: "Legea spune suma fără TVA-ul furnizorului. Un ghid ANAF spune cu el. Întreabă ANAF din SPV. Dacă nu răspunde până la termen, alege una și depune. O poți corecta după.",
             mesaje: [MesajTVA(buton: "Copiază întrebarea pentru ANAF", text: intrebareANAF(d), subButon: nil)] + cu.map { r in
                 MesajTVA(buton: cu.count == 1 ? "Copiază mesajul pentru furnizor" : "Copiază mesajul pentru \(r.furnizor), \(r.document)", text: mesajFurnizor(r)!, subButon: r.dinUE ? "Trimite-l după ce ai codul special. Nu pune CUI-ul în loc." : nil)
             })

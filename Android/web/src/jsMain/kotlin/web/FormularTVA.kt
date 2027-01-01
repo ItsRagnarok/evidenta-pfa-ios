@@ -56,7 +56,7 @@ class FormularTVA(private val t: Termen) {
 
     fun Fel.cazuri(x: FisaTVA) = cart(null, "pliere") {
         for (c in x.cartele) plia(c.titlu, simbol = when (c.cheie) { "semnatura" -> "edit"; "cod" -> "help_outline"; else -> "info" }, cheie = c.cheie) {
-            t("p", null, c.text); if (c.pasi.isNotEmpty()) pasi2(c.pasi.map { Triple(it.titlu, it.detaliu, false) }); c.incheiere?.let { t("p", null, it) }
+            t("p", null, c.text); if (c.pasi.isNotEmpty()) pasi2(c.pasi.map { Triple(it.titlu, it.detaliu, false) })
             if (pc) c.formular?.let { div("butoane2") { bt("Descarcă formularul $it", "download", "s", formularANAF(it)) } }
             if (c.mesaje.isNotEmpty()) div("butoane2 plin2") { for (m in c.mesaje) { bt(m.buton, "content_copy") { copiaza(mareLa(m.buton.removePrefix("Copiază ")), m.text) }; m.subButon?.let { t("small", "sters", it) } } }
         }
