@@ -57,6 +57,15 @@ adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-W", "-n", f
 if not any("PETROL VEST" in n[0] or "PETROL VEST" in n[1] for n in ecran()): apasa("Luna precedentă", exact=True)
 gaseste("PETROL VEST"); poza("l4-registru")
 apasa("PETROL VEST"); gaseste("Se scade"); poza("l5-fisa"); adb("shell", "input", "keyevent", "4"); time.sleep(1)
+# Verificarea citește din nou bonul. În decembrie poate întreba de ziua plății, deci contează doar că ajunge la capăt.
+apasa("Acțiuni", exact=True); apasa("Verifică registrul", exact=True); gaseste("Verificare", exact=True)
+for _ in range(40):
+    acum = [n[0] for n in ecran()]
+    if any("Nimic de corectat" in t or "de văzut" in t for t in acum): break
+    time.sleep(1)
+else: poza("esec"); sys.exit(f"Verificarea nu se termină: {acum}")
+if any("nu s-a putut citi" in t for t in acum): poza("esec"); sys.exit("Verificarea nu a putut citi bonul")
+poza("l6-verificare"); apasa("Înapoi", exact=True)
 apasa("Taxe", exact=True); gaseste("Taxe estimate"); jos("Termene"); gaseste("Inventar la final de an")
 if "FATAL EXCEPTION" in adb("logcat", "-d", "*:E"): sys.exit("A căzut:\n" + adb("logcat", "-d", "*:E")[-4000:])
 print("LANSARE OK")

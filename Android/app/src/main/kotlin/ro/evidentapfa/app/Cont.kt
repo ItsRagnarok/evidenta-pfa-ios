@@ -226,7 +226,7 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     /** Trece prin citire, ca să fie aceeași și pentru varianta venită înapoi din cont. */
     private fun amprenta(e: Evidenta) = sha(Evidenta.dinJson(e.json()).json().encodeToByteArray())
     private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
-    private var inCont0: Set<Int>? = null
+    private var inCont0 by mutableStateOf<Set<Int>?>(null)
     /** Plata are document în cont, chiar dacă încă nu a coborât pe telefon? Până nu știm, zicem că da, ca să nu îl înlocuim. */
     fun areDocument(id: Int) = inCont0?.let { id in it } ?: true
     /** Documentul e în cont, chiar dacă nu a coborât încă pe telefon. Cât nu știm, nu. */

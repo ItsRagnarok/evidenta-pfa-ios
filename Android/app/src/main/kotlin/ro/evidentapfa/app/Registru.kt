@@ -1,11 +1,17 @@
 package ro.evidentapfa.app
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.DropdownMenu
@@ -16,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +30,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import ro.evidentapfa.core.*
 
 fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 || n == 0) "$n operațiuni" else "$n de operațiuni"
@@ -42,21 +51,26 @@ fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 |
     var fel by rememberSaveable { mutableIntStateOf(0) }
     var meniu by remember { mutableStateOf(false) }
     var inchide by remember { mutableStateOf(false) }
-    var deStornat by remember { mutableStateOf<Operatiune?>(null) }
-    var deSters by remember { mutableStateOf<Operatiune?>(null) }
     if (inchide) InchideLuna(e, an, l, { inchide = false }) { inchide = false; erori.incearca { d.modifica { it.inchideLuna(an, l) } } }
-    deStornat?.let { o -> Confirma("Stornezi operațiunea?", "${o.explicatie}, ${o.suma.text} lei. Se adaugă o înregistrare cu minus, la data de azi.", "Stornează", renunta = { deStornat = null }) { d.deAratat = null; erori.incearca { d.modifica { it.storneaza(o.id, d.azi, "corecție") } } } }
-    deSters?.let { o -> Confirma("Ștergi operațiunea?", "${o.explicatie}, ${o.suma.text} lei. Se șterge și documentul atașat.", "Șterge", renunta = { deSters = null }) { d.deAratat = null; erori.incearca { d.sterge(o.id) } } }
-    // Documentul ales pentru plata din fața ochilor se pune direct la ea.
-    var pentru by rememberSaveable { mutableIntStateOf(0) }
-    val culege = rememberCulege(erori) { b -> d.evidenta?.registru?.cu(pentru)?.let { d.ataseaza(c, it, b) } }
-    d.deAratat?.let { id -> val o = r.cu(id); if (o == null) SideEffect { d.deAratat = null } else Fisa(o, e, culege, { pentru = o.id }, { d.deAratat = null }, { d.deAratat = null; nav.navigate("adauga/${o.id}") }, { deStornat = o }, { deSters = o }) { f -> erori.incearca { Export.deschide(c, f) } } }
+    FisaOperatiunii(nav, d.deAratat, erori) { d.deAratat = null }
+    // Operațiunea salvată sau căutată: lista derulează până la ea, iar rândul se luminează o clipă, după ce se închide fișa.
+    val lista = rememberLazyListState(); val langa = remember { BringIntoViewRequester() }; val lumina = remember { Animatable(0f) }; val cautata = d.deEvidentiat
+    LaunchedEffect(cautata, index) { val o = cautata?.let(r::cu)
+        try { if (o != null && o.data.an * 12 + o.data.luna - 1 == index) {
+            if (fel == (if (o.fel.esteIncasare) 2 else 1)) fel = 0   // filtrul ales înainte ar ascunde-o
+            withFrameNanos { }
+            lista.scrollToItem((if (inchisa) 3 else 2) + ops.map { it.data }.distinct().indexOf(o.data).coerceAtLeast(0)); withFrameNanos { }; langa.bringIntoView()
+            snapshotFlow { d.deAratat }.first { it == null }
+            lumina.snapTo(1f); delay(1_200); lumina.animateTo(0f, tween(700))
+        } } finally { if (d.deEvidentiat == cautata) d.deEvidentiat = null }
+    }
 
     Ecran("Registru", act = {
         IB(Icons.Outlined.Search, "Caută") { nav.du("cautare") }
         Box { IB(Icons.Outlined.MoreVert, "Acțiuni") { meniu = true }
             DropdownMenu(meniu, { meniu = false }, shape = RoundedCornerShape(18.dp)) {
                 @Composable fun rand(t: String, i: ImageVector, f: () -> Unit) = DropdownMenuItem({ T(t, gros = 550) }, { meniu = false; f() }, leadingIcon = { Icon(i, null, tint = cul.prim) })
+                rand("Verifică registrul", Icons.AutoMirrored.Outlined.FactCheck) { nav.du("verificare") }
                 rand("Importă extrasul bancar", Icons.Outlined.AccountBalance) { nav.du(if (d.cont.acces) "extras" else "abonament") }
                 rand("Importă din Oblio", Icons.Outlined.Download) { nav.du(if (d.cont.acces) "oblio" else "abonament") }
                 if (ops.isNotEmpty()) {
@@ -71,7 +85,7 @@ fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 |
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally) { T("${mareLa(Zi.luni[l - 1])} $an", marime = 18, gros = 800, rand = 1.25, aliniat = TextAlign.Center); T(if (inchisa) "lună închisă" else "lună deschisă", marime = 13.5, c = cul.stins, rand = 1.25) }
             IB(Icons.Outlined.ChevronRight, "Luna următoare") { d.lunaRegistru++ }
         }
-    }) {
+    }, lista = lista) {
         val inc = ops.filter { it.fel.esteIncasare }; val pl = ops.filter { !it.fel.esteIncasare }; val dedus = pl.totalDe { it.dedusDirect }
         item { Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
             Bloc("Încasări", t.incasari.suma, 25, operatiuni(inc.size), Cobalt, Color.White, Modifier.weight(1f).fillMaxHeight())
@@ -84,15 +98,16 @@ fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 |
         if (v.isEmpty()) item { Gol(Icons.Outlined.Inbox, if (fel == 1) "Nicio încasare" else "Nicio plată", "În luna asta nu e nimic aici.") }
         for ((z, zi) in v.groupBy { it.data }) item(z.iso) { Column {
             T((if (z == d.azi) "Azi" else ziuaSaptamanii(z)) + ", ${z.zi} ${z.numeLuna}", Modifier.padding(6.dp, 4.dp, 6.dp, 8.dp).semantics { heading() }, 14, 700, cul.stins)
-            Cart { for (o in zi) RandOperatiune(o, e, d.areDocument(o.id), dublata = o.id in dublate) { d.deAratat = o.id } }
+            val pal = cul.pal
+            Cart { for (o in zi) RandOperatiune(o, e, d.areDocument(o.id), dublata = o.id in dublate, m = if (o.id == cautata) Modifier.bringIntoViewRequester(langa).drawBehind { drawRect(pal, alpha = lumina.value) } else Modifier) { d.deAratat = o.id } }
         } }
     }
 }
 
 /** Un rând din registru. Atingerea deschide fișa operațiunii. */
-@Composable fun RandOperatiune(o: Operatiune, e: Evidenta, areDocument: Boolean, detaliuLung: String? = null, dublata: Boolean = false, apasa: () -> Unit) { val stornata = e.registru.esteStornata(o.id); val plus = o.fel.esteIncasare == (o.suma > Bani.zero)
+@Composable fun RandOperatiune(o: Operatiune, e: Evidenta, areDocument: Boolean, detaliuLung: String? = null, dublata: Boolean = false, m: Modifier = Modifier, apasa: () -> Unit) { val stornata = e.registru.esteStornata(o.id); val plus = o.fel.esteIncasare == (o.suma > Bani.zero)
     val lipsa = o.cereFactura && !stornata && !areDocument; val extern = o.termenD301?.takeIf { !stornata }
-    Rand(o.explicatie, detaliuLung ?: o.document.let { x -> val y = pescurt(o); if (y.isEmpty()) x else "$x, $y" }, (if (plus) "+" else "−") + o.suma.abs.text, ico = { Patrat(if (o.fel.esteIncasare) Icons.Outlined.Download else Icons.Outlined.Payments, if (o.fel.esteIncasare) 0 else 2, 40.dp) }, plus = plus, taiat = stornata, eticheta = "Vezi detaliile",
+    Rand(o.explicatie, detaliuLung ?: o.document.let { x -> val y = pescurt(o); if (y.isEmpty()) x else "$x, $y" }, (if (plus) "+" else "−") + o.suma.abs.text, m, ico = { Patrat(if (o.fel.esteIncasare) Icons.Outlined.Download else Icons.Outlined.Payments, if (o.fel.esteIncasare) 0 else 2, 40.dp) }, plus = plus, taiat = stornata, eticheta = "Vezi detaliile",
         sub2 = if (lipsa || extern != null || stornata || dublata) ({ Etichete { if (stornata) Et("Stornată"); if (dublata) Et("Pare pusă de două ori", 'o'); if (extern != null) Et("D301 până pe ${extern.zi} ${extern.lunaScurta}", 'a'); if (lipsa) Et("Lipsește factura", 'o') } }) else null, apasa = apasa)
 }
 /** Categoria în câteva litere, cât încape pe rând. */
@@ -104,6 +119,18 @@ private fun pescurt(o: Operatiune) = when (val f = o.fel) {
     is FelOperatiune.Cheltuiala -> (o.categorie?.scurta ?: "cheltuială") + when (val y = f.deducere) { Deducere.Integral -> ""; Deducere.ProtocolLimitat -> ", cu limită pe an"; Deducere.AutoMixt -> ", se scade jumătate"; is Deducere.ParteActivitate -> ", se scad ${y.procent}%" }
 }
 
+/** Fișa unei operațiuni, peste ecranul pe care e omul, cu tot ce se poate face din ea. */
+@Composable fun FisaOperatiunii(nav: NavHostController, id: Int?, erori: Erori, inchide: () -> Unit) {
+    val d = LocalDepozit.current; val e = d.evidenta ?: return; val c = LocalContext.current
+    var deStornat by remember { mutableStateOf<Operatiune?>(null) }
+    var deSters by remember { mutableStateOf<Operatiune?>(null) }
+    deStornat?.let { o -> Confirma("Stornezi operațiunea?", "${o.explicatie}, ${o.suma.text} lei. Se adaugă o înregistrare cu minus, la data de azi.", "Stornează", renunta = { deStornat = null }) { inchide(); erori.incearca { d.modifica { it.storneaza(o.id, d.azi, "corecție") } } } }
+    deSters?.let { o -> Confirma("Ștergi operațiunea?", "${o.explicatie}, ${o.suma.text} lei. Se șterge și documentul atașat.", "Șterge", renunta = { deSters = null }) { inchide(); erori.incearca { d.sterge(o.id) } } }
+    // Documentul ales pentru plata din fața ochilor se pune direct la ea.
+    var pentru by rememberSaveable { mutableIntStateOf(0) }
+    val culege = rememberCulege(erori) { b -> d.evidenta?.registru?.cu(pentru)?.let { d.ataseaza(c, it, b) } }
+    if (id != null) { val o = e.registru.cu(id); if (o == null) SideEffect(inchide) else Fisa(o, e, culege, { pentru = o.id }, inchide, { inchide(); nav.navigate("adauga/${o.id}") }, { deStornat = o }, { deSters = o }) { f -> erori.incearca { Export.deschide(c, f) } } }
+}
 /** Fișa unei operațiuni: ce e, ce lipsește și ce se poate face cu ea. */
 @Composable private fun Fisa(o: Operatiune, e: Evidenta, culege: Culege, tineMinte: () -> Unit, inchide: () -> Unit, modifica: () -> Unit, storneaza: () -> Unit, sterge: () -> Unit, vezi: (java.io.File) -> Unit) {
     val d = LocalDepozit.current; val r = e.registru; val stornata = r.esteStornata(o.id); val doc = d.document(o.id); val inc = o.fel.esteIncasare

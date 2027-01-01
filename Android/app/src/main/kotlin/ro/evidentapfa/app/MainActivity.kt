@@ -228,6 +228,9 @@ fun NavHostController.laFacturi(d: Depozit, fila: String) { d.filaFacturi = fila
     // Documentul primit se deschide imediat ce nu mai e altă adăugare în curs.
     LaunchedEffect(d.primit, laFile) { if (d.primit != null && laFile) { plus = false; nav.navigate("adauga/0?fel=plata") } }
     LaunchedEffect(d.ecranCerut, laFile) { d.ecranCerut?.let { e -> if (laFile) nav.navigate(e); if (laFile || ruta == e) d.ecranCerut = null } }
+    // Documentele noi se citesc pe rând, pe ascuns, după ce s-a liniștit sincronizarea. Fiecare o singură dată.
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    LaunchedEffect(d.versiuneDocumente) { delay(2_000); d.citiri.citeste(context, d) }
     if (plus) Plus({ plus = false }) { r -> plus = false; nav.navigate(if (d.cont.acces) r else "abonament") }
     Scaffold(containerColor = cul.fond, contentColor = cul.text, contentWindowInsets = WindowInsets(0), bottomBar = { if (cuBara) BaraDeJos(ruta, { plus = true }) { r -> if (ruta != "facturare") nav.fila(r) else if (r != "facturi" || !nav.popBackStack("facturi", false)) nav.sari(r) } }) { p ->
         NavHost(nav, "acasa", Modifier.padding(p).consumeWindowInsets(p)) {
@@ -237,6 +240,7 @@ fun NavHostController.laFacturi(d: Depozit, fila: String) { d.filaFacturi = fila
             composable("facturi") { FacturiEcran(nav) }
             composable("taxe") { TaxeEcran(nav) }
             composable("cautare") { CautareEcran(nav) }
+            composable("verificare") { VerificareEcran(nav) }
             composable("termene") { TermeneEcran(nav) }
             composable("adauga/{id}?fel={fel}") { AdaugaEcran(nav, id(it).toIntOrNull() ?: 0, id(it, "fel")) }
             composable("setari") { SetariEcran(nav) }

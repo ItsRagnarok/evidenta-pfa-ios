@@ -57,6 +57,8 @@ internal class Formular {
     var poza by mutableStateOf<ByteArray?>(null)
     var citeste by mutableStateOf(false)
     var citit by mutableStateOf(false)
+    /** Pe document, cumpărătorul e trecut cu CNP. */
+    var peCNP by mutableStateOf(false)
     /** Ce a ieșit din trecerea în lei; lipsește cât cursul nu a fost cerut până la capăt. */
     var curs by mutableStateOf<String?>(null)
     /** Suma de pe factură și moneda ei, când nu e în lei. */
@@ -142,7 +144,8 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
     var sterge by remember { mutableStateOf(false) }
     var renunta by remember { mutableStateOf(false) }
     var alegeDocument by remember { mutableStateOf(false) }
-    var ramas by remember { mutableStateOf<String?>(null) }
+    /** Ce nu a mers după ce operațiunea s-a salvat deja și unde mergem după ce omul citește. */
+    var ramas by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var trimite by remember { mutableStateOf(false) }
 
     /** Trece suma din valută în lei la cursul BNR din ziua plății și ia, pentru D301, cursul dinaintea facturii. Nu atinge o sumă scrisă de tine. */
@@ -161,11 +164,11 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
     }
     fun reiaCursul() { if (f.valuta != null) lucru.launch { converteste() } }
     fun proceseaza(x: ByteArray) {
-        f.poza = x; f.citeste = true
+        f.poza = x; f.citeste = true; f.peCNP = false
         lucru.launch {
             val citit = try { CititorBon.citeste(c, x) } catch (y: CancellationException) { throw y } catch (y: Exception) { android.util.Log.w("EvidentaPFA", "citirea documentului", y); null }
             val b = citit ?: BonCitit()
-            f.citeste = false; f.citit = b.total != null
+            f.citeste = false; f.citit = b.total != null; f.peCNP = b.peCNP
             b.furnizor?.let { if (f.explicatie.isEmpty() || f.explicatie == f.explicatieAuto) { f.explicatie = it; f.explicatieAuto = it } }
             b.numar?.let { if (f.document.isEmpty() || f.document == f.documentAuto) { f.document = it; f.documentAuto = it } }
             // La modificare păstrăm data deja verificată.
@@ -214,7 +217,20 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
     if (renunta) Confirma("Renunți la modificări?", "Ce ai completat nu se salvează.", "Renunță la ele", renunta = { renunta = false }) { nav.popBackStack() }
     if (sterge && veche != null) Confirma("Ștergi operațiunea?", "Se șterge și documentul atașat. Nu se poate recupera.", "Șterge", renunta = { sterge = false }) { if (erori.incearca { d.sterge(veche.id) }) nav.popBackStack() }
 
-    val dublura = e.registru.dublura(f.plata, f.document, f.explicatie, f.bani, f.data, veche?.id); var dublata by remember { mutableStateOf<Dublura?>(null) }
+    val dublura = e.registru.dublura(f.plata, f.document, f.explicatie, f.bani, f.data, veche?.id); var dublata by remember { mutableStateOf<Dublura?>(null) }; var deMutat by remember { mutableStateOf<Dublura?>(null) }
+    /** Operațiunea e în registru. Urmează documentul, semnul de pe factura din SPV și cel de pe factura emisă, apoi [apoi]. */
+    fun incheie(id: Int, facuta: String, cuDocument: Boolean = true, apoi: () -> Unit) {
+        val x = f.poza; var necaz: String? = null
+        if (f.plata && cuDocument && x != null) try { d.salveazaDocument(x, id) } catch (_: Exception) { necaz = "Plata a fost $facuta, dar documentul nu s-a salvat. Păstrează originalul." }
+        // Plata e salvată pe telefon; semnul „la cheltuieli” se pune pe server, fără să țină ecranul pe loc.
+        f.primita?.takeIf { f.plata }?.let { pr -> kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { try { d.cont.api("POST", "/primite/${pr.id}", corp("stare" to "folosita")) } catch (_: java.io.IOException) { } } }
+        // Încasarea e în registru; acum se trece și pe factura ei. Dacă nu merge, omul află, iar plata așteaptă pe factură.
+        val fa = f.factura
+        if (!f.plata && fa != null && f.esteVenit && f.bani <= fa.rest && f.document.trim() == fa.document) lucru.launch { trimite = true; val m = withContext(NonCancellable) { d.marcheaza(listOf(IncasareOblio(fa.serie, fa.numar, f.data, f.bani, f.mod, fa.document))) }
+            withContext(kotlinx.coroutines.Dispatchers.Main) { if (m == null) apoi() else { f.suma = ""; f.document = ""; f.explicatie = ""; ramas = m to apoi; trimite = false } } }
+        else if (necaz != null) { f.poza = null; f.suma = ""; ramas = necaz to apoi }   // formularul se golește, ca plata să nu intre încă o dată
+        else apoi()
+    }
     fun salveaza(oricum: Boolean = false) {
         if (!oricum && veche == null && dublura != null && dublura.fel != Dublura.Fel.altaSuma) { dublata = dublura; return }
         val p = if (f.categorie.cereProcent) f.procent else 100
@@ -232,20 +248,17 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
                 nou = i; r
             }
         }) return
-        d.lunaRegistru = f.data.an * 12 + f.data.luna - 1   // registrul se deschide unde se vede ce s-a salvat
-        val x = f.poza
-        if (f.plata && x != null) try { d.salveazaDocument(x, nou) } catch (_: Exception) { f.poza = null; f.suma = ""; erori.text = "Plata a fost salvată în registru, dar documentul nu. Păstrează originalul."; return }
-        val pr = f.primita
-        // Plata e salvată pe telefon; semnul „la cheltuieli” se pune pe server, fără să țină ecranul pe loc.
-        if (pr != null && f.plata) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { try { d.cont.api("POST", "/primite/${pr.id}", corp("stare" to "folosita")) } catch (_: java.io.IOException) { } }
-        // Încasarea e în registru; acum se trece și pe factura ei. Dacă nu merge, omul află, iar plata așteaptă pe factură.
-        val fa = f.factura
-        if (!f.plata && fa != null && f.esteVenit && f.bani <= fa.rest && f.document.trim() == fa.document) lucru.launch { trimite = true; val m = withContext(NonCancellable) { d.marcheaza(listOf(IncasareOblio(fa.serie, fa.numar, f.data, f.bani, f.mod, fa.document))) }; if (m == null) nav.popBackStack() else { f.suma = ""; f.document = ""; f.explicatie = ""; ramas = m; trimite = false } }
+        d.evidentiaza(nou)   // registrul se deschide unde se vede ce s-a salvat
         // O operațiune nouă se vede imediat în registru. La modificare și la facturile din SPV rămâi unde erai.
-        else if (veche == null && pr == null) nav.sari("registru") else nav.popBackStack()
+        incheie(nou, "salvată în registru") { if (veche == null && f.primita == null) nav.sari("registru") else nav.popBackStack() }
     }
-    dublata?.let { x -> Alegere(x.titlu, x.text, listOfNotNull("Arată-mi-o" to { nav.laOperatiune(d, x.operatiune) }, if (x.fel == Dublura.Fel.altaZi) x.butonAlta to { salveaza(true) } else null)) { dublata = null } }
-    ramas?.let { m -> Mesaj(m) { ramas = null; nav.popBackStack() } }
+    /** Plata era deja în registru, cu altă zi: se mută pe ziua de acum, primește documentul dacă nu are unul și i se deschide fișa. */
+    fun muta(x: Dublura) { val o = x.operatiune; val faraDocument = !d.areDocument(o.id); if (erori.incearca { d.repara(Reparatie.Muta(o.id, f.data)) }) incheie(o.id, "mutată", faraDocument) { d.evidenta?.registru?.cu(o.id)?.let { nav.laOperatiune(d, it) } } }
+    dublata?.let { x -> val o = x.operatiune; val buton = x.butonMuta(f.data)
+        // Dacă e chiar în ziua asta și diferă doar numele, nu e nimic de mutat.
+        Alegere(x.titlu, x.text, listOfNotNull(if (x.fel == Dublura.Fel.altaZi && o.data != f.data) buton to { if (e.atentie(Reparatie.Muta(o.id, f.data), d.azi) != null) deMutat = x else muta(x) } else null, "Arată-mi-o" to { nav.laOperatiune(d, o) }, if (x.fel == Dublura.Fel.altaZi) x.butonAlta to { salveaza(true) } else null)) { dublata = null } }
+    deMutat?.let { x -> Confirma(if (f.plata) "Muți plata?" else "Muți încasarea?", e.atentie(Reparatie.Muta(x.operatiune.id, f.data), d.azi).orEmpty(), x.butonMuta(f.data), false, { deMutat = null }) { muta(x) } }
+    ramas?.let { (m, apoi) -> Mesaj(m) { ramas = null; apoi() } }
 
     if (alegeDocument) Foaie({ alegeDocument = false }) { H2("Documentul plății"); Cart { @Composable fun r(t: String, s: String, i: androidx.compose.ui.graphics.vector.ImageVector, g: () -> Unit) = Rand(t, s, ico = { Patrat(i, s = 40.dp) }, sageata = true) { alegeDocument = false; g() }
         r("Fotografiază", "Bonul se îndreaptă singur", Icons.Outlined.PhotoCamera, culege.scaneaza); r("Din fișiere", "PDF sau poză", Icons.Outlined.Folder, culege.fisier); r("Din poze", "O poză făcută deja", Icons.Outlined.Image, culege.poza) } }
@@ -262,6 +275,7 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
                 else { Column(Modifier.weight(1f)) { T(if (f.poza == null) "Are document" else if (f.citit) "Bon citit" else "Document atașat", gros = 700); T(if (f.poza == null) "Dacă alegi altul, îl înlocuiește" else if (f.citit) "Verifică datele de mai jos" else "Nu am putut citi suma, scrie-o tu", marime = 14) }; Buton("Schimbă", null, 'a', inalt = 44.dp, marime = 14.5, margini = 15.dp) { alegeDocument = true } }
             } else Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cul.pal).clickable(role = Role.Button) { alegeDocument = true }.padding(14.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(13.dp), Alignment.CenterVertically) { Patrat(Icons.Outlined.PhotoCamera, s = 46.dp, fond = cul.card, c = cul.prim); Column(Modifier.weight(1f)) { T("Pune bonul sau factura", gros = 700); T("Poză sau PDF. Se completează singur.", marime = 14) }; Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp)) }
         }
+        if (f.plata && f.peCNP) item { Atentie("Factura e pe CNP, nu pe activitate. Cere-i furnizorului una cu CUI-ul tău.") }
         item { SumaCamp("Suma, lei", f.suma, if (f.plata) cul.text else cul.prim) { f.suma = it } }
         // La produse nu se trece nimic în D301, deci nici valuta nu contează.
         val avertisment = if (f.cuFactura && !f.iaCursul && f.bani > Bani.zero) f.straina()?.avertisment else null

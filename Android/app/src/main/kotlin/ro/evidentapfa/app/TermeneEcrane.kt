@@ -75,7 +75,8 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
     val d = LocalDepozit.current
     val e = d.evidenta ?: return
     // Nu din lista de afișat: un termen trecut iese din ea imediat ce e bifat.
-    val t = remember(cheie) { (e.termene(d.azi.an - 1) + e.termene(d.azi.an)).firstOrNull { it.cheie == cheie } }
+    // Din verificare se poate deschide și declarația unui an mai vechi.
+    val t = remember(cheie) { val an = Zi.iso(cheie.substringAfter('-'))?.an ?: d.azi.an; (an - 1..an).flatMap { e.termene(it) }.firstOrNull { it.cheie == cheie } }
     val c = LocalContext.current
     val erori = rememberErori()
     if (t == null) { Ecran("Termen", { nav.inapoi() }) { item { Gol(Icons.Outlined.Event, "Termenul nu mai este în listă", "Vezi termenele care urmează în Termene.") } }; return }

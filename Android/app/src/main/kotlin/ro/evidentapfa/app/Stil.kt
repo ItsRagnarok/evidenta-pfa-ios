@@ -9,6 +9,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -139,7 +140,7 @@ private val sus: WindowInsets @Composable get() = WindowInsets.safeDrawing.only(
 @Composable fun Jos(m: Modifier = Modifier, continut: @Composable RowScope.() -> Unit) = Column(m.fillMaxWidth().background(cul.card)) { HorizontalDivider(color = cul.linie); Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 14.dp).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)), Arrangement.spacedBy(10.dp), Alignment.CenterVertically, continut) }
 
 /** Un ecran: antet, conținut care curge și, dacă e nevoie, bara cu butonul principal. Fără [inapoi] e unul din cele patru de bază, cu titlu mare. */
-@Composable fun Ecran(titlu: String, inapoi: (() -> Unit)? = null, sub: String? = null, act: @Composable RowScope.() -> Unit = {}, jos: (@Composable RowScope.() -> Unit)? = null, bara: (@Composable () -> Unit)? = null, sus: (@Composable () -> Unit)? = null, intre: Dp = 14.dp, continut: LazyListScope.() -> Unit) = Column(Modifier.fillMaxSize().background(cul.fond).windowInsetsPadding(ro.evidentapfa.app.sus).imePadding()) {
+@Composable fun Ecran(titlu: String, inapoi: (() -> Unit)? = null, sub: String? = null, act: @Composable RowScope.() -> Unit = {}, jos: (@Composable RowScope.() -> Unit)? = null, bara: (@Composable () -> Unit)? = null, sus: (@Composable () -> Unit)? = null, intre: Dp = 14.dp, lista: LazyListState = rememberLazyListState(), continut: LazyListScope.() -> Unit) = Column(Modifier.fillMaxSize().background(cul.fond).windowInsetsPadding(ro.evidentapfa.app.sus).imePadding()) {
     if (inapoi == null) Row(Modifier.fillMaxWidth().padding(20.dp, 8.dp, 16.dp, 14.dp).heightIn(min = 44.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { T(titlu, Modifier.semantics { heading() }, 31, 850, rand = 1.08, strans = -.04, randuri = 1); if (sub != null) T(sub, Modifier.padding(top = 3.dp), 14.5, c = cul.stins) }; act()
     } else Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 14.dp).heightIn(min = 44.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -147,7 +148,7 @@ private val sus: WindowInsets @Composable get() = WindowInsets.safeDrawing.only(
         Column(Modifier.weight(1f)) { if (titlu.isNotEmpty()) T(titlu, Modifier.semantics { heading() }, 20, 800, rand = 1.15, strans = -.025, randuri = 2); if (sub != null) T(sub, marime = 13.5, c = cul.stins, randuri = 2) }; act()
     }
     sus?.invoke()
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), rememberLazyListState(), PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(intre)) { continut(); if (jos == null && bara == null) item { LocJos() } }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), lista, PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(intre)) { continut(); if (jos == null && bara == null) item { LocJos() } }
     if (jos != null) Jos(continut = jos) else bara?.invoke()
 }
 

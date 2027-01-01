@@ -2,6 +2,7 @@ package ro.evidentapfa.app
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,7 +15,7 @@ import ro.evidentapfa.core.*
 import java.io.File
 
 /** Ține evidența în memorie și o scrie pe telefon la fiecare modificare. dosar = null: doar în memorie, pentru teste. */
-class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private val seif: Seif?, val cont: Cont = Cont(null, ""), val oblio: ClientOblio = ClientOblio()) {
+class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private val seif: Seif?, val cont: Cont = Cont(null, ""), val oblio: ClientOblio = ClientOblio(), seifCitiri: Seif? = null) {
     var evidenta by mutableStateOf(evidenta); private set
     var eroareCitire by mutableStateOf<String?>(null); private set
     var azi by mutableStateOf(azi); private set
@@ -31,16 +32,23 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     var filaFacturi by mutableStateOf("emise")
     /** Luna din Registru, ca an * 12 + luna - 1, și operațiunea ale cărei detalii se arată. */
     var lunaRegistru by mutableIntStateOf(azi.an * 12 + azi.luna - 1); var deAratat by mutableStateOf<Int?>(null)
-    fun arata(o: Operatiune) { lunaRegistru = o.data.an * 12 + o.data.luna - 1; deAratat = o.id }
+    /** Operațiunea la care se derulează registrul și care se luminează o clipă. */
+    var deEvidentiat by mutableStateOf<Int?>(null)
+    /** Duce registrul la operațiune, fără să-i deschidă fișa. */
+    fun evidentiaza(id: Int) { val o = evidenta?.registru?.cu(id) ?: return; lunaRegistru = o.data.an * 12 + o.data.luna - 1; deEvidentiat = id }
+    fun arata(o: Operatiune) { evidentiaza(o.id); deAratat = o.id }
     /** Ecranul cerut de butonul dintr-un email. */
     var ecranCerut by mutableStateOf<String?>(null)
 
     private val fisier = dosar?.let { AtomicFile(File(it, "evidenta.json")) }
 
-    /** Salvează întâi pe disc; dacă scrierea eșuează, evidența din memorie rămâne cea veche. */
-    fun inlocuieste(noua: Evidenta) {
+    private fun cereAcces() {
         check(eroareCitire == null) { "Fișierul vechi nu poate fi citit." }
         if (!cont.acces) throw EroareCuMesaj("Contul este închis până la plată. Datele tale rămân în cont.")
+    }
+    /** Salvează întâi pe disc; dacă scrierea eșuează, evidența din memorie rămâne cea veche. */
+    fun inlocuieste(noua: Evidenta) {
+        cereAcces()
         fisier?.writeBytes(noua.json().encodeToByteArray())
         evidenta = noua
         cont.schimbat()
@@ -52,7 +60,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     // Documente atașate
     private val bonuri get() = dosar?.let { File(it, "bonuri") }
     /** Crește la fiecare document adăugat sau șters, ca listele să se redeseneze. */
-    private var versiuneDocumente by mutableIntStateOf(0)
+    var versiuneDocumente by mutableIntStateOf(0); private set
     fun document(id: Int): File? { versiuneDocumente; return bonuri?.let { d -> listOf("jpg", "pdf").map { File(d, "$id.$it") }.firstOrNull { it.exists() } } }
     fun areDocument(id: Int) = document(id) != null || cont.documentInCont(id)
     fun salveazaDocument(d: ByteArray, id: Int) { documentDinCont(d, id); cont.documentSchimbat(id) }
@@ -62,14 +70,35 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         val (tip, altul) = if (d.estePDF) "pdf" to "jpg" else "jpg" to "pdf"
         AtomicFile(File(dir, "$id.$tip")).writeBytes(d)
         File(dir, "$id.$altul").delete()
-        versiuneDocumente++
+        citiri.uita(id); versiuneDocumente++
     }
     /** Șterge operațiunea și documentul ei, în ordinea asta: dacă salvarea eșuează, nu se pierde nimic. */
-    fun sterge(id: Int) {
-        modifica { it.sterge(id) }
+    fun sterge(id: Int, cum: (Evidenta) -> Evidenta = { it.sterge(id) }) {
+        modifica(cum)
         if (document(id) != null) cont.documentSchimbat(id)
         bonuri?.let { d -> listOf("jpg", "pdf").forEach { File(d, "$id.$it").delete() } }
-        versiuneDocumente++
+        citiri.uita(id); versiuneDocumente++
+    }
+
+    // Verificarea registrului
+    val citiri = Citiri(seifCitiri)
+    /** Plățile ale căror documente se citesc: fără stornări și fără cele stornate. */
+    private val platiDeVerificat get() = evidenta?.registru?.operatiuni.orEmpty().let { l -> val s = l.mapNotNull { it.storneaza }.toSet(); l.filter { !it.fel.esteIncasare && it.storneaza == null && it.id !in s }.map { it.id } }
+    val platiCuDocument get() = platiDeVerificat.filter { document(it) != null }
+    /** Documentul lor e în cont, dar nu a coborât încă pe telefon. */
+    val platiDoarInCont get() = platiDeVerificat.filter { document(it) == null && cont.documentInCont(it) }
+    /** Ce e de văzut în registru, din toți anii. Se reface singur când se schimbă registrul, un document sau ce s-a citit din el. */
+    // „this”: fără el s-ar citi parametrii cu care a pornit clasa, nu starea de acum.
+    val probleme: List<Problema> by derivedStateOf { this.evidenta?.verifica(this.azi, citiri.bune, ::areDocument).orEmpty() }
+    /** Aceeași operațiune, rămasă în registru fără document, dacă cea ștearsă are unul pe telefon. */
+    fun primesteDocumentul(sters: Int): Int? { val r = evidenta?.registru ?: return null; val o = r.cu(sters) ?: return null; if (document(sters) == null) return null
+        return r.dublura(!o.fel.esteIncasare, o.document, o.explicatie, o.suma, o.data, sters)?.takeIf { it.fel != Dublura.Fel.altaSuma }?.operatiune?.id?.takeIf { !areDocument(it) } }
+    /** Face ce a ales omul. La ștergere, luna închisă se deschide și documentul pleacă odată cu operațiunea, dacă cea rămasă îl are pe al ei. */
+    fun repara(r: Reparatie) {
+        cereAcces(); if (r !is Reparatie.Sterge) return modifica { it.repara(r) }
+        val la = primesteDocumentul(r.id); val b = la?.let { document(r.id)?.readBytes() }
+        sterge(r.id) { it.repara(r) }
+        if (la != null && b != null) salveazaDocument(b, la)
     }
     /** Ce a șters singură din copii; se spune omului o dată. */
     var copiiSterse by mutableStateOf<String?>(null)
@@ -77,7 +106,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     fun curataCopiile() { if (!cont.acces || cont.previzualizare || cont.conflict != null) return
         val sterse = mutableListOf<Operatiune>(); for (o in evidenta?.registru?.copiiDeSters(::areDocument).orEmpty()) { try { sterge(o.id) } catch (_: Exception) { break }; sterse += o }
         if (sterse.isNotEmpty()) copiiSterse = textCopii(sterse) }
-    fun stergeDocumentele() { bonuri?.deleteRecursively(); versiuneDocumente++ }
+    fun stergeDocumentele() { bonuri?.deleteRecursively(); citiri.sterge(); versiuneDocumente++ }
 
     /** Aplicația poate rămâne deschisă în fundal zile la rând. */
     fun actualizeazaZiua() {
@@ -196,17 +225,17 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Golește telefonul. Dacă ceva nu se poate șterge, se oprește și registrul rămâne. */
     fun golesteTelefonul(context: Context?) {
         bonuri?.let { check(!it.exists() || it.deleteRecursively()) { "Documentele nu au putut fi șterse." } }
-        seif?.sterge()
+        seif?.sterge(); citiri.sterge()
         fisier?.let { it.delete(); check(!it.baseFile.exists()) { "Registrul nu a putut fi șters." } }
         context?.takeIf { !cont.previzualizare }?.let { Export.curata(it); Amintiri.anuleaza(it) }
-        golit++; primit = null; dinPrimita = null; categoriePrimita = null; dupaEmitere = null; pentruIncasare = null; pentruClient = null; ecranCerut = null; deAratat = null; filaFacturi = "emise"; lunaRegistru = azi.an * 12 + azi.luna - 1; uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; emise.clear(); primite = null; an = azi.an; versiuneDocumente++; evidenta = null
+        golit++; primit = null; dinPrimita = null; categoriePrimita = null; dupaEmitere = null; pentruIncasare = null; pentruClient = null; ecranCerut = null; deAratat = null; deEvidentiat = null; filaFacturi = "emise"; lunaRegistru = azi.an * 12 + azi.luna - 1; uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; emise.clear(); primite = null; an = azi.an; versiuneDocumente++; evidenta = null
     }
 
     companion object {
         /** Aplicația unui client, cu date inventate, doar în memorie. Nu atinge nimic din ce e pe telefon. */
         fun caClientul(j: org.json.JSONObject): Depozit { val azi = Zi.azi().let { if (it.zi < 12) it.plus(-it.zi) else it }   /* la început de lună exemplul ar fi gol */; return Depozit(Exemplu.evidenta(azi), azi, null, null, Cont.caClientul(j)) }
         fun dePeTelefon(c: Context): Depozit {
-            val d = Depozit(null, Zi.azi(), c.filesDir, Seif(c, "oblio"), Cont(c))
+            val d = Depozit(null, Zi.azi(), c.filesDir, Seif(c, "oblio"), Cont(c), seifCitiri = Seif(c, "citiri"))
             val f = AtomicFile(File(c.filesDir, "evidenta.json"))
             if (f.baseFile.exists() || File(c.filesDir, "evidenta.json.bak").exists())
                 try { d.evidenta = Evidenta.dinJson(f.readFully().decodeToString()) } catch (e: Exception) { d.eroareCitire = e.message ?: e.javaClass.simpleName }

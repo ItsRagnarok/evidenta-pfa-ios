@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.*
@@ -35,7 +36,7 @@ private class Gasit(val simbol: ImageVector, val titlu: String, val detaliu: Str
     fun scrise(b: Bani) = arrayOf(b.text, b.text.replace(".", ""))
     fun du(r: String) = nav.du(if (d.cont.acces) r else "abonament")
     val ecrane = listOf(Gasit(Icons.AutoMirrored.Outlined.NoteAdd, "Factură nouă", "") { du("docnou/0") }, Gasit(Icons.Outlined.Download, "Încasare nouă", "") { du("adauga/0?fel=incasare") }, Gasit(Icons.Outlined.Payments, "Plată nouă", "") { du("adauga/0?fel=plata") }, Gasit(Icons.Outlined.AccountBalance, "Extras bancar", "") { du("extras") }, Gasit(Icons.Outlined.Percent, "Declarația unică", "") { nav.du("declaratie/${d.an}") }, Gasit(Icons.Outlined.CalendarMonth, "Termene", "") { nav.du("termene") },
-        Gasit(Icons.AutoMirrored.Outlined.List, "Registru", "") { nav.sari("registru") }, Gasit(Icons.Outlined.CompareArrows, "Facturi și plăți", "") { nav.laFacturi(d, "plati") }, Gasit(Icons.Outlined.Percent, "Taxe", "") { nav.sari("taxe") }, Gasit(Icons.Outlined.Download, "Import din Oblio", "") { du("oblio") }, Gasit(Icons.Outlined.Description, "Clienți, produse și setările facturilor", "") { nav.du("facturare") }, Gasit(Icons.Outlined.Settings, "Setări", "") { nav.du("setari") }, Gasit(Icons.Outlined.CreditCard, "Abonament", "") { nav.du("abonament") })
+        Gasit(Icons.AutoMirrored.Outlined.List, "Registru", "") { nav.sari("registru") }, Gasit(Icons.Outlined.CompareArrows, "Facturi și plăți", "") { nav.laFacturi(d, "plati") }, Gasit(Icons.Outlined.Percent, "Taxe", "") { nav.sari("taxe") }, Gasit(Icons.Outlined.Download, "Import din Oblio", "") { du("oblio") }, Gasit(Icons.Outlined.Description, "Clienți, produse și setările facturilor", "") { nav.du("facturare") }, Gasit(Icons.Outlined.Settings, "Setări", "") { nav.du("setari") }, Gasit(Icons.Outlined.CreditCard, "Abonament", "") { nav.du("abonament") }, Gasit(Icons.AutoMirrored.Outlined.FactCheck, "Verifică registrul", "") { nav.du("verificare") })
     val g: List<Pair<String, List<Gasit>>> = if (c.length < 2) listOf("Mergi la" to ecrane.take(6)) else { val cl = clienti.filter { are(it.nume, it.cui, it.oras) }.take(3)
         // Facturile din Oblio și cele neplătite se știu și fără server.
         val stiute = facturi.map { it.document }.toSet(); val dat = d.deIncasat.filter { it.document !in stiute && are(it.document, it.client, *scrise(it.rest)) }
