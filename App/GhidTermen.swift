@@ -102,16 +102,7 @@ struct GhidTermen: View {
                 "Compară totalul calculat de formular cu cel din aplicație. Dacă diferă cu mai mult de câțiva lei, nu trimite până nu afli de ce.",
                 "Trimite declarația, apoi descarcă recipisa din Mesaje. Declarația e depusă doar dacă recipisa nu are erori.",
                 "Plătește suma până la termen, de exemplu pe ghiseul.ro, cu cardul, și păstrează dovada."]
-        case .d301: return [
-            "Fă-o de pe calculator. Îți trebuie semnătură electronică înregistrată la ANAF.",
-            "Deschide formularul 301 în Adobe Reader, nu în browser. Pune luna, CUI-ul fără RO și bifa „persoane care nu sunt înregistrate în scopuri de TVA”. Dacă ai cod special de TVA, pune codul și bifa pentru art. 317.",
-            "Copiază valorile din aplicație. Validează, semnează și trimite fișierul pe e-guvernare.ro.",
-            "Verifică recipisa să nu aibă erori. Plătește în contul de TVA al administrației tale financiare, nu în contul unic."]
-        case .d390: return [
-            "Fă-o de pe calculator, odată cu D301. Îți trebuie codul special de TVA.",
-            "Deschide formularul 390 în Adobe Reader, nu în browser. Pune luna și codul special.",
-            "Pentru fiecare furnizor din UE alege tipul „S” și pune țara, codul lui de TVA de pe factură și baza din D301.",
-            "Validează, semnează și trimite fișierul pe e-guvernare.ro. Păstrează recipisa."]
+        case .d301, .d390: return termen.pasiTVA!.map(\.text)
         case .d204: return [
             "O depune membrul desemnat, în numele întreprinderii familiale sau al asocierii.",
             "Trece venitul net pe an și partea fiecărui membru, după acordul de constituire sau contractul de asociere.",

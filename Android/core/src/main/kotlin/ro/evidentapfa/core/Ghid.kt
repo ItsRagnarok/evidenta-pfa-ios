@@ -4,7 +4,7 @@ package ro.evidentapfa.core
 
 val Termen.Fel.titlu get() = when (this) {
     Termen.Fel.d212 -> "Declarația unică și plata"; Termen.Fel.inventar -> "Inventar la final de an"; Termen.Fel.evidentaFiscala -> "Registrul de evidență fiscală"
-    Termen.Fel.d301 -> "D301, TVA pentru servicii externe"; Termen.Fel.d390 -> "D390, achiziții din UE"; Termen.Fel.d204 -> "D204, împărțirea venitului"
+    Termen.Fel.d301 -> TexteTVA.D301; Termen.Fel.d390 -> TexteTVA.D390; Termen.Fel.d204 -> "D204, împărțirea venitului"
 }
 val Termen.Fel.scurt get() = when (this) { Termen.Fel.d212 -> "Declarația unică"; Termen.Fel.inventar -> "Inventar"; Termen.Fel.evidentaFiscala -> "Evidență fiscală"; Termen.Fel.d301 -> "D301"; Termen.Fel.d390 -> "D390"; Termen.Fel.d204 -> "D204" }
 val Termen.Fel.detaliu get() = when (this) {
@@ -14,16 +14,13 @@ val Termen.Fel.detaliu get() = when (this) {
 
 /** Anul de venit la care se referă termenul. */
 val Termen.anulVenitului get() = if (fel == Termen.Fel.inventar) data.an else data.an - 1
-val Termen.explicatie: String get() {
-    val luna = lunaDeclarata.let { (a, l) -> "${Zi.luni[l - 1]} $a" }
-    return when (fel) {
-        Termen.Fel.inventar -> "Scrii ce are activitatea ta la 31 decembrie: bani, bunuri, facturi neîncasate și neplătite. Semnezi documentul și îl păstrezi. Nu se trimite la ANAF."
-        Termen.Fel.evidentaFiscala -> "Un tabel cu totalul veniturilor și al cheltuielilor pe an. Aplicația îl face singură. Îl păstrezi, nu se trimite la ANAF."
-        Termen.Fel.d212 -> "Declari cât ai câștigat și plătești impozitul, CAS și CASS. Se depune gratuit, online, din contul tău SPV."
-        Termen.Fel.d301 -> "În $luna ai cumpărat servicii de la firme din străinătate. TVA-ul românesc pentru ele îl plătești tu, la ANAF, chiar dacă nu ești plătitor de TVA."
-        Termen.Fel.d390 -> "Raportezi firmele din UE de la care ai cumpărat servicii în $luna. Nu plătești nimic pentru ea, merge împreună cu D301."
-        Termen.Fel.d204 -> "Declari venitul întreprinderii familiale sau al asocierii și cum se împarte între membri."
-}
+val Termen.explicatie: String get() = when (fel) {
+    Termen.Fel.inventar -> "Scrii ce are activitatea ta la 31 decembrie: bani, bunuri, facturi neîncasate și neplătite. Semnezi documentul și îl păstrezi. Nu se trimite la ANAF."
+    Termen.Fel.evidentaFiscala -> "Un tabel cu totalul veniturilor și al cheltuielilor pe an. Aplicația îl face singură. Îl păstrezi, nu se trimite la ANAF."
+    Termen.Fel.d212 -> "Declari cât ai câștigat și plătești impozitul, CAS și CASS. Se depune gratuit, online, din contul tău SPV."
+    Termen.Fel.d301 -> "TVA pentru ce ai cumpărat din străinătate. Îl plătești chiar dacă nu ești plătitor de TVA."
+    Termen.Fel.d390 -> "Spui la ANAF ce ai cumpărat din UE. Nu plătești nimic."
+    Termen.Fel.d204 -> "Declari venitul întreprinderii familiale sau al asocierii și cum se împarte între membri."
 }
 /** Ce are de făcut omul, în ordine. */
 fun Termen.pasi(e: Evidenta): List<String> {
@@ -40,16 +37,7 @@ fun Termen.pasi(e: Evidenta): List<String> {
         if (ReguliFiscale.pentru(an)?.let { e.salarii(an) >= it.salarii(6) } == true) "La CASS, bifează că ai avut venituri din salarii de cel puțin 6 salarii minime. Altfel ți se cere și completarea până la minim." else null,
         "Compară totalul calculat de formular cu cel din aplicație. Dacă diferă cu mai mult de câțiva lei, nu trimite până nu afli de ce.",
         "Trimite declarația, apoi descarcă recipisa din Mesaje. Declarația e depusă doar dacă recipisa nu are erori.", "Plătește suma până la termen, de exemplu pe ghiseul.ro, cu cardul, și păstrează dovada.")
-    Termen.Fel.d301 -> listOf(
-        "Fă-o de pe calculator. Îți trebuie semnătură electronică înregistrată la ANAF.",
-        "Deschide formularul 301 în Adobe Reader, nu în browser. Pune luna, CUI-ul fără RO și bifa „persoane care nu sunt înregistrate în scopuri de TVA”. Dacă ai cod special de TVA, pune codul și bifa pentru art. 317.",
-        "Copiază valorile din aplicație. Validează, semnează și trimite fișierul pe e-guvernare.ro.",
-        "Verifică recipisa să nu aibă erori. Plătește în contul de TVA al administrației tale financiare, nu în contul unic.")
-    Termen.Fel.d390 -> listOf(
-        "Fă-o de pe calculator, odată cu D301. Îți trebuie codul special de TVA.",
-        "Deschide formularul 390 în Adobe Reader, nu în browser. Pune luna și codul special.",
-        "Pentru fiecare furnizor din UE alege tipul „S” și pune țara, codul lui de TVA de pe factură și baza din D301.",
-        "Validează, semnează și trimite fișierul pe e-guvernare.ro. Păstrează recipisa.")
+    Termen.Fel.d301, Termen.Fel.d390 -> pasiTVA!!.map { it.text }
     Termen.Fel.d204 -> listOf("O depune membrul desemnat, în numele întreprinderii familiale sau al asocierii.", "Trece venitul net pe an și partea fiecărui membru, după acordul de constituire sau contractul de asociere.", "Fiecare membru își declară apoi partea în Declarația unică.", "Pune procentul tău în Setări. Aplicația calculează apoi taxele doar pentru partea ta.")
 }
 }
@@ -59,7 +47,6 @@ val Termen.linkuri: List<LinkGhid> get() = when (fel) {
     Termen.Fel.d301 -> listOf(CumFac.formular("301"), CumFac.formular("700"), CumFac.spv); Termen.Fel.d390 -> listOf(CumFac.formular("390"), CumFac.spv); Termen.Fel.d204 -> listOf(CumFac.spv)
 }
 val Termen.nota: String? get() { val an = anulVenitului; return when (fel) {
-    Termen.Fel.d301 -> "Dacă pe factură e deja TVA, tot plătești aici. Nu e clar dacă și pentru TVA-ul furnizorului, așa că întreabă ANAF înainte de termen."
     Termen.Fel.d212 -> "Sumele sunt estimări. Formularul pentru $an se publică la începutul lui ${an + 1} și poate arăta puțin diferit."
     else -> null
 } }
@@ -137,12 +124,12 @@ object CumFac {
                 "Durata o iei din catalogul oficial, HG 2139/2004. La calculatoare e de 2 până la 4 ani.",
                 "Aplicația calculează singură partea fiecărui an și trece bunul în inventar."),
                 sursa = "Codul fiscal, art. 28; OUG 8/2026; HG 2139/2004", doarReal = true),
-            Subiect(id = "strain", titlu = "Cumpăr din străinătate", cand = "Declari și plătești până pe 25 a lunii următoare.", pasi = listOf(
+            Subiect(id = "strain", titlu = "Cumpăr din străinătate", cand = "La servicii și abonamente. Declari și plătești până pe 25 a lunii următoare.", pasi = listOf(
                 "Furnizor din UE: ceri codul special de TVA prin formularul 700, înainte de prima achiziție. Nu te face plătitor de TVA.",
                 "Dai codul furnizorului, ca să primești factura fără TVA.",
                 "Depui D301, plătești 21% TVA și depui D390.",
                 "Furnizor din afara UE, de exemplu SUA: depui doar D301, pe CUI, și plătești 21% TVA.",
-                "În aplicație alege „Furnizor din: UE” sau „Afara UE”. Termenele și sumele apar singure."),
+                "În aplicație alege „Furnizor din: UE” sau „Afara UE”. Termenele și sumele apar singure. La produse regula e alta, deci nu apar."),
                 atentie = "Contează unde e firma de pe factură, nu codul de TVA afișat. Un cod care începe cu EU aparține unei firme din afara UE.",
                 sursa = "ANAF, decontul special D301; Codul fiscal, art. 307 și 317", linkuri = listOf(formular("700"), formular("301"), formular("390"))),
         )),

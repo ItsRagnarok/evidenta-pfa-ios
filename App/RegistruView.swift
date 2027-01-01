@@ -143,11 +143,6 @@ extension Operatiune {
         }
     }
     private var numeCategorie: String { let n = categorie?.nume ?? "plată"; return n.hasPrefix("CAS") ? n : n.prefix(1).lowercased() + n.dropFirst() }
-    /// Până când se declară serviciul cumpărat din străinătate.
-    var termenD301: Zi? {
-        guard origine != .romania, storneaza == nil else { return nil }
-        return (data.luna == 12 ? Zi(data.an + 1, 1, 25) : Zi(data.an, data.luna + 1, 25)).mutatInZiLucratoare
-    }
 }
 
 struct RandOperatiune: View {

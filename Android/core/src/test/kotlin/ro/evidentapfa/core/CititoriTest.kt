@@ -6,7 +6,7 @@ class BonTest {
     private fun b(vararg l: String) = BonCitit.dinLinii(l.toList())
     @Test fun bon() {
         val b = b("PETROL VEST SRL", "CIF: RO1590082", "MOTORINA 280,00", "SUBTOTAL 281,00", "TOTAL TVA 48,60", "TOTAL LEI 280,00", "CIF CLIENT: 14399840", "DATA: 17-12-2026 ORA: 10:22")
-        assertEquals(BonCitit("PETROL VEST SRL", "RO1590082", null, lei(280), Zi(2026, 12, 17)), b); assertNull(b("ceva", "99-99-2026").data)
+        assertEquals(BonCitit("PETROL VEST SRL", "RO1590082", null, lei(280), Zi(2026, 12, 17), tva = Bani(4_860)), b); assertNull(b("ceva", "99-99-2026").data)
         val f = BonCitit.dinFragmente(listOf(Fragment("1.045,20", .8, .502, .02), Fragment("TOTAL", .1, .5, .02), Fragment("Magazin SRL", .3, .1, .02)))
         assertEquals(Bani(104_520), f.total); assertEquals("Magazin SRL", f.furnizor)
     }
@@ -14,7 +14,24 @@ class BonTest {
         val b = b("23:05 5G", "X Invoice-AB12CD34-0007.pdf", "Invoice AI", "Invoice number AB12CD34-0007", "Date of issue November 23, 2026", "Date due December 1, 2026", "Exemplu Ireland, Limited Bill to", "6th Floor, Example House Ana",
             "Ireland ana@exemplu.ro", "support@exemplu.com RO TIN 12345674", "IE VAT IE1234567AB", "€6.05 due November 23, 2026", "Description Qty Unit price Tax Amount", "Prepaid usage 1 €5.00 21% €5.00", "Subtotal €5.00", "Total excluding tax €5.00",
             "VAT - Romania (21% on €5.00) €1.05", "Total €6.05", "Amount due €6.05")
-        assertEquals(listOf<Any?>("Exemplu Ireland, Limited", "AB12CD34-0007", Bani(605), "EUR", Zi(2026, 11, 23), Origine.ue), listOf(b.furnizor, b.numar, b.total, b.moneda, b.data, b.origine))
+        assertEquals(listOf<Any?>("Exemplu Ireland, Limited", "AB12CD34-0007", Bani(605), "EUR", Zi(2026, 11, 23), Origine.ue, Bani(105)), listOf(b.furnizor, b.numar, b.total, b.moneda, b.data, b.origine, b.tva))
+    }
+    /** Aceleași rânduri ca în FacturaTests din Swift. */
+    @Test fun tvaulDePeFactura() {
+        fun tva(vararg l: String) = b("Exemplu Ltd", *l).tva?.valoare
+        for ((l, t) in listOf(
+            listOf("VAT - Romania (21% on €100.00) €21.00", "Total €121.00") to 2_100L, listOf("MwSt. 19% 19,00 EUR", "Total 119,00 EUR") to 1_900L, listOf("19% USt 19,00", "Total 119,00 EUR") to 1_900L, listOf("IVA 22% 22,00", "Total 122,00 EUR") to 2_200L,
+            listOf("BTW 21% 21,00", "Total 121,00 EUR") to 2_100L, listOf("GST 10.00", "Total 110.00 USD") to 1_000L, listOf("Sales tax $1.60", "Total $21.60") to 160L, listOf("Taxes 8.00", "Total $108.00") to 800L, listOf("TVA 21% 21,00", "Total 121,00") to 2_100L,
+            listOf("Net 100.00 VAT 21.00", "Total 121.00 EUR") to 2_100L, listOf("VAT 19% 100.00 19.00 119.00", "Total 119.00 EUR") to 1_900L, listOf("VAT (21%)", "€21.00", "Total €121.00") to 2_100L,
+            listOf("VAT included 21.00", "Total €121.00") to 2_100L, listOf("Total €121.00", "Includes VAT of €21.00") to 2_100L, listOf("VAT 27% 27.00", "Total 127.00 EUR") to 2_700L,
+            listOf("VAT 19% 19.00", "VAT 7% 7.00", "Total VAT 26.00", "Total 226.00 EUR") to 2_600L, listOf("VAT €21.00 (RON 107.10)", "Total €121.00") to 2_100L)) assertEquals(t, tva(*l.toTypedArray()), "$l")
+        for (l in listOf("VAT 0% 0.00", "VAT number IE 1234567.10", "VAT 21.00%", "VAT 21%", "Total excl. VAT 10.00", "Hosting incl. VAT 12.10", "Tax invoice 20.10", "Tax date 16.12.2026", "Taxi 12.00", "VAT 28.00", "VAT RON 20.00", "VAT 19% 19.00\nVAT 7% 7.00", "VAT 21.00\nReverse charge", "Reverse-charge: VAT 21.00"))
+            assertNull(tva(*l.split("\n").toTypedArray(), "Total €121.00"), l)
+        assertNull(tva("VAT 21.00"))
+    }
+    @Test fun totalulCuTVA() {
+        for ((l, t) in listOf(listOf("Total (incl. VAT) €121.00") to 12_100L, listOf("Total 100,00", "MwSt 19,00", "Total inkl. MwSt 119,00 EUR") to 11_900L, listOf("TOTAL (TVA inclus) 121,00") to 12_100L, listOf("Total cu TVA 121,00") to 12_100L, listOf("Total incl. VAT", "€121.00") to 12_100L,
+            listOf("Subtotal incl. VAT 50.00", "Total 60.00") to 6_000L, listOf("Total excl. VAT 100.00", "Total 121.00") to 12_100L, listOf("Total VAT 21.00", "Total 121.00") to 12_100L, listOf("Total incl. VAT 121.00", "Amount due 21.00") to 2_100L)) assertEquals(t, b(*l.toTypedArray()).total?.valoare, "$l")
     }
     @Test fun facturaSUA() {
         val b = b("Receipt", "Receipt number 2211-9988", "Date paid Dec 3, 2026", "Example Labs, LLC", "United States", "EU372000000", "Amount paid $1,210.00")

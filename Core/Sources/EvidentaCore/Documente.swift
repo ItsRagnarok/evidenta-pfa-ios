@@ -57,11 +57,9 @@ extension Evidenta {
         return r
     }
 
-    /// Serviciile din străinătate plătite într-o lună, fără cele stornate.
+    /// Serviciile din străinătate care se declară pentru o lună, fără cele stornate.
     public func achizitiiExterne(an: Int, luna: Int, doarUE: Bool = false) -> [Operatiune] {
-        registru.cronologic(an: an, luna: luna).filter {
-            !$0.fel.esteIncasare && $0.origine != .romania && (!doarUE || $0.origine == .ue) && $0.storneaza == nil && !registru.esteStornata($0.id)
-        }
+        deDeclarat.filter { ($0.ziuaTVA.an, $0.ziuaTVA.luna) == (an, luna) && (!doarUE || $0.origine == .ue) }.sorted { ($0.ziuaFacturii, $0.id) < ($1.ziuaFacturii, $1.id) }
     }
     /// Cât ar trebui să fie în bancă și în casă după registru, de comparat cu extrasul.
     public func soldDinRegistru(pana zi: Zi) -> Total {
