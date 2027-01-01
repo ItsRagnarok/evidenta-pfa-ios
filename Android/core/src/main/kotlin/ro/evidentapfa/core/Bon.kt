@@ -26,6 +26,10 @@ data class BonCitit(
     val origine: Origine? = null,
     /** TVA-ul pus de furnizor, în moneda totalului; null dacă nu e clar. Se folosește doar la furnizorii din străinătate. */
     val tva: Bani? = null,
+    /** Ziua plății, când scrie pe document: „Achitată la 2027-01-01”. Registrul se ține după ea, nu după data facturii. */
+    val platita: Zi? = null,
+    /** Pe document scrie doar data facturii; ziua plății o știe omul. */
+    val ziuaPlatiiLipseste: Boolean = false,
 ) {
     companion object {
         fun dinFragmente(fragmente: List<Fragment>): BonCitit {
@@ -62,8 +66,10 @@ data class BonCitit(
             // Totalul obișnuit are întâietate. Cel cu TVA contează doar când lipsește sau când stă sub un total mai mic, fără TVA. „TVA inclus în total 21,00” e TVA-ul.
             if (unde !in siguri) cuTVA.firstOrNull { i -> litere(mari[i]).first() !in cuvinteTVA && (total.let { it == null || i > unde && sume(mari[i]).max() > it }) }?.let { i -> total = sume(mari[i]).max(); moneda = moneda(mari[i]) ?: "RON" }
             // Data emiterii înaintea altor date (scadență, perioadă).
-            val emitere = mari.filter { l -> listOf("DATE OF ISSUE", "ISSUE DATE", "INVOICE DATE", "DATE PAID", "DATA EMITERII", "DATA FACTURII").any { it in l } }
-            return BonCitit(furnizor(linii, mari), cif, mari.firstNotNullOfOrNull(::numar), total, (emitere + mari).firstNotNullOfOrNull(::data), moneda, origine(mari), total?.let { tva(mari, it, moneda) })
+            val emitere = mari.filter { l -> listOf("DATE OF ISSUE", "ISSUE DATE", "INVOICE DATE", "DATE PAID", "DATA EMITERII", "DATA FACTURII", "EMISA LA", "EMIS LA").any { it in l } }
+            val data = (emitere + mari).firstNotNullOfOrNull(::data); val platita = mari.indices.firstNotNullOfOrNull { platitaLa(mari, it) }
+            return BonCitit(furnizor(linii, mari), cif, mari.firstNotNullOfOrNull(::numar) ?: mari.firstNotNullOfOrNull(::numarDinTitlu), total, data, moneda, origine(mari), total?.let { tva(mari, it, moneda) },
+                platita, data != null && platita == null && mari.none { l -> listOf("BON FISCAL", "RECEIPT", "NUMERAR", "ORA:").any { it in l } })
         }
 
         private fun litere(l: String) = l.bucati { !it.isLetter() }
@@ -111,6 +117,10 @@ data class BonCitit(
                 // Pe același rând poate începe coloana clientului.
                 for (semn in listOf("BILL TO", "BILLED TO", "CLIENT", "CUMPARATOR", "BENEFICIAR")) { val p = mari[i].indexOf(semn); if (p >= 0) l = l.take(p) }
                 for (e in listOf("FURNIZOR", "VANZATOR", "PRESTATOR", "EMITENT")) if (mari[i].trimStart().startsWith(e)) l = l.trimStart().drop(e.length)
+                // După forma firmei începe altceva, de obicei numele clientului, din coloana de alături.
+                val c = l.split(" ").filter { it.isNotEmpty() }
+                val k = c.indices.firstOrNull { k -> k + 1 < c.size && simplu(c[k]).trim(',', ';') in forme && c.take(k).sumOf { x -> x.count { it.isLetter() } } >= 3 }
+                if (k != null) l = c.take(k + 1).joinToString(" ")
                 l = l.dropWhile { !it.isLetterOrDigit() }.dropLastWhile { it.isWhitespace() || it == ',' || it == ':' }
                 return l.takeIf { t -> t.count { it.isLetter() } >= 4 }
             }
@@ -132,6 +142,30 @@ data class BonCitit(
                     parti += c
                     if (c.any { it.isDigit() }) return parti.joinToString(" ").takeIf { it.length <= 30 && data(c) == null }
                 }
+            }
+            return null
+        }
+
+        /** „FACTURĂ FF-431893” sau „INVOICE #2211”: numărul stă chiar lângă titlu, fără „nr.”. */
+        private fun numarDinTitlu(l: String): String? {
+            fun cifre(x: String) = x.count { it in '0'..'9' }
+            for (titlu in listOf("FACTURA FISCALA", "FACTURA", "INVOICE")) {
+                val p = l.indexOf(titlu); if (p < 0) continue
+                val c = l.substring(p + titlu.length).bucati { it in " :#" }; val a = c.firstOrNull() ?: continue
+                if (cifre(a) >= 3 && a.length <= 30 && ',' !in a && '.' !in a && data(a) == null) return a
+                if (c.size > 1 && a.length <= 4 && a.all { it.isLetter() } && a !in setOf("FOR", "PE", "DIN", "LA", "DE", "TO", "OF", "FROM", "DATE", "AN", "DATA") && luni.none { a.take(3) in it } && cifre(c[1]) >= 3 && cifre(c[1]) == c[1].length) return a + " " + c[1]
+            }
+            return null
+        }
+        private val etichetePlata = listOf("ACHITATA LA", "ACHITAT LA", "ACHITATA IN", "ACHITAT IN", "ACHITATA PE", "ACHITAT PE", "PLATITA LA", "PLATIT LA", "PLATITA IN", "PLATIT IN", "PLATITA PE", "PLATIT PE", "DATA PLATII", "DATA ACHITARII", "DATE PAID", "PAID ON", "PAYMENT DATE")
+        private fun platitaLa(mari: List<String>, i: Int): Zi? {
+            val l = mari[i]
+            for (e in etichetePlata) {
+                val p = l.indexOf(e); if (p < 0) continue
+                // „De achitat la” și „Neachitată la” spun termenul, nu plata.
+                val c = l.take(p); if (c.lastOrNull()?.isLetter() == true || c.bucati { !it.isLetter() }.lastOrNull() in setOf("DE", "NU")) continue
+                val rest = l.substring(p + e.length); data(rest)?.let { return it }
+                if (rest.none { it.isDigit() } && i + 1 < mari.size && mari[i + 1].count { it.isLetter() } <= 9) data(mari[i + 1])?.let { return it }
             }
             return null
         }

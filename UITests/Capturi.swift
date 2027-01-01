@@ -177,10 +177,19 @@ final class Capturi: XCTestCase {
         r.tap(); apare(el(a, "32,36 lei, integral"), 5); XCTAssertTrue(el(a, "21 decembrie").exists)
     }
     func testFacturaPDF() { verificaFactura("-factura-pdf", "Adauga-pdf") }
-    /// Pe 1 ianuarie pui o factură din decembrie: registrul se deschide singur pe decembrie, cu plata la vedere.
+    /// Pe 1 ianuarie pui o factură din decembrie: ziua e a facturii, deci ești întrebat, iar registrul se deschide pe luna salvată. A doua oară nu se mai adaugă.
     func testPlataDinLunaTrecuta() {
-        let a = porneste("-demo", "-factura-pdf", "-anul-nou"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40); a.buttons["salveaza"].tap()
+        let a = porneste("-demo", "-factura-pdf", "-anul-nou"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40); vad(a, el(a, "Pune ziua în care ai plătit")); captura("Adauga-verifica-data"); a.buttons["salveaza"].tap()
         apare(a.navigationBars["Registru"], 10); apare(buton(a, "Exemplu Ireland, Limited"), 5); XCTAssertTrue(el(a, "Decembrie 2026").exists); captura("Registru-luna-platii")
+        adauga(a, "Plată"); apare(a.staticTexts["curs"], 40); a.buttons["salveaza"].tap(); apare(a.alerts["O ai deja în registru"], 5); captura("Adauga-dublura")
+        a.alerts.buttons["Arată-mi-o"].firstMatch.tap(); apare(a.navigationBars["Registru"], 10); apare(buton(a, "Exemplu Ireland, Limited"), 5)
+        XCTAssertEqual(a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Exemplu Ireland, Limited")).count, 1)
+    }
+    /// Aceeași plată pusă de trei ori: la deschidere rămâne una singură, iar omul află.
+    func testCopiiSterse() {
+        let a = porneste("-demo", "-copii"); apare(a.alerts["Registrul e curat"], 20); XCTAssertTrue(el(a, "Am șters 2 copii din registru: FF-431000").exists); captura("Copii-sterse"); a.alerts.buttons["Am înțeles"].firstMatch.tap()
+        apasa(a, a.buttons["toate-termenele"].firstMatch); apare(a.navigationBars["Termene"], 5); a.navigationBars.buttons.firstMatch.tap()
+        fila(a, "Registru"); vad(a, buton(a, "Proiecte Exemplu SRL")); XCTAssertEqual(a.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Proiecte Exemplu SRL")).count, 1)
     }
     func testFacturaPoza() { verificaFactura("-factura-poza", "Adauga-poza") }
 

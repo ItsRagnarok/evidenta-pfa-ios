@@ -7,6 +7,10 @@ public struct Fragment: Sendable {
 /// Propuneri citite de pe un bon sau o factură, în română ori engleză. Utilizatorul le confirmă pe fiecare.
 public struct BonCitit: Equatable, Sendable {
     public var furnizor: String?, cif: String?, numar: String?, total: Bani?, data: Zi?
+    /// Ziua plății, când scrie pe document: „Achitată la 2027-01-01”. Registrul se ține după ea, nu după data facturii.
+    public var platita: Zi?
+    /// Pe document scrie doar data facturii; ziua plății o știe omul.
+    public var ziuaPlatiiLipseste = false
     /// Moneda totalului; "RON" dacă pe document nu apare alta.
     public var moneda = "RON"
     public var origine: Origine?
@@ -51,10 +55,12 @@ public struct BonCitit: Equatable, Sendable {
             guard let c = Self.litere(mari[i]).first, !Self.cuvinteTVA.contains(c), let s = Self.sume(mari[i]).max() else { return false }
             return total.map { i > unde && s > $0 } ?? true
         }) { total = Self.sume(mari[i]).max(); moneda = Self.moneda(mari[i]) ?? "RON" }
-        numar = mari.lazy.compactMap(Self.numar).first
+        numar = mari.lazy.compactMap(Self.numar).first ?? mari.lazy.compactMap(Self.numarDinTitlu).first
         // Data emiterii înaintea altor date (scadență, perioadă).
-        let emitere = mari.filter { l in ["DATE OF ISSUE", "ISSUE DATE", "INVOICE DATE", "DATE PAID", "DATA EMITERII", "DATA FACTURII"].contains { l.contains($0) } }
+        let emitere = mari.filter { l in ["DATE OF ISSUE", "ISSUE DATE", "INVOICE DATE", "DATE PAID", "DATA EMITERII", "DATA FACTURII", "EMISA LA", "EMIS LA"].contains { l.contains($0) } }
         data = (emitere + mari).lazy.compactMap(Self.data).first
+        platita = mari.indices.lazy.compactMap { Self.platitaLa(mari, $0) }.first
+        ziuaPlatiiLipseste = data != nil && platita == nil && !mari.contains { l in ["BON FISCAL", "RECEIPT", "NUMERAR", "ORA:"].contains { l.contains($0) } }
         origine = Self.origine(mari)
         tva = total.flatMap { Self.tva(mari, $0, moneda) }
     }
@@ -121,6 +127,9 @@ public struct BonCitit: Equatable, Sendable {
             for e in ["FURNIZOR", "VANZATOR", "PRESTATOR", "EMITENT"] where mari[i].drop(while: \.isWhitespace).hasPrefix(e) {
                 l = String(l.drop(while: \.isWhitespace).dropFirst(e.count))
             }
+            // După forma firmei începe altceva, de obicei numele clientului, din coloana de alături.
+            let c = l.split(separator: " ")
+            if let k = c.indices.first(where: { k in k + 1 < c.count && forme.contains(simplu(String(c[k])).trimmingCharacters(in: [",", ";"])) && c[..<k].joined().filter(\.isLetter).count >= 3 }) { l = c[...k].joined(separator: " ") }
             l = l.taiat
             return l.filter(\.isLetter).count >= 4 ? l : nil
         }
@@ -139,6 +148,32 @@ public struct BonCitit: Equatable, Sendable {
                 parti.append(c)
                 if c.contains(where: \.isNumber) { return parti.joined(separator: " ").count <= 30 && data(c) == nil ? parti.joined(separator: " ") : nil }
             }
+        }
+        return nil
+    }
+
+    /// „FACTURĂ FF-431893” sau „INVOICE #2211”: numărul stă chiar lângă titlu, fără „nr.”.
+    private static func numarDinTitlu(_ l: String) -> String? {
+        for titlu in ["FACTURA FISCALA", "FACTURA", "INVOICE"] {
+            guard let r = l.firstRange(of: titlu) else { continue }
+            let c = l[r.upperBound...].split(whereSeparator: { " :#".contains($0) }).map(String.init)
+            func cifre(_ x: String) -> Int { x.filter { ("0"..."9").contains($0) }.count }
+            guard let a = c.first else { continue }
+            if cifre(a) >= 3, a.count <= 30, !a.contains(","), !a.contains("."), data(a) == nil { return a }
+            if c.count > 1, a.count <= 4, a.allSatisfy(\.isLetter), !["FOR", "PE", "DIN", "LA", "DE", "TO", "OF", "FROM", "DATE", "AN", "DATA"].contains(a), !luni.contains(where: { $0.contains(String(a.prefix(3))) }), cifre(c[1]) >= 3, cifre(c[1]) == c[1].count { return a + " " + c[1] }
+        }
+        return nil
+    }
+    private static func platitaLa(_ mari: [String], _ i: Int) -> Zi? {
+        let l = mari[i]
+        for e in ["ACHITATA LA", "ACHITAT LA", "ACHITATA IN", "ACHITAT IN", "ACHITATA PE", "ACHITAT PE", "PLATITA LA", "PLATIT LA", "PLATITA IN", "PLATIT IN", "PLATITA PE", "PLATIT PE", "DATA PLATII", "DATA ACHITARII", "DATE PAID", "PAID ON", "PAYMENT DATE"] {
+            guard let r = l.firstRange(of: e) else { continue }
+            // „De achitat la” și „Neachitată la” spun termenul, nu plata.
+            let c = l[..<r.lowerBound]
+            if c.last?.isLetter == true || c.split(whereSeparator: { !$0.isLetter }).last.map({ ["DE", "NU"].contains($0) }) == true { continue }
+            let rest = String(l[r.upperBound...])
+            if let z = data(rest) { return z }
+            if !rest.contains(where: \.isNumber), i + 1 < mari.count, mari[i + 1].filter(\.isLetter).count <= 9, let z = data(mari[i + 1]) { return z }
         }
         return nil
     }

@@ -115,7 +115,7 @@ class MainActivity : FragmentActivity() {
         if (blocat) deblocheaza() else verifica()
     }
     private fun verifica() {
-        lifecycleScope.launch { depozit.cont.sincronizeaza(depozit); if (depozit.cont.acces) depozit.verificaOblio() }
+        lifecycleScope.launch { depozit.cont.sincronizeaza(depozit); depozit.curataCopiile(); if (depozit.cont.acces) depozit.verificaOblio() }
         lifecycleScope.launch { Actualizare.verifica() }
     }
     private fun deblocat() { blocat = false; aFostDeblocat = true; mesaj = null; findViewById<View>(android.R.id.content).visibility = View.VISIBLE }
@@ -180,6 +180,7 @@ class MainActivity : FragmentActivity() {
     // Pleacă în cont la scurt timp după ultima schimbare.
     LaunchedEffect(d.cont.schimbari) { if (d.cont.schimbari > 0) { delay(1_500); d.cont.sincronizeaza(d) } }
     ConflictDialog()
+    d.copiiSterse?.let { Mesaj(it, "Registrul e curat") { d.copiiSterse = null } }
 }
 
 private class Fila(val ruta: String, val nume: String, val simbol: ImageVector)

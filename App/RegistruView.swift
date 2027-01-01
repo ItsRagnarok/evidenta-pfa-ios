@@ -39,12 +39,12 @@ struct RegistruView: View {
         }
     }
     private func lista(_ e: Evidenta) -> some View {
-        let toate = e.registru.cronologic(an: an, luna: l), inchisa = e.registru.esteInchisa(an: an, luna: l)
+        let toate = e.registru.cronologic(an: an, luna: l), inchisa = e.registru.esteInchisa(an: an, luna: l), dublate = e.registru.dublate
         let ops = Array(toate.filter { fel == .toate || $0.fel.esteIncasare == (fel == .incasari) }.reversed())
         return List {
             Section { capul(inchisa); totaluri(e, toate); alege }.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0))
             ForEach(zile(ops)) { z in
-                Section(titlul(z.zi)) { ForEach(z.operatiuni) { o in rand(o, e) } }.listRowBackground(Color.card)
+                Section(titlul(z.zi)) { ForEach(z.operatiuni) { o in rand(o, e, dublate.contains(o.id)) } }.listRowBackground(Color.card)
             }
             if ops.isEmpty { ContentUnavailableView("Nimic în această lună", systemImage: "tray", description: Text("Adaugă prima încasare sau plată cu butonul de jos.")).listRowBackground(Color.clear) }
             else { Section { Avertisment(inchisa ? "Luna e închisă. Trage spre stânga ca să stornezi." : "Trage spre stânga ca să ștergi sau să stornezi.").listRowBackground(Color.clear) } }
@@ -111,9 +111,9 @@ struct RegistruView: View {
         return r
     }
     private func titlul(_ z: Zi) -> String { (z == depozit.azi ? "Azi" : z.ziua) + ", \(z.zi) \(z.numeLuna)" }
-    private func rand(_ o: Operatiune, _ e: Evidenta) -> some View {
+    private func rand(_ o: Operatiune, _ e: Evidenta, _ dublata: Bool) -> some View {
         let r = e.registru, stornata = r.esteStornata(o.id)
-        return Button { aleasa = IdOperatiune(id: o.id) } label: { RandOperatiune(o: o, stornata: stornata, document: depozit.stareDocument(o.id)) }
+        return Button { aleasa = IdOperatiune(id: o.id) } label: { RandOperatiune(o: o, stornata: stornata, document: depozit.stareDocument(o.id), dublata: dublata) }
             .buttonStyle(.plain).accessibilityIdentifier("operatiune-\(o.id)")
             .swipeActions(allowsFullSwipe: false) {
                 if r.sePoateSterge(o.id) { Button("Șterge") { deSters = o }.tint(.red) }
@@ -147,12 +147,14 @@ extension Operatiune {
 
 struct RandOperatiune: View {
     let o: Operatiune, stornata: Bool, document: Depozit.StareDocument
+    var dublata = false
     var body: some View {
         HStack(spacing: 13) {
             Patrat(simbol: o.fel.esteIncasare ? "arrow.down.to.line" : "banknote", nuanta: o.fel.esteIncasare ? .pal : .neutru, latura: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(o.explicatie).font(.body.weight(.semibold)).strikethrough(stornata).foregroundStyle(Color.scris)
                 HStack(spacing: 5) { Text(o.peScurt).font(.subheadline).foregroundStyle(Color.stins); if document == .aici || document == .inCont { Image(systemName: "paperclip").font(.caption).foregroundStyle(Color.stins).accessibilityLabel("are document") } }
+                if dublata { Chip("Pare pusă de două ori").padding(.top, 3) }
                 if o.cereFactura, document == .lipsa, !stornata { Chip("Lipsește factura").padding(.top, 3) }
                 if let t = o.termenD301, !stornata { Chip("D301 până pe \(t.zi) \(t.lunaScurta)", .atentie).padding(.top, 3) }
             }.multilineTextAlignment(.leading)

@@ -41,11 +41,19 @@ class BonTest {
     }
     @Test fun facturaSUA() {
         val b = b("Receipt", "Receipt number 2211-9988", "Date paid Dec 3, 2026", "Example Labs, LLC", "United States", "EU372000000", "Amount paid $1,210.00")
-        assertEquals(BonCitit("Example Labs, LLC", null, "2211-9988", lei(1_210), Zi(2026, 12, 3), "USD", Origine.afaraUE), b)
+        assertEquals(BonCitit("Example Labs, LLC", null, "2211-9988", lei(1_210), Zi(2026, 12, 3), "USD", Origine.afaraUE, platita = Zi(2026, 12, 3)), b)
     }
     @Test fun facturaRomaneasca() {
         val b = b("FACTURĂ", "Seria FF nr. 428031", "Data emiterii: 16.12.2026", "Furnizor: Găzduire Exemplu SRL", "CIF: RO1590082", "Client: Ana Marin PFA", "CIF: 14399840", "Subtotal 103,38", "Total TVA 21,71", "Total de plată 125,09 lei")
         assertEquals(listOf<Any?>("FF 428031", Bani(12_509), "RON", Zi(2026, 12, 16), "RO1590082", null), listOf(b.numar, b.total, b.moneda, b.data, b.cif, b.origine)); assertContains(b.furnizor!!, "Găzduire Exemplu SRL")
+    }
+    /** Registrul se ține după ziua plății, nu după data facturii. */
+    @Test fun ziuaPlatii() {
+        val b = b("FACTURĂ FF-431000", "Emisă la 2026-12-10", "Achitată la 2027-01-01", "Scadentă la 2026-12-25", "Furnizor Client", "Proiecte Exemplu SRL Ana Marin", "CUI RO1590082 CNP 0000000000000", "Total 19,74 RON")
+        assertEquals(listOf<Any?>("FF-431000", Bani(1_974), Zi(2026, 12, 10), Zi(2027, 1, 1), "Proiecte Exemplu SRL", false), listOf(b.numar, b.total, b.data, b.platita, b.furnizor, b.ziuaPlatiiLipseste))
+        for ((t, z) in listOf("De achitat la 25.12.2026" to null, "Neachitată la 25.12.2026" to null, "Date paid December 3, 2026" to Zi(2026, 12, 3), "Plătit pe 3 ianuarie 2027" to Zi(2027, 1, 3))) assertEquals(z, b("Exemplu Ltd", t).platita, t)
+        assertEquals(Zi(2026, 12, 3), b("Data plății", "03.12.2026").platita); assertTrue(b("FACTURA", "Data 03.12.2026").ziuaPlatiiLipseste); assertFalse(b("BON FISCAL", "03.12.2026").ziuaPlatiiLipseste)
+        for ((t, n) in listOf("Factură FF 431000" to "FF 431000", "Factura fiscală #2211" to "2211", "Factura din 2026" to null, "Invoice June 2026" to null, "Factura 10.12.2026" to null, "Factura pe 12 luni" to null, "Invoice AI" to null)) assertEquals(n, b(t).numar, t)
     }
     @Test fun date() {
         for ((t, z) in listOf("23 decembrie 2026" to Zi(2026, 12, 23), "12/23/2026" to Zi(2026, 12, 23), "03/04/2026" to Zi(2026, 4, 3), "5 Noi 2026" to Zi(2026, 11, 5), "2026-01-09" to Zi(2026, 1, 9))) assertEquals(z, b(t).data, t)

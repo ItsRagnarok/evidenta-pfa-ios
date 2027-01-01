@@ -2,6 +2,15 @@ import XCTest
 @testable import EvidentaCore
 
 final class FacturaTests: XCTestCase {
+    /// Registrul se ține după ziua plății, nu după data facturii.
+    func testZiuaPlatii() {
+        func b(_ l: String...) -> BonCitit { BonCitit(linii: l) }
+        let x = b("FACTURĂ FF-431000", "Emisă la 2026-12-10", "Achitată la 2027-01-01", "Scadentă la 2026-12-25", "Furnizor Client", "Proiecte Exemplu SRL Ana Marin", "CUI RO1590082 CNP 0000000000000", "Total 19,74 RON")
+        XCTAssertEqual(x.numar, "FF-431000"); XCTAssertEqual(x.total, Bani(1_974)); XCTAssertEqual(x.data, Zi(2026, 12, 10)); XCTAssertEqual(x.platita, Zi(2027, 1, 1)); XCTAssertEqual(x.furnizor, "Proiecte Exemplu SRL"); XCTAssertFalse(x.ziuaPlatiiLipseste)
+        for (t, z) in [("De achitat la 25.12.2026", nil), ("Neachitată la 25.12.2026", nil), ("Date paid December 3, 2026", Zi(2026, 12, 3)), ("Plătit pe 3 ianuarie 2027", Zi(2027, 1, 3))] as [(String, Zi?)] { XCTAssertEqual(b("Exemplu Ltd", t).platita, z, t) }
+        XCTAssertEqual(b("Data plății", "03.12.2026").platita, Zi(2026, 12, 3)); XCTAssertTrue(b("FACTURA", "Data 03.12.2026").ziuaPlatiiLipseste); XCTAssertFalse(b("BON FISCAL", "03.12.2026").ziuaPlatiiLipseste)
+        for (t, n) in [("Factură FF 431000", "FF 431000"), ("Factura fiscală #2211", "2211"), ("Factura din 2026", nil), ("Invoice June 2026", nil), ("Factura 10.12.2026", nil), ("Factura pe 12 luni", nil), ("Invoice AI", nil)] as [(String, String?)] { XCTAssertEqual(b(t).numar, n, t) }
+    }
     /// Structura unei facturi Stripe din Irlanda, cu date fictive.
     func testFacturaInEngleza() {
         let b = BonCitit(linii: ["23:05 5G", "X Invoice-AB12CD34-0007.pdf", "Invoice AI", "Invoice number AB12CD34-0007", "Date of issue November 23, 2026", "Date due December 1, 2026",
