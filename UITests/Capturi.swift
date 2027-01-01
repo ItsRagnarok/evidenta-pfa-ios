@@ -597,7 +597,7 @@ final class Capturi: XCTestCase {
     }
     /// Numărul ordinului de plată nu desface legătura: factura se marchează, iar în registru intră cu numărul ei.
     func testIncasareCuAltNumar() {
-        let a = porneste("-demo", "-oblio-auto"); apare(a.buttons["dator-53"].firstMatch, 60); adauga(a, "Încasare"); scrie(a, "Suma, lei", "3000"); let p = a.buttons["factura-potrivita"].firstMatch; apasa(a, p); let t = a.textFields["document"]; XCTAssertEqual(t.value as? String, "MD 0053"); la(a, t); t.prinde(); t.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7) + "OP 12")
+        let a = porneste("-demo", "-oblio-auto"); apare(a.buttons["dator-53"].firstMatch, 60); adauga(a, "Încasare"); scrie(a, "Suma, lei", "3000"); let p = a.buttons["factura-potrivita"].firstMatch; apasa(a, p); let t = a.textFields["document"]; XCTAssertEqual(t.value as? String, "MD 0053"); a.swipeUp(velocity: .slow); la(a, t); t.prinde()   // câmpul e sub butonul de salvare; t.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7) + "OP 12")
         XCTAssertTrue(p.label.contains("iar în registru intră cu numărul ei"), p.label); captura("Incasare-alt-numar"); a.buttons["salveaza"].tap(); apare(buton(a, "MD 0053"), 15); fila(a, "Acasă"); apare(el(a, "Toate facturile sunt plătite."), 10); XCTAssertFalse(a.buttons["dator-53"].exists)
     }
 
