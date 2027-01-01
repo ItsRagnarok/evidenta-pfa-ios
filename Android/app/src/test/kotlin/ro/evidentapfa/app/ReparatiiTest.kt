@@ -42,7 +42,7 @@ class ReparatiiTest {
     }
     // 2
     @Test fun dinCautareSeAjungeUndeTrebuie() {
-        val d = porneste(); apasa("Registru"); apasa("Caută"); r.onNode(hasSetTextAction()).performTextInput("chirie"); r.waitForIdle(); deruleaza(hasText("8 noiembrie, CH-11")); r.onNode(hasText("8 noiembrie, CH-11") and hasClickAction()).performClick(); r.waitForIdle()
+        val d = porneste(); apasa("Registru"); apasa("Caută"); r.onNode(hasSetTextAction()).performTextInput("chirie"); r.waitForIdle(); deruleaza(hasText("8 noiembrie 2026, CH-11")); r.onNode(hasText("8 noiembrie 2026, CH-11") and hasClickAction()).performClick(); r.waitForIdle()
         astept("Noiembrie 2026"); astept("Se scade"); assertFalse("căutarea s-a închis", are("Client, factură, sumă sau întrebare") || are("Ce poți face")); assertEquals(2026 * 12 + 10, d.lunaRegistru)
     }
     @Test fun acasaNuRedeschideCautarea() { porneste(); apasa("Caută"); r.onNode(hasSetTextAction()).performTextInput("facturi și plăți"); r.waitForIdle(); apasa("Facturi și plăți"); astept("Încasări fără factură"); apasa("Acasă"); astept("Cine îți e dator"); assertFalse(are("Ce poți face")) }

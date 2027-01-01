@@ -38,7 +38,7 @@ open class MachetaTest {
     @Test fun acasa() { arata(1919); astept("Cine îți e dator"); poza("Main"); apasa("Adaugă"); astept("Ce adaugi?"); poza("Plus") }
     @Test fun acasaGoala() { s.da("GET /facturi/lista", """{"data":[],"netrimise":[]}"""); arata(847, depozit(Macheta.evidenta.copy(registru = Registru()))); astept("Bine ai venit"); poza("AcasaGoala") }
     @Test fun registru() { arata(1160); apasa("Registru"); astept("Hârtie Exact SRL"); poza("Registru"); apasa("Hârtie Exact SRL"); astept("Lipsește factura"); poza("Operatiune") }
-    @Test fun inchideLuna() { arata(); apasa("Registru"); apasa("Luna precedentă"); apasa("Acțiuni"); apasa("Închide luna"); astept("Închizi luna noiembrie?"); poza("InchideLuna") }
+    @Test fun inchideLuna() { arata(); apasa("Registru"); apasa("Luna precedentă"); apasa("Acțiuni"); apasa("Închide luna"); astept("Închizi luna noiembrie 2026?"); poza("InchideLuna") }
     @Test fun verificare() { val e = Macheta.evidenta.redeschideLuna(2025, 10).plata(Zi(2025, 11, 3), "B 200", "Hârtie Exact SRL", Bani(5_000), Mod.banca, Categorie.materiale).first.plata(Zi(2026, 2, 3), "B-200", "Hârtie Exact SRL", Bani(5_000), Mod.banca, Categorie.materiale).first
         arata(if (litere == 1f) 1100 else 1500, depozit(e)); apasa("Registru"); apasa("Acțiuni"); apasa("Verifică registrul"); astept("de văzut"); poza("Verificare") }
     @Test fun cautare() { arata(); apasa("Caută"); r.onNode(hasSetTextAction()).performTextInput("atelier"); astept("Factură nouă pentru"); poza("Cautare") }

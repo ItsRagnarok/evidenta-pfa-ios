@@ -231,6 +231,8 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     fun areDocument(id: Int) = inCont0?.let { id in it } ?: true
     /** Documentul e în cont, chiar dacă nu a coborât încă pe telefon. Cât nu știm, nu. */
     fun documentInCont(id: Int) = inCont0?.contains(id) == true
+    /** Încă nu am aflat ce documente sunt în cont, deci nu se poate spune că unei plăți îi lipsește. */
+    val documenteNestiute get() = pornit && token != null && inCont0 == null
     private suspend fun documente(d: Depozit) {
         val ids = d.evidenta?.registru?.operatiuni?.map { it.id }?.toSet() ?: return
         val l = cere("GET", "/documente").getJSONArray("documente")

@@ -29,7 +29,7 @@ import ro.evidentapfa.core.*
 fun Evidenta.pasiFacuti(cheie: String, n: Int) = (0 until n).count { pasGata("$cheie#$it") }
 private fun peste(z: Int) = when { z < 0 -> "a trecut"; z == 0 -> "azi"; z == 1 -> "mâine"; else -> zile(z) }
 /** Inventarul se face după 31 decembrie, cu extrasul de atunci, deci ziua lui trecută nu înseamnă că ai întârziat. */
-private fun Termen.cand(azi: Zi) = (data.numar - azi.numar).let { if (it < 0 && fel == Termen.Fel.inventar) "acum" else peste(it) }
+private fun Termen.cand(azi: Zi) = (data.numar - azi.numar).let { if (it < 0 && fel == Termen.Fel.inventar) "de făcut" else peste(it) }
 /** Ce scrie sub numele termenului: suma, când o știm, altfel ce e de făcut. */
 private fun Termen.peScurt(e: Evidenta) = when (fel) {
     Termen.Fel.d212 -> e.taxe(anulVenitului)?.let { "${it.total.text} lei, prin SPV" } ?: "Prin SPV"
@@ -115,7 +115,7 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
 private val LinkGhid.formular get() = listOf("301", "390", "700").firstOrNull { CumFac.formular(it).adresa == adresa }
 
 @Composable fun CumFacEcran(nav: NavHostController) {
-    val real = LocalDepozit.current.evidenta?.profil?.regim != Regim.norma
+    val real = LocalDepozit.current.let { it.evidenta?.areReal(it.azi) != false }
     var cauta by rememberSaveable { mutableStateOf("") }
     Ecran("Cum fac?", { nav.inapoi() }) {
         item { CampCauta("Caută, de exemplu motorină", cauta) { cauta = it } }

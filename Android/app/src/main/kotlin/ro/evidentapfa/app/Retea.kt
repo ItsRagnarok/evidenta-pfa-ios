@@ -119,14 +119,15 @@ class ClientOblio(private val trimite: suspend (CerereOblio) -> Raspuns = { c ->
     }
     suspend fun emite(token: String, cif: String, f: FacturaNoua) = cere("docs/invoice", f.json(cif), token, tip = "application/json", citeste = RaspunsuriOblio::emisa)
     suspend fun trimiteSPV(token: String, cif: String, serie: String, numar: String) = cere("docs/einvoice", Retea.formular("cif" to cif, "seriesName" to serie, "number" to numar), token, citeste = RaspunsuriOblio::spv)
-    /** Marchează încasarea. Se uită întâi dacă nu e deja acolo. */
-    suspend fun incaseaza(token: String, cif: String, i: IncasareOblio) {
+    /** Marchează încasarea. Se uită întâi dacă nu e deja acolo. [stiute]: câte la fel, din aceeași zi, avea factura când omul a cerut-o, ca a doua rată egală să nu pară o repetare. */
+    suspend fun incaseaza(token: String, cif: String, i: IncasareOblio, stiute: Int = 0) {
         val f = cere("docs/invoice/list?" + Retea.formular("cif" to cif, "seriesName" to i.serie, "number" to i.numar, "draft" to "0", "canceled" to "0", "withCollects" to "1"), token = token, citeste = FacturaOblio::lista)
+        suspend fun pune() = cere("docs/invoice/collect", Retea.formular(*i.campuri(cif).toTypedArray()), token, "PUT") { }
         when (i.verifica(f)) {
-            IncasareOblio.Verificare.dejaMarcata -> Unit
+            IncasareOblio.Verificare.dejaMarcata -> { val x = f.first { it.serie == i.serie && it.numar == i.numar && it.activa }; if (x.laFel(i.data, i.suma) <= stiute && (x.rest ?: Bani.zero) >= i.suma) pune() }
             IncasareOblio.Verificare.platita -> throw RefuzOblio("Factura ${i.serie} ${i.numar} are deja altă încasare în Oblio.")
             IncasareOblio.Verificare.lipsa -> throw RefuzOblio("Nu mai găsesc factura ${i.serie} ${i.numar} în Oblio.")
-            IncasareOblio.Verificare.sePoate -> cere("docs/invoice/collect", Retea.formular(*i.campuri(cif).toTypedArray()), token, "PUT") { }
+            IncasareOblio.Verificare.sePoate -> pune()
         }
     }
 }

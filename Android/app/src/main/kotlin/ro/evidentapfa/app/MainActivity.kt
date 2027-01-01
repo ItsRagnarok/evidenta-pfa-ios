@@ -47,6 +47,7 @@ import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -78,6 +79,8 @@ class MainActivity : FragmentActivity() {
         super.onCreate(s)
         enableEdgeToEdge(); Aspect.citeste(this)
         blocat = depozit.evidenta?.blocare == true
+        // Aplicația poate rămâne deschisă, la vedere, peste miezul nopții.
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { delay(30_000); depozit.actualizeazaZiua() } } }
         if (s == null) { Export.curata(this); primeste(intent) }   // după o repornire la mijlocul unei poze, fișierul ei încă trebuie
         setContent {
             val inchis = eIntunecat()
@@ -195,7 +198,7 @@ fun NavHostController.fila(ruta: String) = navigate(ruta) { popUpTo(graph.findSt
 fun NavHostController.sari(ruta: String) { popBackStack(graph.findStartDestination().id, false); clearBackStack(ruta); fila(ruta) }
 /** Detaliile unei operațiuni, în Registru, la luna ei. */
 fun NavHostController.laOperatiune(d: Depozit, o: Operatiune) { d.arata(o); sari("registru") }
-fun NavHostController.laFacturi(d: Depozit, fila: String) { d.filaFacturi = fila; sari("facturi") }
+fun NavHostController.laFacturi(d: Depozit, fila: String, filtru: String = "") { d.filaFacturi = fila; d.filtruFacturi = filtru; sari("facturi") }
 
 @Composable private fun BaraDeJos(ruta: String?, plus: () -> Unit, alege: (String) -> Unit) = Column(Modifier.fillMaxWidth().background(cul.card)) {
     HorizontalDivider(color = cul.linie)
@@ -232,7 +235,7 @@ fun NavHostController.laFacturi(d: Depozit, fila: String) { d.filaFacturi = fila
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(d.versiuneDocumente) { delay(2_000); d.citiri.citeste(context, d) }
     if (plus) Plus({ plus = false }) { r -> plus = false; nav.navigate(if (d.cont.acces) r else "abonament") }
-    Scaffold(containerColor = cul.fond, contentColor = cul.text, contentWindowInsets = WindowInsets(0), bottomBar = { if (cuBara) BaraDeJos(ruta, { plus = true }) { r -> if (ruta != "facturare") nav.fila(r) else if (r != "facturi" || !nav.popBackStack("facturi", false)) nav.sari(r) } }) { p ->
+    Scaffold(containerColor = cul.fond, contentColor = cul.text, contentWindowInsets = WindowInsets(0), bottomBar = { if (cuBara) BaraDeJos(ruta, { plus = true }) { r -> if (r == "registru" && ruta == r) d.lunaDeAcum() else if (ruta != "facturare") nav.fila(r) else if (r != "facturi" || !nav.popBackStack("facturi", false)) nav.sari(r) } }) { p ->
         NavHost(nav, "acasa", Modifier.padding(p).consumeWindowInsets(p)) {
             fun id(e: androidx.navigation.NavBackStackEntry, k: String = "id") = e.arguments?.getString(k).orEmpty()
             composable("acasa") { Acasa(nav) }

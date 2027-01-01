@@ -55,6 +55,19 @@ internal suspend fun Depozit.laAnaf(cui: String) = ParteFactura.dinJson(cont.api
     return { if (schimbat) intreaba = true else nav.inapoi() }
 }
 internal class Intrebare(val titlu: String, val text: String, val buton: String, val periculos: Boolean = true, val da: () -> Unit)
+/** Ce scriem în ziua [z] intră și într-o lună închisă, dar omul află întâi ce înseamnă. Luna se deschide odată cu salvarea, deci [f] primește ce trebuie făcut înainte. */
+internal fun MutableState<Intrebare?>.cuLuna(d: Depozit, z: Zi, titlu: String, buton: String, f: ((Evidenta) -> Evidenta) -> Unit) { val e = d.evidenta ?: return
+    if (!e.registru.esteInchisa(z.an, z.luna)) f { it } else value = Intrebare(titlu, e.atentieDeschidere(z.an, z.luna, d.azi).orEmpty(), buton, false) { f { it.redeschideLuna(z.an, z.luna) } } }
+/** Banii unei facturi pot fi deja în registru, aduși din extras. Atunci încasarea de acolo ia numărul facturii, nu se pune încă una. [trece] primește încasarea despre care omul a spus că e alta. */
+internal class DinBanca(val gasita: Dublura, val leaga: (Operatiune) -> Unit, val trece: (Int?) -> Unit)
+internal fun MutableState<DinBanca?>.cauta(d: Depozit, client: String, suma: Bani, emisa: Zi?, mod: Mod, leaga: (Operatiune) -> Unit, trece: (Int?) -> Unit) { val x = if (mod == Mod.banca) d.evidenta?.registru?.incasareaFacturii(client, suma, emisa) else null
+    if (x == null) trece(null) else value = DinBanca(x, leaga, trece) }
+@Composable internal fun IntreabaBanca(x: MutableState<DinBanca?>) { x.value?.let { i -> val g = i.gasita; Alegere(g.titlu, g.text, listOf(g.butonE to { i.leaga(g.operatiune) }, g.butonAlta to { i.trece(g.operatiune.id) })) { x.value = null } } }
+/** Ziua propusă în foaia „A plătit?” ține pasul cu ziua de azi, cât omul nu a ales alta. */
+@Composable internal fun TineZiua(azi: Zi, data: MutableState<Zi>) { var veche by remember { mutableStateOf(azi) }; LaunchedEffect(azi) { if (azi != veche) { if (data.value == veche) data.value = azi; veche = azi } } }
+/** Serverul nu a spus nici da, nici nu: cererea poate să fi fost făcută. */
+private val java.io.IOException.nesigur get() = this !is EroareCuMesaj || this is Cont.Refuz && cod >= 500
+
 @Composable internal fun Intreaba(x: MutableState<Intrebare?>) { x.value?.let { i -> Confirma(i.titlu, i.text, i.buton, i.periculos, renunta = { x.value = null }) { i.da() } } }
 
 /** O factură de la un furnizor: se vede și se trece la cheltuieli, la plata ei sau ca plată nouă. */
@@ -108,7 +121,7 @@ internal class Intrebare(val titlu: String, val text: String, val buton: String,
 @Composable fun DocumentEcran(nav: NavHostController, id: String) {
     val d = LocalDepozit.current; val context = LocalContext.current; val l = rememberLucru(); val intreaba = remember { mutableStateOf<Intrebare?>(null) }
     var date by remember { mutableStateOf<Pair<DocumentFactura, DetaliiFactura>?>(null) }
-    var catre by remember { mutableStateOf("") }; var data by remember { mutableStateOf(d.azi) }; var suma by remember { mutableStateOf("") }; var lei by remember { mutableStateOf("") }; var mod by remember { mutableStateOf(Mod.banca) }; var chitanta by remember { mutableStateOf(true) }; var cheie by remember { mutableStateOf(cheieNoua()) }
+    var catre by remember { mutableStateOf("") }; val ziua = remember { mutableStateOf(d.azi) }; var data by ziua; TineZiua(d.azi, ziua); val dinBanca = remember { mutableStateOf<DinBanca?>(null) }; var suma by remember { mutableStateOf("") }; var lei by remember { mutableStateOf("") }; var mod by remember { mutableStateOf(Mod.banca) }; var chitanta by remember { mutableStateOf(true) }; var cheie by remember { mutableStateOf(cheieNoua()) }
     var platita by remember { mutableStateOf(false) }; var trimite by remember { mutableStateOf(false) }
     fun pune(j: String) { val x = DetaliiFactura.dinJson(j); date = x; catre = x.first.trimisa?.catre ?: x.second.continut.client.email; suma = Bani(x.first.rest).text; lei = ""; cheie = cheieNoua(); data = d.facturare?.ziua(d.azi) ?: d.azi }
     suspend fun ia() { if (d.facturare == null) d.iaFacturare(); pune(d.cont.api("GET", "/facturi/$id")) }
@@ -117,27 +130,53 @@ internal class Intrebare(val titlu: String, val text: String, val buton: String,
     // Cât ANAF verifică factura, ecranul se împrospătează singur, de câteva ori. Ce a scris omul rămâne.
     val inLucru = date?.first?.anaf in setOf("trimite", "prelucrare"); val dupa = rememberCoroutineScope()
     LaunchedEffect(inLucru) { if (inLucru) repeat(8) { delay(16_000); if (!l.merge) try { val j = d.cont.api("GET", "/facturi/$id"); if (!l.merge) { val x = DetaliiFactura.dinJson(j); if (x.first.anaf == "ok") dupa.launch { try { d.reiaProprii() } catch (_: java.io.IOException) { } }; date = x } } catch (_: java.io.IOException) { } } }
-    Intreaba(intreaba)
+    Intreaba(intreaba); IntreabaBanca(dinBanca)
     val f = date?.first; val x = date?.second; val inLei = f?.moneda == "RON"; val valuta = if (inLei) "lei" else f?.moneda.orEmpty()
     fun pdf(apoi: (File) -> Unit) { val y = f ?: return; l.fa { apoi(fisier(context, "${y.serie}-${y.numar}.pdf", d.cont.fisier("GET", "/facturi/$id/pdf"))) } }
+    /** Încasarea pusă acum în registru. Dacă nu s-a aflat ce a ajuns pe factură, o încercare nouă o schimbă pe ea, nu mai pune una. */
+    var pusa by remember { mutableIntStateOf(0) }
+    fun cate(x: DetaliiFactura, z: Zi, s: Bani) = x.incasari.count { it.data == z.iso && it.suma == s.valoare }
+    /** Serverul ia aceeași zi, sumă și document drept aceeași plată trimisă din nou. A doua rată egală are deci alt document. */
+    fun documentul(y: DocumentFactura, x: DetaliiFactura, z: Zi, s: Bani): String { val puse = x.incasari.filter { it.data == z.iso && it.suma == s.valoare }.map { it.document }; return generateSequence(1) { it + 1 }.map { if (it == 1) y.document else "${y.document}, plata $it" }.first { it !in puse } }
+    suspend fun peFactura(z: Zi, s: Bani, m: Mod, document: String) { d.cont.api("POST", "/facturi/$id/incasare", buildJsonObject { put("data", z.iso); put("suma", s.valoare); put("tip", if (m == Mod.numerar) "Alta incasare numerar" else "Ordin de plata"); put("document", document) }.toString()) }
+    /** Ce e pe ecran poate fi vechi: în alt loc s-a trecut între timp aceeași plată. */
+    suspend fun proaspata(y: DocumentFactura): DetaliiFactura { val j = d.cont.api("GET", "/facturi/$id"); val (n, x) = DetaliiFactura.dinJson(j); if (n.rest != y.rest || n.stare == "stornata") { pune(j); throw EroareCuMesaj("Factura s-a schimbat între timp. Uită-te la plățile ei și încearcă din nou.") }; return x }
+    /** Totul e deja salvat: dacă reîncărcarea nu merge, nu se cere nimic din nou. */
+    suspend fun dupaPlata(z: Zi, mesaj: String) { pusa = 0; platita = false; d.lunaRegistru = z.an * 12 + z.luna - 1; context.spune(mesaj); try { ia(); d.reiaProprii() } catch (e: Cont.RaspunsTarziu) { throw e } catch (_: java.io.IOException) { } }
+    /**
+     * Întâi în registru, apoi pe factură. Dacă serverul refuză plata, încasarea iese din registru; dacă doar nu răspunde, se vede pe factură ce a ajuns.
+     * Invers, un răspuns pierdut ar lăsa factura plătită, iar venitul nicăieri.
+     */
+    fun trece(y: DocumentFactura, s: Bani, b: Bani, alta: Int?) { val z = data; val m = mod; val c = m == Mod.numerar && inLei && chitanta; val r0 = d.evidenta?.registru ?: return
+        val inchisePana = generateSequence(z.an * 12 + z.luna - 1) { it + 1 }.takeWhile { r0.esteInchisa(it / 12, it % 12 + 1) }.lastOrNull()
+        intreaba.cuLuna(d, z, "Încasarea e într-o lună închisă", "Deschide luna și trece-o") { inainte -> l.fa { withContext(NonCancellable) {
+            val x = proaspata(y); val n = cate(x, z, s); val doc = documentul(y, x, z, s)
+            d.modifica { v -> val w = inainte(v); if (w.registru.cu(pusa)?.let { it.document == y.document && it.fel == FelOperatiune.Venit } == true) w.modificaIncasare(pusa, z, y.document, y.client, b, m, true) else w.incasareDinFactura(z, y.document, y.client, b, m, alta).let { (r, i) -> pusa = i; r } }
+            fun scoate() { d.sterge(pusa); pusa = 0; if (inchisePana != null) d.modifica { it.inchideLuna(inchisePana / 12, inchisePana % 12 + 1) } }
+            try { if (c) d.cont.api("POST", "/facturi/$id/chitanta", buildJsonObject { put("suma", s.valoare); put("emisa", z.iso); put("cheie", cheie) }.toString()) else peFactura(z, s, m, doc) }
+            catch (e: Cont.RaspunsTarziu) { throw e }
+            catch (e: java.io.IOException) { if (!e.nesigur) { scoate(); throw e }
+                delay(900)
+                val acum = try { DetaliiFactura.dinJson(d.cont.api("GET", "/facturi/$id")).second } catch (e: Cont.RaspunsTarziu) { throw e } catch (_: java.io.IOException) { null } ?: throw EroareCuMesaj("Încasarea e în registru, dar internetul a căzut înainte să aflu dacă s-a trecut și pe factură. Deschide factura din nou când ai internet.")
+                if (cate(acum, z, s) <= n) { scoate(); throw e } }
+            dupaPlata(z, if (c) "Chitanța e gata, iar încasarea e în registru" else "Încasarea e în registru")
+        } } } }
+    /** Banii au venit deja prin extras: încasarea de acolo ia numărul facturii, iar plata se trece pe factură. */
+    fun leaga(y: DocumentFactura, o: Operatiune, s: Bani) = intreaba.cuLuna(d, o.data, "Încasarea e într-o lună închisă", "Deschide luna și leag-o") { inainte -> l.fa { withContext(NonCancellable) {
+        val x = proaspata(y); d.modifica { inainte(it).puneFactura(o.id, y.document, o.explicatie) }
+        try { peFactura(o.data, s, o.mod, documentul(y, x, o.data, s)) } catch (e: Cont.RaspunsTarziu) { throw e } catch (e: java.io.IOException) { throw EroareCuMesaj("Încasarea din registru are acum numărul facturii, dar plata nu s-a trecut pe factură. ${e.mesaj}") }
+        dupaPlata(o.data, "Încasarea din ${o.data.text} are acum factura ${y.document}")
+    } } }
     if (platita && f != null) Foaie({ if (!l.merge) platita = false }) {
         H2("A plătit?", "${f.client}, ${f.document}"); SumaCamp("Suma, $valuta", suma) { suma = it }
         if (!inLei) CampBani("Suma în lei", lei) { lei = it }
         Segmente(mod, listOf(Mod.banca to "Bancă", Mod.numerar to "Numerar")) { mod = it }; CampData("Data plății", data, d.azi) { data = it }
         if (mod == Mod.numerar && inLei) Comutator("Fă și chitanța", chitanta, d.facturare?.seriiDe("chitanta")?.firstOrNull()?.text, margini = 0.dp) { chitanta = it }
         if (!inLei) Nota("În registru intră suma în lei, cât ți-a ajuns în cont sau la cursul BNR din ziua plății.")
-        ButonLat("Trece încasarea", Icons.Outlined.Check, 'p', lucreaza = l.merge) { l.fa {
+        ButonLat("Trece încasarea", Icons.Outlined.Check, 'p', lucreaza = l.merge) { l.erori.incearca {
             val s = Bani.citeste(suma)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie suma primită."); if (s.valoare > f.rest) throw EroareCuMesaj("Suma e mai mare decât restul de plată, ${Bani(f.rest).text}.")
             val b = if (inLei) s else Bani.citeste(lei)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie și suma în lei.")
-            // Întâi pe factură: aceeași plată trimisă din nou rămâne una singură, deci o reluare nu încurcă nimic.
-            val c = mod == Mod.numerar && inLei && chitanta
-            d.cereLunaDeschisa(data)   // altfel factura ar rămâne plătită pe server, iar banii nu ar fi nicăieri în registru
-            withContext(NonCancellable) {
-                if (c) d.cont.api("POST", "/facturi/$id/chitanta", buildJsonObject { put("suma", s.valoare); put("emisa", data.iso); put("cheie", cheie) }.toString())
-                else d.cont.api("POST", "/facturi/$id/incasare", buildJsonObject { put("data", data.iso); put("suma", s.valoare); put("tip", if (mod == Mod.numerar) "Alta incasare numerar" else "Ordin de plata"); put("document", f.document) }.toString())
-                d.modifica { it.incasare(data, f.document, f.client, b, mod).first }; d.lunaRegistru = data.an * 12 + data.luna - 1
-            }
-            platita = false; context.spune(if (c) "Chitanța e gata, iar încasarea e în registru" else "Încasarea e în registru"); ia(); d.reiaProprii()
+            dinBanca.cauta(d, f.client, b, Zi.iso(f.emisa), mod, { o -> leaga(f, o, s) }) { alta -> trece(f, s, b, alta) }
         } }
     }
     if (trimite && f != null) Foaie({ if (!l.merge) trimite = false }) {

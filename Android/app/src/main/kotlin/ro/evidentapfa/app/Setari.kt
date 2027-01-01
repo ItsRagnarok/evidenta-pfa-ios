@@ -40,13 +40,13 @@ import ro.evidentapfa.core.*
     var restaurata by remember { mutableStateOf<Evidenta?>(null) }
     var iesi by remember { mutableStateOf(false) }; var copie by remember { mutableStateOf(false) }; var pleaca by remember { mutableStateOf(false) }
     val alege = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) try { restaurata = Evidenta.dinJson(c.citesteOcteti(u).decodeToString()) } catch (_: Exception) { erori.text = "Fișierul nu este o copie validă." } }
-    restaurata?.let { r -> Confirma("Înlocuiești evidența?", "Copia are ${operatiuni(r.registru.operatiuni.size)}. Evidența actuală are ${e.registru.operatiuni.size} și se pierde dacă nu ai exportat-o.", "Înlocuiește", renunta = { restaurata = null }) { if (erori.incearca { d.restaureaza(r) }) nav.popBackStack() } }
+    restaurata?.let { r -> Confirma("Înlocuiești evidența?", "Copia are ${operatiuni(r.registru.operatiuni.size)}. Evidența actuală are ${e.registru.operatiuni.size} și se pierde dacă nu ai exportat-o." + d.documenteFaraLoc(r).let { n -> if (n == 0) "" else if (n == 1) " O operațiune cu document nu e în copie, deci documentul ei se pierde." else " ${cate(n, "operațiuni")} cu document nu sunt în copie, deci documentele lor se pierd." }, "Înlocuiește", renunta = { restaurata = null }) { if (erori.incearca { d.restaureaza(r) }) nav.popBackStack() } }
     val iesDinCont = rememberIesire { f -> pleaca = true; lucru.launch { erori.incearca { f() }; pleaca = false } }
     if (iesi) Confirma("Ieși din cont?", if (d.cont.nesalvat) "Întâi se salvează în cont ultimele modificări. Dacă nu se poate, te întrebăm înainte să se șteargă ceva." else "Datele se șterg de pe acest telefon și rămân în contul tău. Le găsești când intri din nou.", "Ieși", renunta = { iesi = false }, da = iesDinCont)
     if (copie) Foaie({ copie = false }) { H2("Copie de siguranță", "Are registrul și setările, fără documentele atașate. Nu e criptată, deci ține-o într-un loc sigur. Merge și în aplicația de iPhone.")
         Cart { Rand("Exportă o copie", "O trimiți sau o salvezi unde vrei", ico = { Patrat(Icons.Outlined.Upload) }, sageata = true) { copie = false; erori.incearca { Export.trimite(c, Export.copie(c, e, d.azi)) } }; Rand("Restaurează dintr-o copie", "Înlocuiește evidența de acum", ico = { Patrat(Icons.Outlined.Restore) }, sageata = true) { copie = false; iesire(); alege.launch(arrayOf("*/*")) } } }
 
-    val s = d.cont.stare; val real = e.profil.regim == Regim.real
+    val s = d.cont.stare; val real = e.regim(d.azi.an) == Regim.real
     Ecran("Setări", { nav.inapoi() }) {
         item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Cerneala).clickable(s != null, role = Role.Button) { nav.du(if (s?.admin == true) "admin" else "abonament") }.padding(18.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Litera(e.nume, 54.dp)
             Column(Modifier.weight(1f)) { T(e.nume, marime = 18, gros = 700, c = Color.White, rand = 1.25); T(s?.email ?: "Doar pe acest telefon", marime = 14, c = PeCerneala) }
@@ -83,16 +83,29 @@ import ro.evidentapfa.core.*
     }
 }
 
+/** Ce a schimbat omul aici bate ce e acum în evidență; ce nu a atins rămâne cum e acum. */
+private fun <T> ales(nou: T, vechi: T, acum: T) = if (nou != vechi) nou else acum
 /** Ce activitate ai și cum ești impozitat. */
 @Composable fun ActivitateEcran(nav: NavHostController) {
     val d = LocalDepozit.current; val e = d.evidenta ?: return; val c = LocalContext.current; val an = d.an; val l = rememberLucru()
-    var x by remember { mutableStateOf(e) }; var norma by remember { mutableStateOf(e.norme[an]?.text.orEmpty()) }; val normaDe = remember { norma }; var cui by remember { mutableStateOf(e.firma?.cui.orEmpty()) }; var pierderi by remember { mutableStateOf(false) }
-    val inchide = iesire(nav, x.nume != e.nume || x.profil != e.profil || x.cota != e.cota || x.firma != e.firma || x.pierderi != e.pierderi || norma != normaDe)
+    // Cum era la deschidere: între timp poate veni altceva din cont, iar la salvare se scrie doar ce s-a schimbat aici.
+    val intai = remember { e }; var x by remember { mutableStateOf(e) }; var norma by remember { mutableStateOf(e.norme[an]?.text.orEmpty()) }; val normaDe = remember { norma }; var cui by remember { mutableStateOf(e.firma?.cui.orEmpty()) }; var pierderi by remember { mutableStateOf(false) }
+    /** Anul din care ține impozitarea aleasă; 0: a fost mereu așa. */
+    val deCandDe = intai.trecere?.first ?: 0; var deCand by remember { mutableIntStateOf(deCandDe) }; val altaTrecere = x.profil.regim != intai.profil.regim || deCand != deCandDe
+    /** O impozitare nouă începe anul acesta, dacă nu alege omul altfel. Anii dinainte rămân cum au fost. */
+    fun regimul(r: Regim) { if (r == x.profil.regim) return; x = x.copy(profil = x.profil.copy(regim = r)); deCand = if (r == intai.profil.regim) deCandDe else d.azi.an }
+    /** A trecut la sistem real înainte să se țină minte anul: norma scrisă arată că a fost la normă, deci poate spune acum de când. */
+    val uitata = intai.trecere == null && intai.profil.regim == Regim.real && x.profil.regim == Regim.real && intai.norme.isNotEmpty()
+    fun scrie(v: Evidenta): Evidenta { val scoase = intai.pierderi - x.pierderi.toSet(); val puse = x.pierderi - intai.pierderi.toSet()
+        return v.copy(nume = ales(x.nume.trim(), intai.nume.trim(), v.nume), firma = ales(x.firma, intai.firma, v.firma), profil = Profil(ales(x.profil.forma, intai.profil.forma, v.profil.forma), v.profil.regim), pierderi = v.pierderi.filter { y -> y !in scoase && puse.none { it.an == y.an } } + puse)
+            .let { if (!altaTrecere) it else (if (uitata && deCand > 0) it.cuRegimul(Regim.norma, null) else it).cuRegimul(x.profil.regim, deCand.takeIf { a -> a > 0 }) }.let { if (x.profil.forma.seImparte && x.cota != intai.cota) it.cuCota(x.cota) else it } }
+    /** Anul arătat e la normă, după ce e ales aici? */
+    val laNorma = scrie(e).regim(an) == Regim.norma
+    val inchide = iesire(nav, x.nume != intai.nume || x.profil != intai.profil || altaTrecere || x.cota != intai.cota || x.firma != intai.firma || x.pierderi != intai.pierderi || norma != normaDe)
     fun salveaza() = l.erori.incearca {
-        val nume = x.nume.trim().ifEmpty { throw EroareCuMesaj("Scrie numele activității.") }
-        val n = if (x.profil.regim == Regim.norma) Bani.citeste(norma)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie norma de venit, în lei.") else null
-        // Doar ce se vede aici; restul evidenței rămâne cel de acum, chiar dacă între timp a venit ceva din cont.
-        d.modifica { v -> v.copy(nume = nume, firma = x.firma, profil = x.profil, pierderi = x.pierderi, norme = if (n != null) v.norme + (an to n) else v.norme).let { if (x.profil.forma.seImparte) it.cuCota(x.cota) else it } }; nav.popBackStack()
+        if (x.nume.isBlank()) throw EroareCuMesaj("Scrie numele activității.")
+        val n = if (laNorma) Bani.citeste(norma)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie norma de venit, în lei.") else null
+        d.modifica { v -> scrie(v).let { if (n != null && norma != normaDe) it.copy(norme = it.norme + (an to n)) else it } }; nav.popBackStack()
     }
     if (pierderi) Foaie({ pierderi = false }) { var anul by remember { mutableIntStateOf(an - 1) }; var suma by remember { mutableStateOf("") }; val s = Bani.citeste(suma)?.takeIf { it > Bani.zero }
         H2("Pierderi din anii trecuți", "Din declarațiile unice depuse, ce nu ai folosit încă. Se scad 5 ani la rând, cel mult 70% din venitul net al anului.")
@@ -102,15 +115,18 @@ import ro.evidentapfa.core.*
     Ecran("Activitatea", { if (!l.merge) inchide() }, jos = { Buton("Salvează", Icons.Outlined.Check, 'p', Modifier.weight(1f), !l.merge) { salveaza() } }) {
         cart {
             Campuri {
-                if (d.cont.pornit) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) { CampText("CUI", cui, CIFRE, m = Modifier.weight(1f)) { cui = it.take(14) }; Buton("De la ANAF", Icons.Outlined.Download, inalt = 50.dp, marime = 15, margini = 14.dp, activ = cui.count { it.isDigit() } >= 2, lucreaza = l.merge) { l.fa { val g = d.cont.cautaFirma(cui); if (!g.potrivit) throw EroareCuMesaj(g.mesaj!!); x = x.cuFirma(g); cui = g.cui; c.spune("Datele sunt luate. Apasă Salvează.") } } }
+                if (d.cont.pornit) Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) { CampText("CUI", cui, CIFRE, m = Modifier.weight(1f)) { cui = it.take(14) }; Buton("De la ANAF", Icons.Outlined.Download, inalt = 50.dp, marime = 15, margini = 14.dp, activ = cui.count { it.isDigit() } >= 2, lucreaza = l.merge) { l.fa { val g = d.cont.cautaFirma(cui); if (!g.potrivit) throw EroareCuMesaj(g.mesaj!!); val r = x.profil.regim; val y = x.cuFirma(g); x = y.copy(profil = y.profil.copy(regim = r)); regimul(y.profil.regim); cui = g.cui; c.spune("Datele sunt luate. Apasă Salvează.") } } }
                 CampText("Nume", x.nume) { x = x.copy(nume = it) }
-                Doua({ m -> Alegere("Forma", x.profil.forma, Forma.entries.map { it to it.nume }, m) { x = x.copy(profil = Profil(it, if (it.poateNorma) x.profil.regim else Regim.real)) } }) { m -> Alegere("Impozitare", x.profil.regim, listOf(Regim.real to "Sistem real") + if (x.profil.forma.poateNorma) listOf(Regim.norma to "Normă de venit") else emptyList(), m) { x = x.copy(profil = x.profil.copy(regim = it)) } }
-                if (x.profil.regim == Regim.norma) CampBani("Norma pe $an, lei", norma) { norma = it }
+                Doua({ m -> Alegere("Forma", x.profil.forma, Forma.entries.map { it to it.nume }, m) { x = x.copy(profil = x.profil.copy(forma = it)); if (!it.poateNorma) regimul(Regim.real) } }) { m -> Alegere("Impozitare", x.profil.regim, listOf(Regim.real to "Sistem real") + if (x.profil.forma.poateNorma) listOf(Regim.norma to "Normă de venit") else emptyList(), m) { regimul(it) } }
+                if (x.profil.regim != intai.profil.regim || intai.trecere != null || uitata) { val nume = if (x.profil.regim == Regim.real) "sistem real" else "normă de venit"; val inainte = if (x.profil.regim == Regim.real) "normă de venit" else "sistem real"
+                    Alegere("Impozitare din anul", deCand, listOf(d.azi.an - 1, d.azi.an, d.azi.an + 1, deCand).filter { it > 0 }.distinct().sorted().map { it to "$it" } + (0 to "De la început")) { deCand = it }
+                    T(if (deCand == 0) "Toți anii se socotesc la $nume." else "Până în ${deCand - 1} inclusiv rămâne $inainte, iar taxele acelor ani nu se schimbă.", marime = 14, c = cul.stins) }
+                if (laNorma) CampBani("Norma pe $an, lei", norma) { norma = it }
             }
             if (x.profil.forma.seImparte) Pas("Partea ta din venit: ${x.cota}%", x.cota, 1..100) { x = x.cuCota(it) }
         }
         x.firma?.takeIf { it.cui == cui && it.adresa.isNotEmpty() }?.let { item { Nota(it.adresa, Icons.Outlined.Place) } }
-        if (x.profil.regim == Regim.norma) item { Nota("Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate.") }
+        if (laNorma) item { Nota("Scrie norma finală, după reduceri. De exemplu, dacă ești și salariat cu normă întreagă, se reduce la jumătate.") }
         else cart { Rand("Pierdere din anii trecuți", if (x.pierderi.isEmpty()) "Se scade 5 ani la rând" else x.pierderi.sortedBy { it.an }.joinToString(", ") { "${it.an}: ${it.suma.text}" }, ico = { Patrat(Icons.AutoMirrored.Outlined.Undo) }, dr = { T(if (x.pierderi.isEmpty()) "Adaugă" else "Schimbă", gros = 700, c = cul.prim) }) { pierderi = true } }
         item { Nota("Neplătitori de TVA, fără angajați.") }
     }
@@ -119,15 +135,19 @@ import ro.evidentapfa.core.*
 /** Ce mai ești în afara activității: schimbă contribuțiile minime. */
 @Composable fun SituatieEcran(nav: NavHostController) {
     val d = LocalDepozit.current; val e = d.evidenta ?: return; val an = d.an; val erori = rememberErori()
-    var x by remember { mutableStateOf(e) }; var salarii by remember { mutableStateOf(e.salarii(an).takeIf { it > Bani.zero && e.angajari.isEmpty() }?.text.orEmpty()) }; val salariiDe = remember { salarii }
+    val intai = remember { e }; var x by remember { mutableStateOf(e) }; var salarii by remember { mutableStateOf(e.salarii(an).takeIf { it > Bani.zero && e.angajari.isEmpty() }?.text.orEmpty()) }; val salariiDe = remember { salarii }
     val lunare = remember { mutableStateMapOf<Int, String>().apply { e.angajari.forEach { put(it.id, it.lunar.text) } } }
-    val inchide = iesire(nav, x.angajari != e.angajari || x.persoana != e.persoana || salarii != salariiDe)
+    val inchide = iesire(nav, x.angajari != intai.angajari || x.persoana != intai.persoana || salarii != salariiDe)
     fun salveaza() = erori.incearca {
         if (salarii.isNotEmpty() && Bani.citeste(salarii) == null) throw EroareCuMesaj("Suma salariilor nu este corectă.")
         val a = x.angajari.map { it.copy(lunar = Bani.citeste(lunare[it.id].orEmpty()) ?: Bani.zero) }
         if (a.any { it.lunar <= Bani.zero }) throw EroareCuMesaj("Scrie salariul pe lună sau șterge locul de muncă.")
         if (a.any { (it.pana ?: it.de) < it.de }) throw EroareCuMesaj("Ultima zi lucrată este înainte de angajare.")
-        d.modifica { v -> v.copy(persoana = x.persoana).cuAngajari(a).let { if (a.isEmpty()) it.cuSalarii(Bani.citeste(salarii) ?: Bani.zero, an) else it } }; nav.popBackStack()
+        // Doar ce a schimbat omul aici, pus peste evidența de acum: ce a venit între timp din cont rămâne.
+        d.modifica { v -> val p = x.persoana; val q = intai.persoana; val de = intai.angajari.associateBy { it.id }; val aici = a.associateBy { it.id }; var urmeaza = (v.angajari + intai.angajari).maxOfOrNull { it.id } ?: 0
+            val locuri = v.angajari.filter { it.id !in de || it.id in aici }.map { y -> aici[y.id]?.takeIf { y.id in de && it != de[y.id] } ?: y } + a.filter { it.id !in de }.map { it.copy(id = ++urmeaza) }
+            v.copy(persoana = v.persoana.copy(pensionar = ales(p.pensionar, q.pensionar, v.persoana.pensionar), elev = ales(p.elev, q.elev, v.persoana.elev), sistemPropriuDePensii = ales(p.sistemPropriuDePensii, q.sistemPropriuDePensii, v.persoana.sistemPropriuDePensii), cassPasivLaMinim = ales(p.cassPasivLaMinim, q.cassPasivLaMinim, v.persoana.cassPasivLaMinim)))
+                .cuAngajari(locuri).let { if (locuri.isEmpty() && (salarii != salariiDe || de.isNotEmpty())) it.cuSalarii(Bani.citeste(salarii) ?: Bani.zero, an) else it } }; nav.popBackStack()
     }
     Ecran("Situația ta", inchide, jos = { Buton("Salvează", Icons.Outlined.Check, 'p', Modifier.weight(1f)) { salveaza() } }) {
         val total = if (x.angajari.isEmpty()) Bani.citeste(salarii) ?: Bani.zero else x.salarii(an); val prag = ReguliFiscale.pentru(an)?.salarii(6)
