@@ -69,12 +69,16 @@ jobs:
           mkdir -p capturi/blocaj; bash Site/test/blocaj.sh capturi/blocaj & P=$!
           set +e; xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testRegistrulRaspunde -test-iterations 8 | tee r.log | grep -E 'error|Test |\*\*'; C=${PIPESTATUS[0]}
           kill $P; bash Site/test/blocaj.sh verdict capturi/blocaj r.log $C
-      # Dacă aplicația s-a închis singură, raportul spune în ce funcție.
-      - name: Închideri neașteptate
+      - name: Unde se închide
         if: ${{ !cancelled() }}
         run: |
-          sleep 15; mkdir -p capturi/inchideri; cp ~/Library/Logs/DiagnosticReports/*EvidentaPFA*.ips capturi/inchideri/ 2>/dev/null || true; ls capturi/inchideri
-          for f in capturi/inchideri/*.ips; do test -f "$f" && tail -n +2 "$f" | jq -r '(.exception|tostring), (.termination|tostring), (.asi|tostring), (.faultingThread as $t | .usedImages as $i | .threads[$t].frames[:45][] | "\($i[.imageIndex].name) \(.symbol // "?") \(.sourceFile // ""):\(.sourceLine // "")")' || true; done
+          mkdir -p capturi/inchideri; sudo DevToolsSecurity -enable || true
+          xcrun simctl spawn "$SIM" log show --last 6m --style compact --predicate 'process == "EvidentaPFA" AND (messageType == fault OR messageType == error)' 2>/dev/null | tail -60 | cut -c1-400 || true
+          find ~/Library/Logs /Library/Logs ~/Library/Developer/CoreSimulator/Devices/$SIM/data/Library/Logs -name '*.ips' -mmin -40 2>/dev/null | head -20
+          xcrun xcresulttool get log --path R.xcresult --type console > capturi/inchideri/consola.txt 2>&1 || true; grep -iE 'fatal|precondition|assert|crash|exception' capturi/inchideri/consola.txt | head -20 | cut -c1-600
+          (xcrun lldb --batch -o 'process attach --name EvidentaPFA --waitfor' -o 'process handle SIGSTOP -s false' -o continue -k 'thread info' -k 'bt 70' -k quit > capturi/inchideri/lldb.txt 2>&1) & P=$!
+          sleep 4; xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testD301CuTVA 2>&1 | grep -E 'PROBA|error|Test Case' | cut -c1-300 || true
+          sleep 20; kill $P 2>/dev/null || true; tail -90 capturi/inchideri/lldb.txt | cut -c1-330
       - name: Capturi
         if: ${{ !cancelled() }}
         run: for r in RC R; do test -d $r.xcresult && xcrun xcresulttool export attachments --path $r.xcresult --output-path capturi/$r || true; done
