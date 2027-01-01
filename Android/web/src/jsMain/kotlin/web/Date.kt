@@ -61,6 +61,7 @@ object S {
     var dinPrimita: Triple<FacturaPrimita, Blob, Int>? = null
     var azi = Zi.azi()
     var an = azi.an
+    val ani get() = evidenta?.ani(azi) ?: listOf(azi.an - 1, azi.an)
     var lucreaza = false
     var eroare: String? = null
     var eroareCitire: String? = null

@@ -32,7 +32,7 @@ fun leiIntregi(n: Int) = if (n == 1) "un leu" else if (n % 100 in 1..19) "$n lei
     val e = d.evidenta ?: return
     val an = d.an; val s = e.situatie(an); val t = e.taxe(an); val r = ReguliFiscale.pentru(an); val real = e.profil.regim == Regim.real
     var inPlus by rememberSaveable { mutableStateOf("") }
-    Ecran("Taxe", act = { Segmente(an, listOf(d.azi.an - 1, d.azi.an).map { it to "$it" }, Modifier.width(150.dp)) { d.an = it } }) {
+    Ecran("Taxe", act = { AlegeAnul(e) }) {
         val urm = d.termeneViitoare(e).firstOrNull { !e.esteGata(it) }
         @Composable fun Termene() = Rand("Termene", urm?.let { val z = it.data.numar - d.azi.numar; "Următorul e ${if (z == 0) "azi" else if (z == 1) "mâine" else "peste ${zile(z)}"}: ${it.fel.scurt}" } ?: "Totul e făcut", ico = { Patrat(Icons.Outlined.CalendarMonth, if (urm != null && urm.data.numar - d.azi.numar <= 3) 1 else 0) }, sageata = true) { nav.du("termene") }
         if (t == null || r == null) { item { if (r == null) Gol(Icons.Outlined.Percent, "Nu avem regulile pentru $an", "Actualizează aplicația când apar.") else Gol(Icons.Outlined.Percent, "Lipsește norma pe $an", "Fără ea nu putem socoti taxele.") }; if (r != null) item { ButonLat("Scrie norma", Icons.Outlined.Edit, 'p') { nav.du("activitate") } }; cart { Termene() }; return@Ecran }
@@ -53,9 +53,8 @@ fun leiIntregi(n: Int) = if (n == 1) "un leu" else if (n % 100 in 1..19) "$n lei
         }
         if (t.diferentaCASS > Bani.zero) cart { Rand("Ai avut și salariu în $an?", "De la ${r.salarii(6).lei} lei brut pe an nu plătești diferența până la CASS minimă, de ${t.diferentaCASS.text} lei.", ico = { Patrat(Icons.Outlined.Work) }, sageata = true) { nav.du("situatie") } }
         else if (t.bazaCASS < r.salarii(6) && e.salarii(an) >= r.salarii(6)) item { Nota("Nu datorezi completarea la CASS minimă: ai avut salarii de circa ${e.salarii(an).lei} lei.") }
-        cart("Praguri", linie = false) { Column(Modifier.padding(18.dp, 4.dp, 18.dp, 20.dp), Arrangement.spacedBy(17.dp)) {
-            for (x in e.praguriTaxe(an)) Prag(x.titlu, x.parte, x.procent, x.detaliu)
-            val p = s.venitBrut.valoare.toDouble() / Praguri.tva.valoare; Prag("Prag TVA", p, "${Math.round(p * 100)}%", "${s.venitBrut.lei} din ${Praguri.tva.lei} lei încasați. Peste el treci la TVA.")
+        cart("Praguri pe $an", linie = false) { Column(Modifier.padding(18.dp, 4.dp, 18.dp, 20.dp), Arrangement.spacedBy(17.dp)) {
+            for (x in e.praguriTaxe(an) + e.pragTVA(an)) Prag(x.titlu, x.parte, x.procent, x.detaliu)
         } }
         if (real) cart("Ce-ar fi dacă", linie = false) { val b = Bani.citeste(inPlus)?.takeIf { it > Bani.zero } ?: Bani.lei(1_000); val n = taxeleCu(e, an, b)
             Column(Modifier.padding(18.dp, 2.dp, 18.dp, 18.dp), Arrangement.spacedBy(12.dp)) { CampText("Mai cheltui, lei", inPlus, ZECIMALE, sugestie = "1.000,00") { inPlus = it }

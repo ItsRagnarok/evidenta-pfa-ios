@@ -50,13 +50,13 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
                 IB(Icons.Outlined.Search, "Caută", fond = Color(0x1AFFFFFF), c = Color.White, contur = false) { nav.du("cautare") }
             }
             if (e.profil.regim == Regim.real) {
-                Incasati(s.venitBrut, d.an); val taxe = t?.total ?: Bani.zero
+                Incasati(e, s.venitBrut, d.an); val taxe = t?.total ?: Bani.zero
                 Impartit(s.venitBrut, s.venitNet - taxe, taxe, s.cheltuieliDeductibile, t != null)
             } else {
                 // Curs mediu estimat, până când BNR publică media anului.
                 val parte = s.venitBrut.valoare.toDouble() / Bani.lei(130_000).valoare
+                Incasati(e, s.venitBrut, d.an)
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Cobalt).padding(18.dp, 16.dp)) {
-                    SumaMare(s.venitBrut, 52, Color.White, Modifier.padding(top = 26.dp)); T("încasați în ${d.an}", Modifier.padding(top = 4.dp, bottom = 18.dp), 14.5, 650, Color.White)
                     Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x40FFFFFF))) { Box(Modifier.fillMaxWidth(parte.coerceIn(0.0, 1.0).toFloat()).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(Portocaliu)) }
                     T("${Math.round(parte * 100)}% din plafonul de 25.000 euro, la un curs estimat de 5,20. Peste el treci la sistem real anul următor.", Modifier.padding(top = 10.dp), 14, c = Color.White)
                 }
@@ -74,7 +74,13 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
         }
     }
 }
-@Composable private fun Incasati(b: Bani, an: Int) = FlowRow(Modifier.padding(4.dp, 0.dp, 4.dp, 14.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(9.dp), itemVerticalAlignment = Alignment.Bottom) { SumaMare(b, 33, Color.White); T("încasați în $an", Modifier.padding(bottom = 5.dp), 15, 600, PeCerneala) }
+@Composable private fun Incasati(e: Evidenta, b: Bani, an: Int) = Row(Modifier.fillMaxWidth().padding(4.dp, 0.dp, 0.dp, 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+    Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }) { SumaMare(b, 33, Color.White); T("încasați în $an", Modifier.padding(top = 2.dp), 15, 600, PeCerneala) }
+    AlegeAnul(e, inchis = true)
+}
+/** Anul arătat pe Acasă și în Taxe. */
+@Composable fun AlegeAnul(e: Evidenta, inchis: Boolean = false) { val d = LocalDepozit.current; val ani = e.ani(d.azi)
+    Segmente(d.an, ani.map { it to "$it" }, Modifier.width(if (ani.size > 2) 186.dp else 136.dp), inchis) { d.an = it } }
 
 /** Banii încasați, împărțiți ca suprafață: sus ce rămâne, jos taxele și cheltuielile. Fiecare bucată păstrează loc pentru textul ei. */
 @Composable private fun Impartit(brut: Bani, ramas: Bani, taxe: Bani, chelt: Bani, cuTaxe: Boolean) {
@@ -140,8 +146,8 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
         if (k != null) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { d.lunaRegistru = d.an * 12 + k; nav.sari("registru") }.padding(18.dp, 8.dp, 18.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) { T("${mareLa(Zi.luni[k])}: ${Bani(v[k]).text} încasat, ${Bani(p[k]).text} cheltuit", Modifier.weight(1f), 14, 650); Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), cul.stins) }
     } }
 }
-@Composable private fun Praguri(e: Evidenta) { val d = LocalDepozit.current; val brut = e.situatie(d.an).venitBrut; val p = brut.valoare.toDouble() / Praguri.tva.valoare
-    Cart("Praguri", linie = false) { Column(Modifier.padding(18.dp, 4.dp, 18.dp, 20.dp), Arrangement.spacedBy(17.dp)) { for (x in e.praguriTaxe(d.an)) Prag(x.titlu, x.parte, x.procent, x.detaliu); Prag("Prag TVA", p, "${Math.round(p * 100)}%", "${brut.lei} din ${Praguri.tva.lei} lei încasați") } }
+@Composable private fun Praguri(e: Evidenta) { val d = LocalDepozit.current
+    Cart("Praguri pe ${d.an}", linie = false) { Column(Modifier.padding(18.dp, 4.dp, 18.dp, 20.dp), Arrangement.spacedBy(17.dp)) { for (x in e.praguriTaxe(d.an) + e.pragTVA(d.an)) Prag(x.titlu, x.parte, x.procent, x.detaliu) } }
 }
 @Composable private fun Urmeaza(nav: NavHostController, e: Evidenta) { val d = LocalDepozit.current
     Cart("Urmează", act = { Leg("Toate") { nav.du("termene") } }) { for (x in d.termeneViitoare(e).filter { it.fel != Termen.Fel.evidentaFiscala && !e.esteGata(it) }.take(3)) RandTermen(x, d, e) { nav.du("termen/${x.cheie}") } }

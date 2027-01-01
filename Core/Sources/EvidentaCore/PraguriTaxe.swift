@@ -9,6 +9,15 @@ public struct PragTaxe: Equatable, Sendable, Identifiable {
 private func intreg(_ b: Bani) -> String { String(b.rotunjitLaLeu.text.dropLast(3)) }
 
 extension Evidenta {
+    /// Plafonul de TVA se socotește pe an calendaristic (CF art. 310 alin. 2), deci pornește de la zero la 1 ianuarie. Nu are limită sus, ca depășirea să se vadă.
+    public func pragTVA(an: Int) -> PragTaxe {
+        let b = situatie(an: an).venitBrut
+        return PragTaxe(titlu: "Prag TVA", parte: max(0, Double(b.valoare) / Double(Praguri.tva.valoare)), detaliu: "\(intreg(b)) din \(intreg(Praguri.tva)) lei încasați în \(an). Legea numără facturile emise de la 1 ianuarie. Peste prag treci la TVA.")
+    }
+    /// Anii care se pot alege: cel de acum, cel dinainte și cei din registru, cel mult ultimii trei.
+    public func ani(azi: Zi) -> [Int] {
+        Set(registru.operatiuni.map(\.data.an).filter { $0 < azi.an } + [azi.an - 1, azi.an]).sorted().suffix(3)
+    }
     /// Pragurile CAS și CASS ale anului, față de câștigul de până acum. Gol dacă nu avem regulile sau norma.
     public func praguriTaxe(an: Int) -> [PragTaxe] {
         let real = profil.regim == .real

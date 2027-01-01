@@ -17,6 +17,18 @@ final class EvidentaTests: XCTestCase {
         var e = try cu(10_000, an: 2025); XCTAssertEqual(e.textIncasari(an: 2025), "Taxele sunt o estimare."); try e.incasare(data: Zi(2026, 5, 5), document: "B", explicatie: "", suma: .lei(250), mod: .banca)
         XCTAssertEqual(e.incasatTotal, .lei(350)); XCTAssertEqual(e.textIncasari(an: 2026), "Toți anii la un loc: 350,00 lei încasați. Taxele sunt o estimare.")
     }
+    /// CF art. 310 alin. (2): plafonul de TVA e pe an calendaristic, nu pe ultimele 12 luni.
+    func testPragulDeTVAEPeAn() throws {
+        var e = Evidenta(nume: "Ana PFA", profil: Profil(forma: .pfa, regim: .real))
+        try e.incasare(data: Zi(2026, 12, 31), document: "A", explicatie: "x", suma: Bani(39_499_999), mod: .banca); try e.incasare(data: Zi(2027, 1, 1), document: "B", explicatie: "x", suma: .lei(3_950), mod: .banca)
+        XCTAssertEqual([2026, 2027, 2028].map { e.pragTVA(an: $0).procent }, ["99%", "1%", "0%"]); XCTAssertTrue(e.pragTVA(an: 2027).detaliu.hasPrefix("3.950 din 395.000 lei încasați în 2027."))
+    }
+    /// La 1 ianuarie, anul încheiat rămâne la o apăsare distanță.
+    func testAniiDeAles() throws {
+        var e = Evidenta(nume: "Ana PFA", profil: Profil(forma: .pfa, regim: .real)); let azi = Zi(2027, 1, 1); XCTAssertEqual(e.ani(azi: azi), [2026, 2027])
+        try e.incasare(data: Zi(2025, 5, 5), document: "A", explicatie: "x", suma: .lei(100), mod: .banca)
+        XCTAssertEqual(e.ani(azi: azi), [2025, 2026, 2027]); XCTAssertEqual(e.ani(azi: Zi(2028, 2, 1)), [2025, 2027, 2028])
+    }
     func testBon() {
         let b = BonCitit(linii: ["PETROL VEST SRL", "CIF: RO1590082", "MOTORINA 280,00", "SUBTOTAL 281,00", "TOTAL TVA 48,60", "TOTAL LEI 280,00", "CIF CLIENT: 14399840", "DATA: 17-12-2026 ORA: 10:22"])
         XCTAssertEqual(b.furnizor, "PETROL VEST SRL"); XCTAssertEqual(b.cif, "RO1590082")

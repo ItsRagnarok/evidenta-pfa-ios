@@ -42,6 +42,7 @@ private struct BaraAcasa: ViewModifier {
         content
             .navigationTitle(nume).navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(fond, for: .navigationBar).toolbarBackgroundVisibility(.visible, for: .navigationBar).toolbarColorScheme(.dark, for: .navigationBar)
+            .background { OraAlba().frame(width: 0, height: 0).accessibilityHidden(true) }
             .toolbar {
                 // Data sub nume, în alb: subtitlul sistemului nu se citește pe fondul colorat.
                 ToolbarItem(placement: .principal) {
@@ -62,6 +63,36 @@ extension Zi {
     func scurt(_ azi: Zi) -> String { "\(zi) \(lunaScurta)" + (an == azi.an || abs(numar - azi.numar) < 200 ? "" : " \(an)") }
 }
 
+/// Anul arătat pe Acasă și în Taxe.
+struct AlegeAnul: View {
+    let evidenta: Evidenta
+    @Environment(Depozit.self) private var depozit
+    var body: some View {
+        @Bindable var d = depozit
+        let ani = evidenta.ani(azi: d.azi)
+        Picker("Anul", selection: $d.an) { ForEach(ani, id: \.self) { Text(String($0)).tag($0) } }.pickerStyle(.segmented).frame(width: ani.count > 2 ? 168 : 128)
+    }
+}
+
+/// Ora și bateria rămân albe pe antetul închis, indiferent de tema telefonului. La plecarea de pe ecran, bara revine la ce era.
+private struct OraAlba: UIViewControllerRepresentable {
+    final class Martor: UIViewController {
+        private var veche: UIBarStyle?
+        override func viewWillAppear(_ animat: Bool) { super.viewWillAppear(animat); albeste() }
+        override func viewDidAppear(_ animat: Bool) { super.viewDidAppear(animat); albeste() }
+        override func viewWillDisappear(_ animat: Bool) {
+            super.viewWillDisappear(animat)
+            if let n = navigationController, let v = veche { n.navigationBar.barStyle = v; veche = nil; n.setNeedsStatusBarAppearanceUpdate() }
+        }
+        func albeste() {
+            guard let n = navigationController, n.navigationBar.barStyle != .black else { return }
+            veche = n.navigationBar.barStyle; n.navigationBar.barStyle = .black; n.setNeedsStatusBarAppearanceUpdate()
+        }
+    }
+    func makeUIViewController(context: Context) -> Martor { let m = Martor(); m.view.isUserInteractionEnabled = false; m.view.backgroundColor = .clear; return m }
+    func updateUIViewController(_ m: Martor, context: Context) { m.albeste() }
+}
+
 // MARK: Banii anului
 
 /// Pătratul împărțit după bani: sus ce rămâne, jos taxele și cheltuielile.
@@ -70,10 +101,14 @@ private struct BaniiAnului: View {
     var body: some View {
         let s = evidenta.situatie(an: an), t = evidenta.taxe(an: an)
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 9) {
-                SumaMare(suma: s.venitBrut, marime: 33)
-                Text("încasați în \(String(an))").font(.subheadline.weight(.semibold)).foregroundStyle(Color(hex: "#c9cdf0"))
-            }.foregroundStyle(.white).padding(.horizontal, 4).accessibilityElement(children: .combine)
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    SumaMare(suma: s.venitBrut, marime: 33)
+                    Text("încasați în \(String(an))").font(.subheadline.weight(.semibold)).foregroundStyle(Color(hex: "#c9cdf0"))
+                }.foregroundStyle(.white).accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
+                AlegeAnul(evidenta: evidenta).environment(\.colorScheme, .dark)
+            }.padding(.horizontal, 4)
             if evidenta.profil.regim == .real { real(s, t?.total ?? .zero) } else { norma(s.venitBrut, t) }
         }
         .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 18).frame(maxWidth: .infinity, alignment: .leading).background(Color.cerneala)
@@ -218,20 +253,14 @@ private struct PraguriAcasa: View {
     let evidenta: Evidenta, an: Int
     var body: some View {
         Cartela {
-            TitluCartela("Praguri")
+            TitluCartela("Praguri pe \(String(an))")
             VStack(spacing: 16) { ForEach(evidenta.toatePragurile(an: an)) { x in RandPrag(titlu: x.titlu, procent: x.procent, detaliu: x.detaliu, parte: x.parte) } }.padding(.horizontal, 18).padding(.bottom, 16)
         }
     }
 }
-/// Un prag gata de desenat; cel de TVA nu are limită sus, ca depășirea să se vadă.
-struct PragDeDesenat: Identifiable { let titlu: String, procent: String, detaliu: String, parte: Double; var id: String { titlu } }
 extension Evidenta {
     /// CAS, CASS și TVA. La normă, plafonul de 25.000 euro e deja sus, în pătrat.
-    func toatePragurile(an: Int) -> [PragDeDesenat] {
-        let brut = situatie(an: an).venitBrut, p = Double(brut.valoare) / Double(Praguri.tva.valoare)
-        return praguriTaxe(an: an).map { PragDeDesenat(titlu: $0.titlu, procent: $0.procent, detaliu: $0.detaliu, parte: $0.parte) }
-            + [PragDeDesenat(titlu: "Prag TVA", procent: "\(Int((p * 100).rounded()))%", detaliu: "\(brut.lei) din \(Praguri.tva.lei) lei încasați. Peste el treci la TVA.", parte: p)]
-    }
+    func toatePragurile(an: Int) -> [PragTaxe] { praguriTaxe(an: an) + [pragTVA(an: an)] }
 }
 
 private struct Urmeaza: View {

@@ -41,8 +41,8 @@ class AcasaEcran : Ecran() {
         fun la100(b: Bani) = if (brut <= Bani.zero || s.venitNet < taxe) "" else "${(kotlin.math.round(b.valoare.toDouble() / brut.valoare * 1000) / 10).toString().replace('.', ',')}%"
         e("section", "antet3") {
             div { e("a", "bulina", "href" to "#/setari", "aria-label" to "Setări, contul tău") { +e.nume.trim().take(1).uppercase() }; div { t("h1", null, e.nume); t("span", null, "${ziuaSaptamanii(S.azi)}, ${S.azi.zi} ${S.azi.numeLuna}") }
-                e("select", "an3", "aria-label" to "Anul") { for (a in listOf(S.azi.an - 1, S.azi.an)) e("option", null, "value" to "$a") { +"$a" }; nod.valoare = "${S.an}"; la("change") { S.an = it.target.asDynamic().value.toString().toInt() } }; ib("search", "Caută") { Cautare.deschide() } }
-            div("sus4") { sumaMare(brut, "m33"); t("span", null, if (real) "încasați de firmă în ${S.an}" else "încasați în ${S.an}") }
+                ib("search", "Caută") { Cautare.deschide() } }
+            div("sus4") { div { sumaMare(brut, "m33"); t("span", null, "încasați în ${S.an}") }; segmente(S.an, S.ani.map { it to "$it" }, "Anul") { S.an = it } }
             if (real) { val r = s.venitNet - taxe; val jos = taxe + s.cheltuieliDeductibile
                 // Suprafața fiecărei bucăți e pe măsura banilor, cu un minim ca textul să încapă.
                 val parte = if (brut > Bani.zero) (r.valoare.toDouble() / brut.valoare).coerceIn(.40, .68) else .5; val st = if (jos > Bani.zero) (taxe.valoare.toDouble() / jos.valoare).coerceIn(.44, .62) else .56
@@ -69,9 +69,8 @@ class AcasaEcran : Ecran() {
         cart("Cine îți e dator", dreapta = { e("a", "leg", "href" to "#/facturi") { +"Toate" } }) { if (l.isEmpty()) t("p", "liniste", "Toate facturile sunt plătite.")
             for (y in l.take(4)) { val z = y.intarziere(S.azi); rt(y.client, y.document + if (z > 0) "" else y.scadenta?.let { ", până pe ${scurta(it)}" } ?: "", y.sumaText(), if (y.id.startsWith("tc-")) "doc/${y.id.removePrefix("tc-")}" else "factura/${y.id}", cheie = y.id, jos = if (z > 0) ({ et("Întârzie ${zile(z)}", "o") }) else null) }
             if (l.isNotEmpty()) div("total2") { t("span", null, if (l.size > 4) "De încasat, din ${l.size} facturi" else "De încasat"); t("b", "nr2", FacturaDeIncasat.totalLei(l).text) } } }
-    private fun Fel.pragurile(e: Evidenta, brut: Bani, real: Boolean) = cart(if (pc) "Cât mai e până la praguri" else "Praguri") { div("praguri") {
-        for (y in e.praguriTaxe(S.an)) prag(y.titlu, y.parte, y.procent, y.detaliu)
-        val p = brut.valoare.toDouble() / Praguri.tva.valoare; prag("Prag TVA", p, "${kotlin.math.round(p * 100).toInt()}%", "${brut.lei} din ${Praguri.tva.lei} lei încasați")
+    private fun Fel.pragurile(e: Evidenta, brut: Bani, real: Boolean) = cart(if (pc) "Cât mai e până la praguri, pe ${S.an}" else "Praguri pe ${S.an}") { div("praguri") {
+        for (y in e.praguriTaxe(S.an) + e.pragTVA(S.an)) prag(y.titlu, y.parte, y.procent, y.detaliu)
         if (!real && pc) { val n = brut.valoare.toDouble() / Bani.lei(130_000).valoare; prag("Plafon normă, 25.000 euro", n, "${kotlin.math.round(n * 100).toInt()}%", "La un curs estimat de 5,20. Peste el treci la sistem real anul următor.") }
     } }
 
@@ -80,7 +79,7 @@ class AcasaEcran : Ecran() {
     /** Nimic în registru și nicio factură: urarea și cele trei porniri, fără titlu deasupra. */
     val primaZi get() = S.evidenta?.registru?.operatiuni?.isEmpty() == true && S.netrimise.isEmpty() && S.deIncasat.isEmpty()
     private var luna: Int? = null
-    override fun Fel.actiuniPc() { segmente(S.an, listOf(S.azi.an - 1, S.azi.an).map { it to "$it" }, "Anul") { S.an = it; luna = null } }
+    override fun Fel.actiuniPc() { segmente(S.an, S.ani.map { it to "$it" }, "Anul") { S.an = it; luna = null } }
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val s = e.situatie(S.an); val x = e.taxe(S.an); val taxe = x?.total ?: Bani.zero
         if (primaZi) { primaZi(e); return }

@@ -99,6 +99,9 @@ class ReparatiiTest {
         fun sus(x: String) = r.onNodeWithText(x).fetchSemanticsNode().boundsInRoot.top
         assertTrue(sus("Completează și fă PDF-ul") < sus("Bifezi pe rând"))
     }
+    @Test fun anulSeAlegeDePeAcasa() {
+        val d = porneste(); astept("încasați în 2026"); apasa("2025"); astept("încasați în 2025"); assertEquals(2025, d.an); apasa("Taxe"); astept("2025"); apasa("2026"); apasa("Acasă"); astept("încasați în 2026")
+    }
     // 12
     @Test fun istoriculStoculuiSeVedeTot() {
         s.da("GET /facturare/miscari/p1", """{"miscari":[${(40 downTo 1).joinToString(",") { """{"id":"m$it","zi":"2026-11-${"%02d".format(it % 28 + 1)}","cant":-1000,"document":"AM ${1000 + it}"}""" }}]}"""); porneste(); apasa("Facturi"); apasa("Clienți, produse și setări"); apasa("Produse și stoc"); apasa("Cană pictată"); astept("Mișcări"); deruleaza(hasText("Arată toate mișcările")); assertFalse(are("AM 1001")); apasa("Arată toate mișcările"); deruleaza(hasText("AM 1001", substring = true))

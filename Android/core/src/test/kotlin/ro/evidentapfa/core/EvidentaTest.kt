@@ -31,6 +31,16 @@ class EvidentaTest {
         assertEquals(listOf("Prag CAS 0%", "Prag CASS minimă 0%"), gol.praguriTaxe(2026).map { "${it.titlu} ${it.procent}" }); assertTrue(gol.praguriTaxe(2031).isEmpty())
         val e = gol.venit(Zi(2025, 5, 5), "A", lei(100)).venit(Zi(2026, 5, 5), "B", lei(250)); assertEquals(lei(350), e.incasatTotal); assertEquals("Toți anii la un loc: 350,00 lei încasați. Taxele sunt o estimare.", e.textIncasari(2026)); assertEquals("Taxele sunt o estimare.", gol.venit(Zi(2026, 5, 5), "B", lei(250)).textIncasari(2026))
     }
+    /** CF art. 310 alin. (2): plafonul de TVA e pe an calendaristic, nu pe ultimele 12 luni. */
+    @Test fun pragulDeTvaEPeAn() {
+        val e = gol.venit(Zi(2026, 12, 31), "A", Bani.citeste("394999,99")!!).venit(Zi(2027, 1, 1), "B", lei(3950)); val (v, n) = e.pragTVA(2026) to e.pragTVA(2027)
+        assertEquals("99%", v.procent); assertEquals("1%", n.procent); assertTrue(n.detaliu.startsWith("3.950 din 395.000 lei încasați în 2027.")); assertEquals("0%", e.pragTVA(2028).procent); assertEquals("200%", gol.venit(Zi(2026, 5, 5), "C", lei(790_000)).pragTVA(2026).procent)
+    }
+    /** La 1 ianuarie, anul încheiat rămâne la o apăsare distanță. */
+    @Test fun aniiDeAles() {
+        val azi = Zi(2027, 1, 1); assertEquals(listOf(2026, 2027), gol.ani(azi)); assertEquals(listOf(2026, 2027), gol.venit(Zi(2026, 5, 5), "B", lei(250)).ani(azi))
+        val doi = gol.venit(Zi(2025, 5, 5), "A", lei(100)).venit(Zi(2026, 5, 5), "B", lei(250)); assertEquals(listOf(2025, 2026, 2027), doi.ani(azi)); assertEquals(listOf(2026, 2027, 2028), doi.ani(Zi(2028, 2, 1)))
+    }
     @Test fun validari() {
         fun a(d: String, s: Bani, f: FelOperatiune = FelOperatiune.Venit) = Registru().adauga(Zi(2026, 1, 9), d, "", s, Mod.banca, f)
         eroare(EroareRegistru.Fel.documentLipsa) { a(" ", lei(1)) }; eroare(EroareRegistru.Fel.sumaInvalida) { a("A", Bani.zero) }

@@ -6,12 +6,12 @@ import ro.evidentapfa.core.*
 
 class TaxeEcran : Ecran() {
     override val titlu = "Taxe"
-    override fun Fel.actiuni() { segmente(S.an, listOf(S.azi.an - 1, S.azi.an).map { it to "$it" }, "Anul") { S.an = it } }
+    override fun Fel.actiuni() { segmente(S.an, S.ani.map { it to "$it" }, "Anul") { S.an = it } }
 
     // ---- pe calculator
     override val sub get() = "Fiecare taxă e rotunjită la leu. Verifică înainte să depui."
     private var inPlus = ""
-    override fun Fel.actiuniPc() { segmente(S.an, listOf(S.azi.an - 1, S.azi.an).map { it to "$it" }, "Anul") { S.an = it }; bt("Declarația unică", "description", "p", "declaratie/${S.an}") }
+    override fun Fel.actiuniPc() { segmente(S.an, S.ani.map { it to "$it" }, "Anul") { S.an = it }; bt("Declarația unică", "description", "p", "declaratie/${S.an}") }
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val an = S.an; val s = e.situatie(an); val t = e.taxe(an); val r = ReguliFiscale.pentru(an); val real = e.profil.regim == Regim.real
         if (t == null || r == null) { cart { if (r == null) gol("percent", "Nu avem regulile pentru $an", "Apar aici după ce se publică.") else { gol("percent", "Lipsește norma pe $an", "Adaug-o din Setări."); div("mijloc") { bt("Deschide Setările", "settings", "p", "setari") } } }; return }
@@ -41,7 +41,7 @@ class TaxeEcran : Ecran() {
             } }
     }
     private fun Fel.praguriTva(e: Evidenta, an: Int, s: SituatieAnuala) =
-            cart("Praguri") { div("praguri") { for (x in e.praguriTaxe(an)) prag(x.titlu, x.parte, x.procent, x.detaliu); val p = s.venitBrut.valoare.toDouble() / Praguri.tva.valoare; prag("Prag TVA", p, "${kotlin.math.round(p * 100).toInt()}%", "${s.venitBrut.lei} din ${Praguri.tva.lei} lei încasați. Peste el treci la TVA.") } }
+            cart("Praguri pe $an") { div("praguri") { for (x in e.praguriTaxe(an) + e.pragTVA(an)) prag(x.titlu, x.parte, x.procent, x.detaliu) } }
     private fun Fel.daca(e: Evidenta, an: Int, t: RezultatTaxe) {
                 if (e.profil.regim == Regim.real) cart("Ce-ar fi dacă") { val b = Bani.citeste(inPlus)?.takeIf { it > Bani.zero } ?: Bani.lei(1_000); val n = taxeleCu(e, an, b)
                     div("campuri unu") { campText("Mai cheltui, lei", inPlus, "text", "inputmode" to "decimal", "placeholder" to "1.000") { inPlus = it } }; div("spre") { t("span", null, "Taxele scad cu circa"); sumaMare(if (n == null) Bani.zero else t.total - n, "m28") }; t("p", null, "O cheltuială pentru activitate, plătită în $an și cu factură. Cheltui ${b.text} lei ca să scazi taxele cu suma de mai sus, deci merită doar ce îți trebuie.") }

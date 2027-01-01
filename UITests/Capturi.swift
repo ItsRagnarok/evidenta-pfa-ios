@@ -64,9 +64,27 @@ final class Capturi: XCTestCase {
         return (Int(p[0]) + Int(p[1]) + Int(p[2])) / 3
     }
 
+    /// Ora rămâne albă pe antetul închis și când tema e aleasă luminoasă, apoi redevine neagră pe ecranele deschise.
+    func testOraSeCiteste() {
+        let a = porneste("-demo", "-tema", "luminoasa"); apare(el(a, "Urmează"), 60); sleep(2); captura("Ora-sus"); XCTAssertTrue(oraAlba(), "ora e neagră pe antetul închis")
+        a.swipeUp(); sleep(1); captura("Ora-jos"); XCTAssertTrue(oraAlba(), "ora e neagră după derulare")
+        let t = buton(a, "Inventar la final de an"); la(a, t); t.tap(); apare(a.navigationBars.buttons.firstMatch, 10); sleep(1); captura("Ora-pas"); XCTAssertFalse(oraAlba(), "ora e albă pe ecranul deschis")
+        a.navigationBars.buttons.firstMatch.tap(); sleep(2); captura("Ora-inapoi"); XCTAssertTrue(oraAlba(), "ora nu revine albă"); fila(a, "Registru"); sleep(1); captura("Ora-registru"); XCTAssertFalse(oraAlba(), "ora e albă în Registru"); fila(a, "Acasă"); sleep(1); XCTAssertTrue(oraAlba())
+    }
+    /// Cel mai depărtat de fond pixel din colțul cu ora.
+    private func oraAlba() -> Bool {
+        guard let i = XCUIScreen.main.screenshot().image.cgImage?.cropping(to: CGRect(x: 90, y: 50, width: 150, height: 70)) else { return false }
+        let w = i.width, h = i.height; var p = [UInt8](repeating: 0, count: w * h * 4)
+        guard let c = CGContext(data: &p, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h)); let l = stride(from: 0, to: p.count, by: 4).map { (Int(p[$0]) + Int(p[$0 + 1]) + Int(p[$0 + 2])) / 3 }
+        let fond = l[0]; return (l.max { abs($0 - fond) < abs($1 - fond) } ?? 0) > 200 && fond < 100
+    }
     func testEcrane() {
         let a = porneste("-demo")
-        apare(el(a, "Urmează"), 60); apare(el(a, "75.330,00 lei"), 5, "ce rămâne după taxe"); XCTAssertTrue(el(a, "pui deoparte pentru taxe").exists); captura("Main"); a.swipeUp(); captura("Main-jos"); a.swipeDown(); a.swipeDown()
+        apare(el(a, "Urmează"), 60); apare(el(a, "75.330,00 lei"), 5, "ce rămâne după taxe"); XCTAssertTrue(el(a, "pui deoparte pentru taxe").exists); captura("Main")
+        // Anul încheiat se vede de pe Acasă și rămâne ales în Taxe.
+        let an = a.segmentedControls["Anul"].exists ? a.segmentedControls["Anul"] : a.segmentedControls.firstMatch; an.buttons["2025"].tap(); apare(el(a, "încasați în 2025"), 5); captura("Main-an-trecut"); an.buttons["2026"].tap(); apare(el(a, "încasați în 2026"), 5)
+        a.swipeUp(); captura("Main-jos"); a.swipeDown(); a.swipeDown()
         // „Adaugă” deschide foaia, dar fila rămâne cea dinainte.
         fila(a, "Adaugă"); apare(el(a, "Fotografiază un bon")); captura("Plus"); a.swipeDown(velocity: .fast); XCTAssertTrue(el(a, "Fotografiază un bon").waitForNonExistence(timeout: 5)); XCTAssertTrue(a.tabBars.buttons["Acasă"].isSelected)
         fila(a, "Registru"); apare(el(a, "14.200,00 lei"), 5); XCTAssertTrue(el(a, "3 operațiuni").exists); captura("Registru")

@@ -18,7 +18,7 @@ struct TaxeView: View {
                 .navigationTitle("Taxe").toolbarTitleDisplayMode(.inlineLarge)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Picker("Anul", selection: $d.an) { ForEach([d.azi.an - 1, d.azi.an], id: \.self) { Text(String($0)).tag($0) } }.pickerStyle(.segmented).frame(width: 140)
+                        AlegeAnul(evidenta: e)
                     }
                 }
                 .sheet(isPresented: $situatie) { NavigationStack { SituatieView(cuInchide: true) } }
@@ -35,7 +35,7 @@ struct TaxeView: View {
             NavigationLink { TermeneView() } label: { Rand("Termene", urmatorul(e), simbol: "calendar", nuanta: urgent(e) ? .urgent : .pal, sageata: true).randCartela() }.buttonStyle(.plain).accessibilityIdentifier("Termene")
         }
         Cartela {
-            TitluCartela("Praguri")
+            TitluCartela("Praguri pe \(String(an))")
             VStack(spacing: 16) { ForEach(e.toatePragurile(an: an)) { x in RandPrag(titlu: x.titlu, procent: x.procent, detaliu: x.detaliu, parte: x.parte) } }.padding(.horizontal, 18).padding(.bottom, 16)
         }
         if e.profil.regim == .real { CeArFiDaca(evidenta: e, taxe: t, an: an) }

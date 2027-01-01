@@ -25,6 +25,11 @@ fun Evidenta.praguriTaxe(an: Int): List<PragTaxe> {
     }
     return listOfNotNull(pensie, sanatate)
 }
+/** Plafonul de TVA se socotește pe an calendaristic (CF art. 310 alin. 2), deci pornește de la zero la 1 ianuarie. Nu are limită sus, ca depășirea să se vadă. */
+fun Evidenta.pragTVA(an: Int): PragTaxe { val b = situatie(an).venitBrut
+    return PragTaxe("Prag TVA", maxOf(0.0, b.valoare.toDouble() / Praguri.tva.valoare), "${b.lei} din ${Praguri.tva.lei} lei încasați în $an. Legea numără facturile emise de la 1 ianuarie. Peste prag treci la TVA.") }
+/** Anii care se pot alege: cel de acum, cel dinainte și cei din registru, cel mult ultimii trei. */
+fun Evidenta.ani(azi: Zi) = (registru.operatiuni.map { it.data.an }.filter { it < azi.an } + (azi.an - 1) + azi.an).distinct().sorted().takeLast(3)
 /** Tot ce a încasat activitatea, din toți anii din registru. */
 val Evidenta.incasatTotal get() = registru.operatiuni.filter { it.fel == FelOperatiune.Venit }.totalDe { it.suma }
 /** Rândul de sub suma anului, pe Acasă. */
