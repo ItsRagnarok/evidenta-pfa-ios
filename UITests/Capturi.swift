@@ -186,8 +186,8 @@ final class Capturi: XCTestCase {
     func testD301CuTVA() {
         let a = porneste("-demo", "-factura-pdf"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40)
         func tva() { let t = a.textFields["TVA pe factură, EUR"].firstMatch; vad(a, t); XCTAssertEqual(t.value as? String, "1,05") }
-        tva(); XCTAssertTrue(a.descendants(matching: .any)["data-facturii"].firstMatch.exists); let nota = el(a, "Până pe 25 ianuarie depui D301 și D390"); vad(a, nota); captura("Adauga-tva"); a.buttons["salveaza"].tap()
-        fila(a, "Acasă"); apasa(a, a.buttons["toate-termenele"].firstMatch); apare(a.navigationBars["Termene"], 5); apasa(a, buton(a, "De plătit între 71,19 și 72,24 lei")); apare(a.navigationBars["D301"], 5)
+        tva(); XCTAssertTrue(a.descendants(matching: .any)["data-facturii"].firstMatch.exists); let nota = el(a, "Până pe 25 ianuarie depui D301 și D390"); vad(a, nota); captura("P0"); a.buttons["salveaza"].tap(); sleep(2); captura("P1"); sleep(8); captura("P2")
+        fila(a, "Acasă"); sleep(2); captura("P3"); let tt = a.buttons["toate-termenele"].firstMatch; _ = tt.waitForExistence(timeout: 3); la(a, tt); captura("P4"); print("PROBA", tt.frame, a.frame, tt.isHittable); tt.tap(); sleep(1); captura("P5"); sleep(3); captura("P6"); apare(a.navigationBars["Termene"], 5); apasa(a, buton(a, "De plătit între 71,19 și 72,24 lei")); apare(a.navigationBars["D301"], 5)
         let suma = a.descendants(matching: .any)["de-platit"].firstMatch; apare(suma, 5); XCTAssertTrue(suma.label.contains("între 71,19 și 72,24 lei"), suma.label); XCTAssertTrue(suma.label.contains("Întreabă ANAF"), suma.label); captura("D301-cu-tva")
         apasa(a, buton(a, "Exemplu Ireland, Limited"))
         func casuta(_ n: String, _ v: String, linie: UInt = #line) { let c = a.buttons["copiaza-\(n)"].firstMatch; vad(a, c, linie: linie); XCTAssertTrue(c.label.contains(v), c.label, line: linie) }
