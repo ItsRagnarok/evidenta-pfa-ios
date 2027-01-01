@@ -18,7 +18,7 @@ extension Evidenta {
     /// Trece prin toți anii. `citite` sunt documentele atașate, citite din nou; fără ele se văd doar greșelile din registru.
     public func verifica(azi: Zi, citite: [Int: BonCitit] = [:], areDocument: (Int) -> Bool = { _ in true }) -> [Problema] {
         var r: [Problema] = []
-        let vii = registru.vii, copii = registru.dublate
+        let vii = registru.vii, copii = dublate
         func ce(_ o: Operatiune) -> String { "\(o.explicatie), \(o.document), \(o.suma.text) lei, din \(o.data.intreaga)." }
         func pune(_ f: Problema.Fel, _ k: String, _ o: Operatiune, _ titlu: String, _ text: String, _ b: [Problema.Buton]) {
             if !eVerificat(k) { r.append(Problema(fel: f, cheie: k, an: o.data.an, operatiune: o.id, titlu: titlu, text: text, butoane: b)) }
@@ -26,12 +26,12 @@ extension Evidenta {
         let bine = "E bine așa"
         for o in vii where copii.contains(o.id) {
             let k = "copie-\(o.id)"
-            pune(.copie, k, o, "Pusă de două ori", ce(o) + " Se socotește de două ori.", [.init(text: "Șterge copia", ce: .sterge(o.id)), .init(text: o.fel.esteIncasare ? "Sunt două încasări" : "Sunt două plăți", ce: .bine(k))])
+            pune(.copie, k, o, "Pusă de două ori", ce(o) + " Se socotește de două ori.", [.init(text: "Șterge copia", ce: .sterge(o.id)), .init(text: Dublura.doua(o), ce: .bine(k))])
         }
         for (a, b) in registru.perechiInZileDiferite where !copii.contains(a.id) && !copii.contains(b.id) {
-            let k = "repetata-\(a.id)-\(b.id)", cuAn = a.data.an != b.data.an
+            let k = Self.cheieRepetata(a, b), cuAn = a.data.an != b.data.an
             pune(.repetata, k, b, "Aceeași factură, în două zile", "\(b.explicatie), \(b.document), \(b.suma.text) lei, pe \(a.data.intreaga) și pe \(b.data.intreaga).",
-                 [.init(text: "Șterge-o pe cea din \(cuAn ? a.data.intreaga : a.data.faraAn)", ce: .sterge(a.id)), .init(text: "Șterge-o pe cea din \(cuAn ? b.data.intreaga : b.data.faraAn)", ce: .sterge(b.id)), .init(text: b.fel.esteIncasare ? "Sunt două încasări" : "Sunt două plăți", ce: .bine(k))])
+                 [.init(text: "Șterge-o pe cea din \(cuAn ? a.data.intreaga : a.data.faraAn)", ce: .sterge(a.id)), .init(text: "Șterge-o pe cea din \(cuAn ? b.data.intreaga : b.data.faraAn)", ce: .sterge(b.id)), .init(text: Dublura.doua(b), ce: .bine(k))])
         }
         for o in vii where !o.fel.esteIncasare && !copii.contains(o.id) {
             // Ziua din extrasul bancar e cea bună, orice ar scrie pe document.
@@ -55,7 +55,7 @@ extension Evidenta {
                     pune(.peCNP, k, o, "Factura e pe CNP", ce(o) + " E făcută pe numele tău, nu pe activitate. ANAF poate să nu accepte cheltuiala. Cere-i furnizorului una cu CUI-ul tău.", [.init(text: "Vezi plata", ce: .deschide(o.id)), .init(text: bine, ce: .bine(k))])
                 }
             }
-            if o.cereFactura, !areDocument(o.id) {
+            if lipsesteFactura(o, areDocument: areDocument) {
                 let k = "document-\(o.id)"
                 pune(.faraDocument, k, o, "Lipsește factura", ce(o) + " Fără document, cheltuiala nu se poate dovedi.", [.init(text: "Pune documentul", ce: .deschide(o.id)), .init(text: bine, ce: .bine(k))])
             }
@@ -76,8 +76,11 @@ extension Evidenta {
         }
     }
     /// Ce trebuie să știe omul înainte de reparație; `nil` dacă nimic.
-    public func atentie(_ r: Reparatie, azi: Zi) -> String? {
-        let l = atinse(r); var t: [String] = []
+    public func atentie(_ r: Reparatie, azi: Zi) -> String? { atentie(atinse(r), azi) }
+    /// Ce trebuie să știe înainte să deschidă din nou o lună închisă.
+    public func atentieDeschidere(an: Int, luna: Int, azi: Zi) -> String? { atentie([Zi(an, luna, 1)], azi) }
+    private func atentie(_ l: [Zi], _ azi: Zi) -> String? {
+        var t: [String] = []
         if let z = l.filter({ registru.esteInchisa(an: $0.an, luna: $0.luna) }).min() { t.append("Luna \(Zi.lunile[z.luna - 1]) \(z.an) e închisă. O deschid din nou, cu cele de după ea, iar tu le închizi la loc când termini.") }
         let ani = Set(l.map(\.an)).filter { an in Termene.pentru(profil, anVenit: an).contains { $0.fel == .d212 && ($0.data < azi || esteGata($0)) } }.sorted()
         if !ani.isEmpty { t.append("Dacă ai depus deja declarația pe \(ani.map(String.init).joined(separator: " și ")), depui una rectificativă, fiindcă sumele se schimbă.") }

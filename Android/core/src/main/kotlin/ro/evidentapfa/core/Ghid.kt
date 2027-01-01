@@ -14,6 +14,8 @@ val Termen.Fel.detaliu get() = when (this) {
 
 /** Anul de venit la care se referă termenul. */
 val Termen.anulVenitului get() = if (fel == Termen.Fel.inventar) data.an else data.an - 1
+/** Numele termenului cu anul lui: în ianuarie sunt în listă și cel pe anul încheiat, și cel pe anul care începe. D301 și D390 își spun luna sub nume. */
+val Termen.titlu get() = when (fel) { Termen.Fel.d212 -> "Declarația unică pe $anulVenitului"; Termen.Fel.inventar -> "Inventar pe $anulVenitului"; Termen.Fel.evidentaFiscala, Termen.Fel.d204 -> "${fel.titlu} pe $anulVenitului"; else -> fel.titlu }
 val Termen.explicatie: String get() = when (fel) {
     Termen.Fel.inventar -> "Scrii ce are activitatea ta la 31 decembrie: bani, bunuri, facturi neîncasate și neplătite. Semnezi documentul și îl păstrezi. Nu se trimite la ANAF."
     Termen.Fel.evidentaFiscala -> "Un tabel cu totalul veniturilor și al cheltuielilor pe an. Aplicația îl face singură. Îl păstrezi, nu se trimite la ANAF."
@@ -78,7 +80,7 @@ object CumFac {
                 "Atașează facturile lipsă. Plățile fără factură au un semn portocaliu în Registru.",
                 "Dacă ai plătit furnizori din străinătate, depune D301, și D390 pentru cei din UE, până pe 25.",
                 "Compară soldul din registru cu extrasul de cont.",
-                "Închide luna din Registru, cele trei puncte. După aceea corectezi doar prin stornare."),
+                "Închide luna din Registru, cele trei puncte. După aceea corectezi prin stornare sau deschizi luna din nou, tot de acolo."),
                 sursa = "OMFP 170/2015, registrul-jurnal de încasări și plăți"),
             Subiect(id = "factura", titlu = "Emit o factură", cand = "Când livrezi sau prestezi, cel târziu pe 15 a lunii următoare. Pentru avansuri, la fel, după încasare.", pasi = listOf(
                 "Emite factura cu serie și număr în ordine, fără goluri.",

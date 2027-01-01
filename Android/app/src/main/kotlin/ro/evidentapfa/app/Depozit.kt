@@ -56,6 +56,12 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Evidența venită din cont: se scrie pe telefon, dar nu pleacă înapoi. */
     fun dinCont(noua: Evidenta) { fisier?.writeBytes(noua.json().encodeToByteArray()); eroareCitire = null; evidenta = noua }
     fun modifica(f: (Evidenta) -> Evidenta) = inlocuieste(f(checkNotNull(evidenta)))
+    /** O copie pusă în locul evidenței. Documentele nu sunt în ea: rămân la operațiunile care sunt aceleași. Un număr care e acum al altei operațiuni pierde documentul celei vechi, și aici, și în cont. */
+    fun restaureaza(copie: Evidenta) { val veche = evidenta; inlocuieste(veche?.let(copie::inLocul) ?: copie)
+        for (o in veche?.registru?.operatiuni.orEmpty()) copie.registru.cu(o.id)?.takeIf { !it.eAceeasiCu(o) }?.let { stergeDocumentul(o.id); cont.documentSchimbat(o.id) } }
+    private fun Operatiune.eAceeasiCu(o: Operatiune) = fel.esteIncasare == o.fel.esteIncasare && (document == o.document && (suma == o.suma || explicatie == o.explicatie) || suma == o.suma && data == o.data && explicatie == o.explicatie)
+    /** Banii primiți pe o factură intră și în registru, deci luna lor trebuie să fie deschisă înainte să se schimbe ceva pe factură. */
+    fun cereLunaDeschisa(z: Zi) { if (evidenta?.registru?.esteInchisa(z.an, z.luna) == true) throw EroareCuMesaj("Luna ${Zi.luni[z.luna - 1]} ${z.an} e închisă, deci încasarea nu poate intra în registru. Deschide luna din Registru, la Acțiuni, apoi încearcă din nou.") }
 
     // Documente atașate
     private val bonuri get() = dosar?.let { File(it, "bonuri") }
@@ -76,9 +82,9 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     fun sterge(id: Int, cum: (Evidenta) -> Evidenta = { it.sterge(id) }) {
         modifica(cum)
         if (document(id) != null) cont.documentSchimbat(id)
-        bonuri?.let { d -> listOf("jpg", "pdf").forEach { File(d, "$id.$it").delete() } }
-        citiri.uita(id); versiuneDocumente++
+        stergeDocumentul(id)
     }
+    private fun stergeDocumentul(id: Int) { bonuri?.let { d -> listOf("jpg", "pdf").forEach { File(d, "$id.$it").delete() } }; citiri.uita(id); versiuneDocumente++ }
 
     // Verificarea registrului
     val citiri = Citiri(seifCitiri)
@@ -104,9 +110,10 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     var copiiSterse by mutableStateOf<String?>(null)
     /** Aceeași operațiune pusă de mai multe ori se socotește de mai multe ori, deci rămâne una singură. Se face doar cu registrul la zi din cont. */
     fun curataCopiile() { if (!cont.acces || cont.previzualizare || cont.conflict != null) return
-        val sterse = mutableListOf<Operatiune>(); for (o in evidenta?.registru?.copiiDeSters(::areDocument).orEmpty()) { try { sterge(o.id) } catch (_: Exception) { break }; sterse += o }
+        val sterse = mutableListOf<Operatiune>(); for (o in evidenta?.copiiDeSters(::areDocument).orEmpty()) { try { sterge(o.id) } catch (_: Exception) { break }; sterse += o }
         if (sterse.isNotEmpty()) copiiSterse = textCopii(sterse) }
-    fun stergeDocumentele() { bonuri?.deleteRecursively(); citiri.sterge(); versiuneDocumente++ }
+    /** Șterge documentele de pe telefon, fără cele ale operațiunilor [raman]. */
+    fun stergeDocumentele(raman: Set<Int> = emptySet()) { if (raman.isEmpty()) { bonuri?.deleteRecursively(); citiri.sterge() } else bonuri?.listFiles().orEmpty().forEach { f -> val id = f.name.substringBefore('.').toIntOrNull(); if (id !in raman) { f.delete(); id?.let(citiri::uita) } }; versiuneDocumente++ }
 
     /** Aplicația poate rămâne deschisă în fundal zile la rând. */
     fun actualizeazaZiua() {

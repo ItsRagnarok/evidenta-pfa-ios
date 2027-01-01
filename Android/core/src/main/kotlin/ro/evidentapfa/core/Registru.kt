@@ -132,7 +132,7 @@ data class Totaluri(val incasari: Total, val plati: Total)
 
 /**
  * Registrul-jurnal de încasări și plăți. Cât luna e deschisă, operațiunile se pot modifica sau șterge;
- * după închidere se corectează doar prin stornare. Fiecare schimbare întoarce un registru nou.
+ * după închidere se corectează prin stornare sau deschizând luna din nou. Fiecare schimbare întoarce un registru nou.
  */
 @Serializable
 data class Registru(
@@ -175,14 +175,16 @@ data class Registru(
     }
     private fun urmatorul() = maxOf(ultimulId ?: 0, operatiuni.maxOfOrNull { it.id } ?: 0) + 1
 
+    internal fun cuNumereDupa(r: Registru) = copy(ultimulId = maxOf(urmatorul(), r.urmatorul()) - 1)
+
     /** Se poate modifica: luna e deschisă și operațiunea nu ține de o stornare. */
     fun sePoateModifica(id: Int) = cu(id)?.let { it.storneaza == null && !inchisa(it.data) } == true && !esteStornata(id)
-    /** Se poate șterge și o stornare făcută din greșeală, cât luna e deschisă. */
     /** Deschide din nou o lună închisă și pe cele de după ea, ca o greșeală să se poată corecta la locul ei. */
     fun redeschideLuna(an: Int, luna: Int) = if (esteInchisa(an, luna)) copy(inchisPana = an * 12 + luna - 2) else this
     /** Schimbă doar ziua. La facturile din străinătate, ziua veche era cea de pe factură, iar D301 se ține după ea. */
     fun mutaZiua(id: Int, z: Zi): Registru { val o = cu(id) ?: eroare(EroareRegistru.Fel.operatiuneInexistenta)
         return modifica(id, z, o.document, o.explicatie, o.suma, o.mod, o.fel, o.categorie, o.origine, o.valuta, o.tvaFactura, if (o.origine == Origine.romania) null else o.ziuaFacturii) }
+    /** Se poate șterge și o stornare făcută din greșeală, cât luna e deschisă. */
     fun sePoateSterge(id: Int) = cu(id)?.let { !inchisa(it.data) } == true && !esteStornata(id)
 
     fun modifica(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, fel: FelOperatiune, categorie: Categorie? = null, origine: Origine = Origine.romania, valuta: Valuta? = null, tvaFactura: Bani? = null, dataFactura: Zi? = null): Registru {

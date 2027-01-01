@@ -28,7 +28,7 @@ object Amintiri {
             if (la <= acum) continue
             val text = if (zile == 1) "Termenul este mâine." else "Mai sunt 7 zile, până pe ${x.data.text}."
             w.enqueue(OneTimeWorkRequestBuilder<Lucrator>().setInitialDelay(Duration.between(acum, la)).addTag(ETICHETA)
-                .setInputData(workDataOf("titlu" to x.fel.titlu, "text" to text, "id" to "${x.cheie}-$zile".hashCode())).build())
+                .setInputData(workDataOf("titlu" to x.titlu, "text" to text, "id" to "${x.cheie}-$zile".hashCode())).build())
             n++
         }
         return "Am programat $n notificări. Apasă din nou dacă se schimbă lista."

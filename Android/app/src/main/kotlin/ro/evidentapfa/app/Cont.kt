@@ -259,6 +259,13 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     /** Documentul fără operațiune se șterge doar dacă evidența din cont e chiar cea știută aici; altfel poate fi al unei operațiuni noi, de pe alt telefon. */
     private suspend fun stergeDocument(id: Int) = try { brut("DELETE", "/documente/$id?baza=$baza", null); true } catch (e: Refuz) { if (e.cod != 409) throw e; false }
 
+    /** Documentele puse pe telefon care nu se știe să fi ajuns în cont. */
+    private fun doarPeTelefon(d: Depozit) = d.evidenta?.registru?.operatiuni.orEmpty().filter { d.document(it.id) != null && (it.id in documenteDeTrimis || it.id !in documenteStiute) }
+    /** Aceeași operațiune și în varianta din cont. Un număr dat după despărțire poate fi al alteia acolo, deci atunci trebuie să fie la fel. */
+    private fun Evidenta.oAreSi(o: ro.evidentapfa.core.Operatiune) = registru.cu(o.id).let { it != null && (it == o || ultimaComuna != Int.MAX_VALUE && o.id <= ultimaComuna) }
+    /** Operațiunile care lipsesc din varianta din cont și al căror document e doar pe telefon: s-ar pierde la „Ia din cont”. */
+    fun documentePierdute(d: Depozit) = conflict?.let { c -> doarPeTelefon(d).filter { !c.oAreSi(it) } }.orEmpty()
+
     /** Rezolvă conflictul: rămâne evidența de pe telefon sau cea din cont. Serverul ține oricum copii zilnice, 60 de zile. */
     suspend fun alege(d: Depozit, depeTelefon: Boolean) {
         lacat.withLock {
@@ -268,7 +275,10 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
                 val aici = d.evidenta?.registru
                 for (o in c.registru.operatiuni) if (o.id > ultimaComuna && aici?.cu(o.id).let { it != null && it != o } && d.document(o.id) == null) documenteDeTrimis += o.id
                 baza = revizieConflict; murdar = true
-            } else { d.dinCont(c); d.stergeDocumentele(); documenteDeTrimis.clear(); documenteRefuzate.clear(); documenteStiute.clear(); baza = revizieConflict; ultimaComuna = c.ultimulId; murdar = false }
+            } else {
+                // Documentele puse aici la operațiuni care sunt și în cont rămân și pleacă după ele; restul coboară din nou din cont.
+                val raman = doarPeTelefon(d).filter { c.oAreSi(it) }.map { it.id }.toSet()
+                d.dinCont(c); d.stergeDocumentele(raman); documenteDeTrimis.retainAll(raman); documenteRefuzate.keys.toList().forEach { if (it !in raman) documenteRefuzate.remove(it) }; documenteStiute.clear(); baza = revizieConflict; ultimaComuna = c.ultimulId; murdar = false }
             trimisa = null; conflict = null; tineMinte(); schimbari++
         }
         sincronizeaza(d)

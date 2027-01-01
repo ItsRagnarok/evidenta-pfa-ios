@@ -95,7 +95,7 @@ public struct Total: Equatable, Sendable {
 }
 
 /// Registrul-jurnal de încasări și plăți. Cât luna e deschisă, operațiunile se pot modifica sau șterge;
-/// după închidere se corectează doar prin stornare.
+/// după închidere se corectează prin stornare sau deschizând luna din nou.
 public struct Registru: Codable, Sendable {
     public private(set) var operatiuni: [Operatiune] = []
     /// Ultima lună închisă, ca an * 12 + (luna - 1).
@@ -129,6 +129,8 @@ public struct Registru: Codable, Sendable {
         guard document.contains(where: { !$0.isWhitespace }) else { throw .documentLipsa }
         if case .cheltuiala(.parteActivitate(let p)) = fel, !(0...100).contains(p) { throw .procentInvalid }
     }
+
+    mutating func numereDupa(_ r: Registru) { ultimulId = ([ultimulId ?? 0, r.ultimulId ?? 0] + (operatiuni + r.operatiuni).map(\.id)).max() }
 
     /// Se poate modifica: luna e deschisă și operațiunea nu ține de o stornare.
     public func sePoateModifica(_ id: Int) -> Bool {

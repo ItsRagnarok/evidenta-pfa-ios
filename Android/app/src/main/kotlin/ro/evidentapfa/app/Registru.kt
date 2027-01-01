@@ -46,12 +46,13 @@ fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 |
     val l = index % 12 + 1
     val r = e.registru
     val ops = remember(e, index) { r.cronologic(an, l).reversed() }
-    val t = remember(e, index) { r.totaluri(an, l) }; val dublate = remember(e) { r.dublate }
+    val t = remember(e, index) { r.totaluri(an, l) }; val dublate = remember(e) { e.dublate }
     val inchisa = r.esteInchisa(an, l)
     var fel by rememberSaveable { mutableIntStateOf(0) }
     var meniu by remember { mutableStateOf(false) }
-    var inchide by remember { mutableStateOf(false) }
+    var inchide by remember { mutableStateOf(false) }; var deschide by remember { mutableStateOf(false) }
     if (inchide) InchideLuna(e, an, l, { inchide = false }) { inchide = false; erori.incearca { d.modifica { it.inchideLuna(an, l) } } }
+    if (deschide) Confirma("Deschizi luna ${Zi.luni[l - 1]} din nou?", e.atentieDeschidere(an, l, d.azi).orEmpty(), "Deschide luna", false, { deschide = false }) { if (erori.incearca { d.modifica { it.redeschideLuna(an, l) } }) c.spune("Luna ${Zi.luni[l - 1]} $an e deschisă") }
     FisaOperatiunii(nav, d.deAratat, erori) { d.deAratat = null }
     // Operațiunea salvată sau căutată: lista derulează până la ea, iar rândul se luminează o clipă, după ce se închide fișa.
     val lista = rememberLazyListState(); val langa = remember { BringIntoViewRequester() }; val lumina = remember { Animatable(0f) }; val cautata = d.deEvidentiat
@@ -77,7 +78,8 @@ fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 |
                     rand("Registrul lunii (PDF)", Icons.Outlined.PictureAsPdf) { erori.incearca { Export.trimite(c, Export.registru(c, e, an, l)) } }
                     rand("Exportă luna (CSV)", Icons.Outlined.TableChart) { erori.incearca { Export.trimite(c, Export.csv(c, e, an, l)) } }
                 }
-                if (!inchisa) rand("Închide luna", Icons.Outlined.Lock) { inchide = true }
+                // În luna de acum se mai adaugă, iar după închidere nu ar mai fi nicio zi bună.
+                if (inchisa) rand("Deschide luna din nou", Icons.Outlined.LockOpen) { deschide = true } else if (e.sePoateInchide(an, l, d.azi)) rand("Închide luna", Icons.Outlined.Lock) { inchide = true }
             } }
     }, sus = {
         Row(Modifier.padding(16.dp, 0.dp, 16.dp, 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -93,7 +95,7 @@ fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 |
         } }
         if (ops.isEmpty()) { item { Gol(Icons.Outlined.Inbox, "Nimic în această lună", "Adaugă prima încasare sau plată cu butonul de jos ori pune extrasul bancar.") }; return@Ecran }
         item { Segmente(fel, listOf(0 to "Toate", 1 to "Încasări", 2 to "Plăți")) { fel = it } }
-        if (inchisa) item { Nota("Luna e închisă. Corectezi doar prin stornare.", Icons.Outlined.Lock) }
+        if (inchisa) item { Nota("Luna e închisă. Corectezi prin stornare sau o deschizi din nou, de la Acțiuni.", Icons.Outlined.Lock) }
         val v = if (fel == 1) inc else if (fel == 2) pl else ops
         if (v.isEmpty()) item { Gol(Icons.Outlined.Inbox, if (fel == 1) "Nicio încasare" else "Nicio plată", "În luna asta nu e nimic aici.") }
         for ((z, zi) in v.groupBy { it.data }) item(z.iso) { Column {
@@ -106,7 +108,7 @@ fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 |
 
 /** Un rând din registru. Atingerea deschide fișa operațiunii. */
 @Composable fun RandOperatiune(o: Operatiune, e: Evidenta, areDocument: Boolean, detaliuLung: String? = null, dublata: Boolean = false, m: Modifier = Modifier, apasa: () -> Unit) { val stornata = e.registru.esteStornata(o.id); val plus = o.fel.esteIncasare == (o.suma > Bani.zero)
-    val lipsa = o.cereFactura && !stornata && !areDocument; val extern = o.termenD301?.takeIf { !stornata }
+    val lipsa = e.lipsesteFactura(o) { areDocument }; val extern = o.termenD301?.takeIf { !stornata }
     Rand(o.explicatie, detaliuLung ?: o.document.let { x -> val y = pescurt(o); if (y.isEmpty()) x else "$x, $y" }, (if (plus) "+" else "−") + o.suma.abs.text, m, ico = { Patrat(if (o.fel.esteIncasare) Icons.Outlined.Download else Icons.Outlined.Payments, if (o.fel.esteIncasare) 0 else 2, 40.dp) }, plus = plus, taiat = stornata, eticheta = "Vezi detaliile",
         sub2 = if (lipsa || extern != null || stornata || dublata) ({ Etichete { if (stornata) Et("Stornată"); if (dublata) Et("Pare pusă de două ori", 'o'); if (extern != null) Et("D301 până pe ${extern.zi} ${extern.lunaScurta}", 'a'); if (lipsa) Et("Lipsește factura", 'o') } }) else null, apasa = apasa)
 }
@@ -141,8 +143,10 @@ private fun pescurt(o: Operatiune) = when (val f = o.fel) {
             SumaMare(if (inc) o.suma else -o.suma, 46, if (inc == (o.suma > Bani.zero)) cul.prim else cul.text, Modifier.padding(top = 10.dp))
         }
         if (doc == null && d.areDocument(o.id)) Nota("Documentul e în cont. Coboară pe telefon când ai internet.")
-        else if (doc == null && o.cereFactura && !stornata) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cul.atentF).padding(16.dp)) { T("Lipsește factura", marime = 17, gros = 700, c = cul.atent); T("Fără ea, plata nu e cheltuială.", Modifier.padding(top = 3.dp, bottom = 13.dp), 14.5, c = cul.atent)
+        else if (doc == null && !inc && !stornata && o.storneaza == null) { val lipsa = e.lipsesteFactura(o) { false }
+            if (!lipsa) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cul.card2).padding(16.dp)) { T("Nu are document", marime = 17, gros = 700); T("Pune poza sau PDF-ul bonului ori al facturii, ca să poți dovedi plata.", Modifier.padding(top = 3.dp, bottom = 13.dp), 14.5, c = cul.stins)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Buton("Fotografiază", Icons.Outlined.PhotoCamera, 's', Modifier.weight(1.3f), margini = 8.dp) { tineMinte(); culege.scaneaza() }; Buton("Fișier", Icons.Outlined.AttachFile, 's', Modifier.weight(1f), margini = 8.dp) { tineMinte(); culege.fisier() } } }
+            else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cul.atentF).padding(16.dp)) { T("Lipsește factura", marime = 17, gros = 700, c = cul.atent); T("Fără ea, plata nu e cheltuială.", Modifier.padding(top = 3.dp, bottom = 13.dp), 14.5, c = cul.atent)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Buton("Fotografiază", Icons.Outlined.PhotoCamera, 'o', Modifier.weight(1.3f), margini = 8.dp) { tineMinte(); culege.scaneaza() }; Buton("Fișier", Icons.Outlined.AttachFile, 'a', Modifier.weight(1f), margini = 8.dp) { tineMinte(); culege.fisier() } } }
         }
         Cart {
@@ -150,7 +154,7 @@ private fun pescurt(o: Operatiune) = when (val f = o.fel) {
             Pereche(if (inc) "Fel" else "Categorie", if (o.fel == FelOperatiune.Venit) "Venit din activitate" else if (inc) "Nu e venit" else o.categorie?.nume ?: "Plată")
             if (!inc) Pereche("Se scade", if (e.profil.regim == Regim.norma) "Nu, la normă de venit" else when (val y = o.fel) { is FelOperatiune.Cheltuiala -> if (y.deducere == Deducere.ProtocolLimitat) "În limita de protocol a anului" else "${o.dedusDirect.text} lei"; else -> if (o.categorie == Categorie.echipament) "Treptat, prin amortizare" else "Nu se scade" })
             if (o.origine != Origine.romania) Pereche("Furnizor din", ORIGINI.first { it.first == o.origine }.second)
-            if (stornata) Pereche("Stare", "Stornată") else if (r.esteInchisa(o.data.an, o.data.luna)) Pereche("Luna", "Închisă, doar se stornează")
+            if (stornata) Pereche("Stare", "Stornată") else if (r.esteInchisa(o.data.an, o.data.luna)) Pereche("Luna", "Închisă, se stornează")
         }
         if (doc != null) ButonLat("Vezi documentul", Icons.Outlined.AttachFile) { vezi(doc) }
         val poate = r.sePoateModifica(o.id); val storn = o.storneaza == null && !stornata; val pSterge = r.sePoateSterge(o.id)
@@ -162,14 +166,17 @@ private fun pescurt(o: Operatiune) = when (val f = o.fel) {
     }
 }
 
+/** Plățile care trebuie dovedite cu un document. Comisioanele, taxele, amenzile și retragerile se văd în extras. */
+private val Operatiune.cereDocument get() = !fel.esteIncasare && storneaza == null && categorie !in setOf(Categorie.comisioane, Categorie.taxePlatite, Categorie.retragere, Categorie.amenzi)
 /** Înainte de închidere se vede dacă luna e în regulă. Nimic nu oprește omul, dar știe ce lasă în urmă. */
 @Composable private fun InchideLuna(e: Evidenta, an: Int, l: Int, inchide: () -> Unit, da: () -> Unit) {
     val d = LocalDepozit.current; val r = e.registru; val ops = r.cronologic(an, l)
-    val fara = ops.count { it.cereFactura && !r.esteStornata(it.id) && !d.areDocument(it.id) }; val net = d.netrimise.count { it.emisa.an == an && it.emisa.luna == l }; val ban = ops.any { it.sursa?.startsWith("banca:") == true }
+    // Cele despre care ai spus că e bine așa nu se mai cer, dar nici nu se spune că au document.
+    val (bune, lipsa) = ops.filter { it.cereDocument && !r.esteStornata(it.id) && !d.areDocument(it.id) }.partition { e.eVerificat("document-${it.id}") }; val fara = lipsa.size; val net = d.netrimise.count { it.emisa.an == an && it.emisa.luna == l }; val ban = ops.any { it.sursa?.startsWith("banca:") == true }
     Foaie(inchide) {
-        Patrat(Icons.Outlined.Lock, s = 54.dp); H2("Închizi luna ${Zi.luni[l - 1]}?", "Nu mai poți schimba nimic în ea sau în lunile dinainte, doar stornezi. Nu se redeschide.")
+        Patrat(Icons.Outlined.Lock, s = 54.dp); H2("Închizi luna ${Zi.luni[l - 1]}?", "Nu mai poți schimba nimic în ea sau în lunile dinainte, doar stornezi. Dacă găsești o greșeală, o deschizi din nou, de la Acțiuni.")
         Column(verticalArrangement = Arrangement.spacedBy(13.dp)) { @Composable fun v(bun: Boolean, t: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(if (bun) Icons.Outlined.CheckCircle else Icons.Outlined.Warning, null, Modifier.size(24.dp), if (bun) cul.verde else cul.atent); T(t, Modifier.weight(1f)) }
-            v(fara == 0, if (fara == 0) "Fiecare plată are factură" else if (fara == 1) "O plată nu are factură" else "${cate(fara, "plăți")} nu au factură"); v(net == 0, if (net == 0) "Toate facturile sunt în SPV" else if (net == 1) "O factură nu e trimisă în SPV" else "${cate(net, "facturi")} nu sunt trimise în SPV"); v(ban, if (ban) "Extrasul bancar e adus" else "Nu ai adus extrasul bancar pe luna asta") }
+            v(fara == 0, if (fara == 1) "O plată nu are document" else if (fara > 1) "${cate(fara, "plăți")} nu au document" else if (bune.isEmpty()) "Fiecare plată are document" else "Plățile fără document le-ai verificat"); v(net == 0, if (net == 0) "Toate facturile sunt în SPV" else if (net == 1) "O factură nu e trimisă în SPV" else "${cate(net, "facturi")} nu sunt trimise în SPV"); v(ban, if (ban) "Extrasul bancar e adus" else "Nu ai adus extrasul bancar pe luna asta") }
         Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(10.dp)) { Buton("Mai aștept", m = Modifier.weight(1f), apasa = inchide); Buton("Închide luna", fel = 'p', m = Modifier.weight(1f), apasa = da) }
     }
 }

@@ -39,9 +39,12 @@ object Termene {
     /** D301 și D390 se depun până pe 25 a lunii următoare. */
     fun tva(z: Zi) = (if (z.luna == 12) Zi(z.an + 1, 1, 25) else Zi(z.an, z.luna + 1, 25)).mutatInZiLucratoare
 
+    /** Declarația unică pentru venitul anului dat. */
+    fun d212(an: Int) = Zi(an + 1, 5, 25).mutatInZiLucratoare
+
     /** Obligațiile pentru un an de venit, pentru un neplătitor de TVA fără angajați. */
     fun pentru(p: Profil, an: Int, /** ziua facturii sau a plății, din UE? */ achizitii: List<Pair<Zi, Boolean>> = emptyList()): List<Termen> {
-        val d212 = Zi(an + 1, 5, 25).mutatInZiLucratoare
+        val d212 = d212(an)
         val t = mutableListOf(Termen(Termen.Fel.d212, d212), Termen(Termen.Fel.evidentaFiscala, d212))
         if (p.regim == Regim.real) {
             t += Termen(Termen.Fel.inventar, Zi(an, 12, 31))
@@ -137,6 +140,7 @@ data class Evidenta(
     fun mutaZiua(id: Int, z: Zi) = copy(registru = registru.mutaZiua(id, z), mijloaceFixe = mijloaceFixe.map { if (it.operatiune == id) it.copy(pusInFunctiune = z) else it })
     /** Ce a spus omul că e bine, ca verificarea să nu mai întrebe. */
     fun eVerificat(cheie: String) = verificate?.contains(cheie) ?: false
+    internal val cheiVerificate get() = verificate.orEmpty()
     fun marcheazaVerificat(cheie: String) = copy(verificate = verificate.orEmpty() + cheie)
 
     private val mijloaceActive get() = mijloaceFixe.filter { m -> m.operatiune?.let { !registru.esteStornata(it) } ?: true }
@@ -152,11 +156,17 @@ data class Evidenta(
         }
     }
     fun termene(an: Int) = Termene.pentru(profil, an, deDeclarat.map { it.ziuaTVA to (it.origine == Origine.ue) })
-    /** Ce arată listele de termene și Acasă: întâi D301 și D390 trecute din ultimele 180 de zile, cât nu sunt bifate, apoi tot ce urmează. */
+    /** Ce arată listele de termene și Acasă: întâi cele trecute și nebifate, apoi tot ce urmează. D301 și D390 mai stau 180 de zile.
+     *  Inventarul se face cu extrasul din 31 decembrie, deci după Anul Nou; rămâne până la Declarația unică a anului lui. */
     fun termeneDeAratat(azi: Zi): List<Termen> {
         val toate = (termene(azi.an - 1) + termene(azi.an)).sortedBy { it.data }
-        return toate.filter { it.data < azi && it.pasiTVA != null && azi.numar - it.data.numar <= 180 && !esteGata(it) } + toate.filter { it.data >= azi }
+        fun inca(t: Termen) = if (t.fel == Termen.Fel.inventar) azi <= Termene.d212(t.data.an) && registru.operatiuni.any { it.data.an <= t.data.an } else t.pasiTVA != null && azi.numar - t.data.numar <= ZILE_TRECUTE
+        return toate.filter { it.data < azi && !esteGata(it) && inca(it) } + toate.filter { it.data >= azi }
     }
+    /** Se închide doar o lună încheiată: în cea de acum încă se adaugă, iar după închidere nu ar mai fi nicio zi bună. */
+    fun sePoateInchide(an: Int, luna: Int, azi: Zi) = an * 12 + luna < azi.an * 12 + azi.luna && !registru.esteInchisa(an, luna)
+    /** O copie pusă în locul evidenței de acum: numerele merg mai departe de la cel mai mare folosit, ca documentul unei operațiuni dispărute să nu ajungă la una nouă. */
+    fun inLocul(e: Evidenta) = copy(registru = registru.cuNumereDupa(e.registru))
     /** Serviciile din străinătate, fără cele stornate. */
     private val deDeclarat get() = registru.operatiuni.filter { it.intraInD301 && !registru.esteStornata(it.id) }
 
@@ -197,6 +207,7 @@ data class Evidenta(
     fun json() = format.encodeToString(serializer(), this)
 
     companion object {
+        private const val ZILE_TRECUTE = 180
         private val format = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
         fun dinJson(s: String): Evidenta = format.decodeFromString(serializer(), s)
     }

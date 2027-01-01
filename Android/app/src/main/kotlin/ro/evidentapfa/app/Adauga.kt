@@ -40,6 +40,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import ro.evidentapfa.core.*
 import java.io.File
 
+/** Cu ce a pornit formularul: la asta se întoarce ce a completat aplicația singură dintr-un document înlocuit, și față de asta se vede ce ai schimbat. */
+internal data class Inceput(val suma: String = "", val document: String = "", val explicatie: String = "", val data: Zi = Zi.azi(), val dataFacturii: Zi? = null, val origine: Origine = Origine.romania, val categorie: Categorie = Categorie.servicii, val procent: Int = 100, val autoExclusiv: Boolean = false, val luni: Int = 36)
 /** Starea formularului; supraviețuiește rotirii ecranului și deschiderii camerei. */
 internal class Formular {
     var plata by mutableStateOf(false)
@@ -70,7 +72,8 @@ internal class Formular {
     /** TVA-ul pus de furnizorul din străinătate, în moneda facturii. */
     var tva by mutableStateOf("")
     /** Ce a completat aplicația singură, ca un document nou să nu șteargă ce ai scris tu. */
-    var sumaAuto = ""; var documentAuto = ""; var explicatieAuto = ""; var tvaAuto = ""; var tvaVechi = ""; var facturiiAuto: Zi? = null
+    var sumaAuto = ""; var documentAuto = ""; var explicatieAuto = ""; var tvaAuto = ""; var tvaVechi = ""; var facturiiAuto: Zi? = null; var dataAuto: Zi? = null; var origineAuto: Origine? = null; var categorieAuto: Categorie? = null
+    var inceput = Inceput(); fun tineInceputul() { inceput = Inceput(suma, document, explicatie, data, dataFacturii, origine, categorie, procent, autoExclusiv, luni) }
     var pornit = false
     /** Plata care se corectează; null la una nouă. */
     var veche: Operatiune? = null
@@ -115,7 +118,7 @@ internal class Culege(val scaneaza: () -> Unit, val fisier: () -> Unit, val poza
     return Culege(::scaneaza, { iesire(); pdf.launch(arrayOf("application/pdf", "image/*")) }, { iesire(); poza.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
 }
 /** Pune un document la o operațiune care există deja. */
-internal fun Depozit.ataseaza(c: android.content.Context, o: Operatiune, b: ByteArray) { salveazaDocument(b, o.id); c.spune("Factura e atașată") }
+internal fun Depozit.ataseaza(c: android.content.Context, o: Operatiune, b: ByteArray) { salveazaDocument(b, o.id); c.spune(if (o.cereFactura) "Factura e atașată" else "Documentul e atașat") }
 
 /** Taxele anului dacă s-ar mai scădea o sumă. Doar la sistem real. */
 fun taxeleCu(e: Evidenta, an: Int, inPlus: Bani): Bani? { val r = ReguliFiscale.pentru(an) ?: return null; if (e.profil.regim != Regim.real) return null
@@ -169,19 +172,24 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
             val citit = try { CititorBon.citeste(c, x) } catch (y: CancellationException) { throw y } catch (y: Exception) { android.util.Log.w("EvidentaPFA", "citirea documentului", y); null }
             val b = citit ?: BonCitit()
             f.citeste = false; f.citit = b.total != null; f.peCNP = b.peCNP
-            b.furnizor?.let { if (f.explicatie.isEmpty() || f.explicatie == f.explicatieAuto) { f.explicatie = it; f.explicatieAuto = it } }
-            b.numar?.let { if (f.document.isEmpty() || f.document == f.documentAuto) { f.document = it; f.documentAuto = it } }
+            // Ce a venit singur din documentul dinainte pleacă odată cu el, și când cel nou nu are așa ceva. Ce ai scris tu rămâne.
+            val i = f.inceput
+            (b.furnizor ?: i.explicatie.takeIf { f.explicatie == f.explicatieAuto })?.let { if (f.explicatie.isEmpty() || f.explicatie == f.explicatieAuto) { f.explicatie = it; f.explicatieAuto = it } }
+            (b.numar ?: i.document.takeIf { f.document == f.documentAuto })?.let { if (f.document.isEmpty() || f.document == f.documentAuto) { f.document = it; f.documentAuto = it } }
             // La modificare păstrăm data deja verificată.
-            (b.platita ?: b.data)?.takeIf { veche == null && it <= d.azi }?.let { f.data = it; f.dataDeVerificat = it.takeIf { b.ziuaPlatiiLipseste } }
-            b.data?.takeIf { it <= d.azi }?.let { if (f.dataFacturii == f.facturiiAuto) { f.dataFacturii = it; f.facturiiAuto = it } }
-            b.origine?.let { f.origine = it; if (f.categorie == Categorie.servicii) f.categorie = Categorie.software }
+            if (veche == null) { val z = (b.platita ?: b.data)?.takeIf { it <= d.azi }; f.dataDeVerificat = z?.takeIf { b.ziuaPlatiiLipseste }; if (z != null) f.data = z else if (f.data == f.dataAuto) f.data = i.data; f.dataAuto = z }
+            if (f.dataFacturii == f.facturiiAuto) { f.dataFacturii = b.data?.takeIf { it <= d.azi } ?: i.dataFacturii; f.facturiiAuto = f.dataFacturii }
+            val o = b.origine
+            if (o != null) { f.origine = o; f.origineAuto = o; if (f.categorie == Categorie.servicii) { f.categorie = Categorie.software; f.categorieAuto = f.categorie } }
+            else { if (f.origine == f.origineAuto) f.origine = i.origine; if (f.categorie == f.categorieAuto) f.categorie = i.categorie; f.origineAuto = null; f.categorieAuto = null }
             // La modificare, un document necitit nu șterge ce se știa despre factură.
             val t = b.total; if (t == null && veche != null) { converteste(); return@launch }
             val inainte = f.valuta?.second; f.valuta = if (t == null || b.moneda == "RON") null else t to b.moneda; f.cursTVA = null; f.curs = null; f.cerereCurs++
             // La modificare, un document fără rând de TVA nu șterge TVA-ul salvat, cât moneda e aceeași.
             if (inainte != f.valuta?.second || (b.tva != null || veche == null) && (f.tva.isEmpty() || f.tva == f.tvaAuto)) { f.tva = b.tva?.text.orEmpty(); f.tvaAuto = f.tva }
+            if (f.suma == f.sumaAuto) { f.suma = if (t == null) i.suma else ""; f.sumaAuto = f.suma }
             if (t == null) return@launch
-            if (f.valuta == null) { if (f.suma.isEmpty() || f.suma == f.sumaAuto) { f.suma = t.text; f.sumaAuto = t.text } } else converteste()
+            if (f.valuta == null) { if (f.suma.isEmpty()) { f.suma = t.text; f.sumaAuto = t.text } } else converteste()
         }
     }
     val culege = rememberCulege(erori, ::proceseaza)
@@ -203,21 +211,27 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
                 if (v != null) { f.valuta = (v.suma to v.moneda).also { f.curs = TexteTVA.peFactura(it.first, it.second) } }
                 f.dataFacturii = veche.dataFactura; f.tva = (if (v == null) veche.tvaFactura else veche.tvaInValuta)?.text.orEmpty(); f.tvaVechi = f.tva; f.tvaAuto = f.tva
             }
-        } else if (d.dinPrimita?.third != id) d.primit?.let { d.primit = null; f.plata = true; proceseaza(it) }
+        }
+        f.tineInceputul()
+        if (veche == null && d.dinPrimita?.third != id) d.primit?.let { d.primit = null; f.plata = true; proceseaza(it) }
         val dinPrimita = d.dinPrimita?.takeIf { it.third == id }; d.dinPrimita = null
         if (veche == null && dinPrimita == null && f.poza == null) { f.plata = fel in setOf("plata", "foto"); if (fel == "foto") culege.scaneaza() }
         dinPrimita?.let { (x, b) ->
             f.primita = x; f.plata = true; if (veche == null) d.categoriePrimita?.let { (k, p) -> f.categorie = k; f.procent = p }; d.categoriePrimita = null; f.poza = b; f.citit = true; f.document = x.numar; f.documentAuto = x.numar; f.explicatie = x.nume; f.explicatieAuto = x.nume; if (f.dataFacturii == null) { f.dataFacturii = Zi.iso(x.emisa); f.facturiiAuto = f.dataFacturii }
-            if (veche == null) { if (x.moneda == "RON") { f.suma = x.plata.text; f.sumaAuto = f.suma } else { f.valuta = x.plata to x.moneda; converteste() } }
+            if (veche == null && x.moneda == "RON") { f.suma = x.plata.text; f.sumaAuto = f.suma }; if (veche == null) f.tineInceputul()
+            if (veche == null && x.moneda != "RON") { f.valuta = x.plata to x.moneda; converteste() }
         }
     }
 
-    val schimbat = f.poza != null || if (veche == null) f.suma.isNotEmpty() else f.bani != veche.suma || f.document != veche.document || f.explicatie != veche.explicatie || f.data != veche.data || f.strain && f.ziuaFacturii != veche.ziuaFacturii || f.mod != veche.mod || f.origine != veche.origine || f.tva != f.tvaVechi || if (f.plata) f.categorie != (veche.categorie ?: Categorie.altele) || veche.fel.esteIncasare else f.esteVenit != (veche.fel == FelOperatiune.Venit)
+    val schimbat = f.poza != null || if (veche == null) f.suma.isNotEmpty() || f.document.isNotBlank() || f.explicatie.isNotBlank() else f.bani != veche.suma || f.document != veche.document || f.explicatie != veche.explicatie || f.data != veche.data || f.strain && f.ziuaFacturii != veche.ziuaFacturii || f.mod != veche.mod || f.origine != veche.origine || f.tva != f.tvaVechi || if (f.plata) f.categorie != (veche.categorie ?: Categorie.altele) || veche.fel.esteIncasare || f.inceput.let { i -> f.categorie.cereProcent && f.procent != i.procent || f.categorie == Categorie.auto && f.autoExclusiv != i.autoExclusiv || f.categorie == Categorie.echipament && f.bani >= Praguri.mijlocFix && f.luni != i.luni } else f.esteVenit != (veche.fel == FelOperatiune.Venit)
     BackHandler(schimbat && !renunta || trimite) { if (!trimite) renunta = true }
     if (renunta) Confirma("Renunți la modificări?", "Ce ai completat nu se salvează.", "Renunță la ele", renunta = { renunta = false }) { nav.popBackStack() }
     if (sterge && veche != null) Confirma("Ștergi operațiunea?", "Se șterge și documentul atașat. Nu se poate recupera.", "Șterge", renunta = { sterge = false }) { if (erori.incearca { d.sterge(veche.id) }) nav.popBackStack() }
 
-    val dublura = e.registru.dublura(f.plata, f.document, f.explicatie, f.bani, f.data, veche?.id); var dublata by remember { mutableStateOf<Dublura?>(null) }; var deMutat by remember { mutableStateOf<Dublura?>(null) }
+    val dublura = e.registru.dublura(f.plata, f.document, f.explicatie, f.bani, f.data, veche?.id, f.valuta.takeIf { f.strain })
+        // Despre cele două omul a spus deja că sunt chiar două.
+        ?.takeUnless { x -> veche != null && x.fel == Dublura.Fel.identica && listOf(veche.id, x.operatiune.id).any { e.eVerificat("copie-$it") } }
+    var dublata by remember { mutableStateOf<Dublura?>(null) }; var deMutat by remember { mutableStateOf<Dublura?>(null) }
     /** Operațiunea e în registru. Urmează documentul, semnul de pe factura din SPV și cel de pe factura emisă, apoi [apoi]. */
     fun incheie(id: Int, facuta: String, cuDocument: Boolean = true, apoi: () -> Unit) {
         val x = f.poza; var necaz: String? = null
@@ -232,7 +246,8 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
         else apoi()
     }
     fun salveaza(oricum: Boolean = false) {
-        if (!oricum && veche == null && dublura != null && dublura.fel != Dublura.Fel.altaSuma) { dublata = dublura; return }
+        // La modificare se întreabă doar când ar ieși două la fel: altfel una s-ar șterge apoi singură, ca o copie.
+        if (!oricum && dublura != null && (dublura.fel == Dublura.Fel.identica || veche == null && dublura.fel == Dublura.Fel.altaZi)) { dublata = dublura; return }
         val p = if (f.categorie.cereProcent) f.procent else 100
         var nou = veche?.id ?: 0
         if (!erori.incearca {
@@ -245,7 +260,7 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
                     f.plata -> x.plata(f.data, f.document.trim(), f.explicatie.trim(), f.bani, f.mod, f.categorie, p, f.autoExclusiv, f.origine, f.luni, valuta = s?.valuta, tvaFactura = s?.tvaFactura, dataFactura = zf)
                     else -> x.incasare(f.data, f.document.trim(), f.explicatie.trim(), f.bani, f.mod, f.esteVenit)
                 }
-                nou = i; r
+                nou = i; if (!oricum) r else if (veche == null) r.altaPlata(i) else r.suntDoua(i)
             }
         }) return
         d.evidentiaza(nou)   // registrul se deschide unde se vede ce s-a salvat
@@ -255,8 +270,14 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
     /** Plata era deja în registru, cu altă zi: se mută pe ziua de acum, primește documentul dacă nu are unul și i se deschide fișa. */
     fun muta(x: Dublura) { val o = x.operatiune; val faraDocument = !d.areDocument(o.id); if (erori.incearca { d.repara(Reparatie.Muta(o.id, f.data)) }) incheie(o.id, "mutată", faraDocument) { d.evidenta?.registru?.cu(o.id)?.let { nav.laOperatiune(d, it) } } }
     dublata?.let { x -> val o = x.operatiune; val buton = x.butonMuta(f.data)
+        // Ziua din bancă e cea bună, oricare ar fi cea de pe document. Dacă pe el scrie doar data facturii, nici atunci nu se știe că e ziua plății.
+        val doarFactura = o.sursa != null || f.dataDeVerificat == f.data
         // Dacă e chiar în ziua asta și diferă doar numele, nu e nimic de mutat.
-        Alegere(x.titlu, x.text, listOfNotNull(if (x.fel == Dublura.Fel.altaZi && o.data != f.data) buton to { if (e.atentie(Reparatie.Muta(o.id, f.data), d.azi) != null) deMutat = x else muta(x) } else null, "Arată-mi-o" to { nav.laOperatiune(d, o) }, if (x.fel == Dublura.Fel.altaZi) x.butonAlta to { salveaza(true) } else null)) { dublata = null } }
+        val mutare = if (x.fel == Dublura.Fel.altaZi && o.data != f.data && o.sursa == null) buton to { if (e.atentie(Reparatie.Muta(o.id, f.data), d.azi) != null) deMutat = x else muta(x) } else null
+        val pune = if (f.plata && f.poza != null && !d.areDocument(o.id) && (doarFactura || o.data == f.data)) Dublura.BUTON_PUNE to { incheie(o.id, "găsită") { nav.laOperatiune(d, o) } } else null
+        val arata = "Arată-mi-o" to { nav.laOperatiune(d, o) }; val alta = if (x.fel == Dublura.Fel.altaZi) x.butonAlta to { salveaza(true) } else null
+        if (veche != null) Alegere(x.titlu, x.textLaModificare, listOf(x.butonDoua to { salveaza(true) })) { dublata = null }
+        else Alegere(x.titlu, x.text, if (doarFactura) listOfNotNull(pune, arata, mutare, alta) else listOfNotNull(pune, mutare, arata, alta)) { dublata = null } }
     deMutat?.let { x -> Confirma(if (f.plata) "Muți plata?" else "Muți încasarea?", e.atentie(Reparatie.Muta(x.operatiune.id, f.data), d.azi).orEmpty(), x.butonMuta(f.data), false, { deMutat = null }) { muta(x) } }
     ramas?.let { (m, apoi) -> Mesaj(m) { ramas = null; apoi() } }
 
@@ -288,7 +309,7 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
             Campuri {
                 Doua({ m -> CampData(f.numeleDatei, f.data, d.azi, m) { f.data = it; reiaCursul() } }, 1.15f) { m -> CampText("Număr", f.document, m = m, sugestie = "de pe document") { f.document = it } }
                 CampText(if (f.plata) "Furnizor" else "Client", f.explicatie, KeyboardOptions(KeyboardCapitalization.Words)) { f.explicatie = it }
-                if (f.plata) { Alegere("Categorie", f.categorie, Categorie.entries.map { it to it.nume }) { f.categorie = it }; Alegere("Furnizor din", f.origine, ORIGINI) { val inainte = f.strain; f.origine = it; if (!inainte && f.strain) reiaCursul() }
+                if (f.plata) { Alegere("Categorie", f.categorie, Categorie.entries.map { it to it.nume }) { f.categorie = it; f.categorieAuto = null }; Alegere("Furnizor din", f.origine, ORIGINI) { val inainte = f.strain; f.origine = it; f.origineAuto = null; if (!inainte && f.strain) reiaCursul() }
                     if (f.cuFactura) { CampData(TexteTVA.DATA_FACTURII, f.ziuaFacturii, d.azi) { f.dataFacturii = it; reiaCursul() }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { CampBani(TexteTVA.campTVA(f.valuta?.second), f.tva) { f.tva = it }; T(TexteTVA.SUB_TVA, marime = 13.5, c = cul.stins) } } }
             }
@@ -300,11 +321,11 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
         item { Segmente(f.mod, listOf(Mod.banca to "Bancă", Mod.numerar to "Numerar")) { f.mod = it } }
         for (x in listOfNotNull(if (f.primita != null && veche == null) "La ${f.numeleDatei} pune ziua în care ai plătit factura." else null, if (f.iaCursul) "Iau cursul BNR…" else f.curs, avertisment.takeIf { it != TexteTVA.NU_SEAMANA })) item { Nota(x) }
         if (f.plata && f.primita == null && f.dataDeVerificat == f.data) item { Atentie(TexteTVA.ZIUA_PLATII) }
-        dublura?.let { x -> item { Atentie(x.text) } }
+        dublura?.let { x -> item { Atentie(if (veche == null) x.text else x.textLaModificare) } }
         if (f.plata) { item { Efect(f, e, veche == null) }
             TexteTVA.nota(if (f.strain) f.origine else Origine.romania, f.categorie, minOf(f.ziuaFacturii, f.data), d.azi)?.let { item { Nota(it) } } }
         else if (!f.esteVenit) item { Nota("Intră în registru, dar nu se impozitează.") }
-        if (veche != null) { item { ButonLat("Șterge operațiunea", Icons.Outlined.Delete, 'r') { sterge = true } }; item { Nota("După ce închizi luna, corectezi doar prin stornare.") } }
+        if (veche != null) { item { ButonLat("Șterge operațiunea", Icons.Outlined.Delete, 'r') { sterge = true } }; item { Nota("După ce închizi luna, corectezi prin stornare sau o deschizi din nou.") } }
     }
 }
 /** Un document desenat mic: bon, factură. */

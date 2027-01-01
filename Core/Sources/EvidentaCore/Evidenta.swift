@@ -48,6 +48,7 @@ public struct Evidenta: Codable, Sendable {
 
     /// Ce a spus omul că e bine, ca verificarea să nu mai întrebe.
     public func eVerificat(_ cheie: String) -> Bool { verificate?.contains(cheie) ?? false }
+    var cheiVerificate: Set<String> { verificate ?? [] }
     public mutating func marcheazaVerificat(_ cheie: String) { verificate = (verificate ?? []).union([cheie]) }
     public mutating func redeschideLuna(an: Int, luna: Int) { registru.redeschideLuna(an: an, luna: luna) }
     public mutating func mutaZiua(_ id: Int, _ z: Zi) throws(EroareRegistru) {
@@ -146,11 +147,21 @@ public struct Evidenta: Codable, Sendable {
     public func termene(anVenit an: Int) -> [Termen] {
         Termene.pentru(profil, anVenit: an, achizitii: deDeclarat.map { AchizitieExterna(data: $0.ziuaTVA, dinUE: $0.origine == .ue) })
     }
-    /// Ce arată listele de termene și Acasă: întâi D301 și D390 trecute din ultimele 180 de zile, cât nu sunt bifate, apoi tot ce urmează.
+    /// Ce arată listele de termene și Acasă: întâi cele trecute și nebifate, apoi tot ce urmează. D301 și D390 mai stau 180 de zile.
+    /// Inventarul se face cu extrasul din 31 decembrie, deci după Anul Nou; rămâne până la Declarația unică a anului lui.
     public func termeneDeAratat(azi: Zi) -> [Termen] {
         let toate = (termene(anVenit: azi.an - 1) + termene(anVenit: azi.an)).sorted { $0.data < $1.data }
-        return toate.filter { $0.data < azi && $0.pasiTVA != nil && azi.numar - $0.data.numar <= 180 && !esteGata($0) } + toate.filter { $0.data >= azi }
+        func inca(_ t: Termen) -> Bool {
+            if t.fel == .inventar { return azi <= Termene.d212(t.data.an) && registru.operatiuni.contains { $0.data.an <= t.data.an } }
+            return t.pasiTVA != nil && azi.numar - t.data.numar <= Self.zileTrecute
+        }
+        return toate.filter { $0.data < azi && !esteGata($0) && inca($0) } + toate.filter { $0.data >= azi }
     }
+    private static let zileTrecute = 180
+    /// Se închide doar o lună încheiată: în cea de acum încă se adaugă, iar după închidere nu ar mai fi nicio zi bună.
+    public func sePoateInchide(an: Int, luna: Int, azi: Zi) -> Bool { (an, luna) < (azi.an, azi.luna) && !registru.esteInchisa(an: an, luna: luna) }
+    /// O copie pusă în locul evidenței de acum: numerele merg mai departe de la cel mai mare folosit, ca documentul unei operațiuni dispărute să nu ajungă la una nouă.
+    public mutating func puneInLocul(_ e: Evidenta) { registru.numereDupa(e.registru) }
     /// Serviciile din străinătate, fără cele stornate.
     var deDeclarat: [Operatiune] { registru.operatiuni.filter { $0.intraInD301 && !registru.esteStornata($0.id) } }
 }

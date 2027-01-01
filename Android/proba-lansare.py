@@ -66,6 +66,6 @@ for _ in range(40):
 else: poza("esec"); sys.exit(f"Verificarea nu se termină: {acum}")
 if any("nu s-a putut citi" in t for t in acum): poza("esec"); sys.exit("Verificarea nu a putut citi bonul")
 poza("l6-verificare"); apasa("Înapoi", exact=True)
-apasa("Taxe", exact=True); gaseste("Taxe estimate"); jos("Termene"); gaseste("Inventar la final de an")
+apasa("Taxe", exact=True); gaseste("Taxe estimate"); jos("Termene"); gaseste("Inventar pe ")
 if "FATAL EXCEPTION" in adb("logcat", "-d", "*:E"): sys.exit("A căzut:\n" + adb("logcat", "-d", "*:E")[-4000:])
 print("LANSARE OK")

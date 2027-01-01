@@ -28,13 +28,15 @@ import ro.evidentapfa.core.*
 
 fun Evidenta.pasiFacuti(cheie: String, n: Int) = (0 until n).count { pasGata("$cheie#$it") }
 private fun peste(z: Int) = when { z < 0 -> "a trecut"; z == 0 -> "azi"; z == 1 -> "mâine"; else -> zile(z) }
+/** Inventarul se face după 31 decembrie, cu extrasul de atunci, deci ziua lui trecută nu înseamnă că ai întârziat. */
+private fun Termen.cand(azi: Zi) = (data.numar - azi.numar).let { if (it < 0 && fel == Termen.Fel.inventar) "acum" else peste(it) }
 /** Ce scrie sub numele termenului: suma, când o știm, altfel ce e de făcut. */
 private fun Termen.peScurt(e: Evidenta) = when (fel) {
     Termen.Fel.d212 -> e.taxe(anulVenitului)?.let { "${it.total.text} lei, prin SPV" } ?: "Prin SPV"
     Termen.Fel.inventar -> "Confirmi soldurile și bunurile"; Termen.Fel.evidentaFiscala -> "Îl faci înainte de declarație"; else -> e.detaliuTVA(this) ?: fel.detaliu
 }
 @Composable fun RandTermen(t: Termen, d: Depozit, e: Evidenta, cuZile: Boolean = false, apasa: () -> Unit) { val z = t.data.numar - d.azi.numar
-    Rand(t.fel.titlu, (if (!cuZile && z <= 14) mareLa(if (z <= 1) peste(z) else "peste ${zile(z)}") + ". " else "") + t.peScurt(e), ico = { PatratZi(t.data, z <= 3, if (cuZile) 50.dp else 46.dp) }, dr = if (cuZile && z <= 45) ({ Et(peste(z), if (z <= 3) 'o' else if (z <= 14) 'a' else 'n') }) else null, sageata = !cuZile || z > 45, apasa = apasa) }
+    Rand(t.titlu, (if (!cuZile && z <= 14) mareLa(if (z <= 1) t.cand(d.azi) else "peste ${zile(z)}") + ". " else "") + t.peScurt(e), ico = { PatratZi(t.data, z <= 3, if (cuZile) 50.dp else 46.dp) }, dr = if (cuZile && z <= 45) ({ Et(t.cand(d.azi), if (z <= 3) 'o' else if (z <= 14) 'a' else 'n') }) else null, sageata = !cuZile || z > 45, apasa = apasa) }
 
 @Composable fun TermeneEcran(nav: NavHostController) {
     val d = LocalDepozit.current
@@ -55,7 +57,7 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
         if (toate.isEmpty()) item { Gol(Icons.Outlined.CheckCircle, "Totul e făcut", "Următoarele termene apar aici.") }
         val acum = d.azi.an * 12 + d.azi.luna
         for ((k, l) in toate.groupBy { val i = it.z.an * 12 + it.z.luna; if (it.z.numar - d.azi.numar <= 3) "Acum" else if (i <= acum + 1) "În ${it.z.numeLuna}" else "Mai încolo" }) cart(k) { for (x in l) x.rand() }
-        if (gata.isNotEmpty()) cart("Făcute") { for (x in gata) Rand(x.fel.titlu, "până pe ${ziLunga(x.data, d.azi)}", ico = { Patrat(Icons.Outlined.Check, 2) }) { nav.du("termen/${x.cheie}") } }
+        if (gata.isNotEmpty()) cart("Făcute") { for (x in gata) Rand(x.titlu, "până pe ${ziLunga(x.data, d.azi)}", ico = { Patrat(Icons.Outlined.Check, 2) }) { nav.du("termen/${x.cheie}") } }
         cart { Rand("Cum fac?", "Facturi, numerar, cheltuieli, TVA", ico = { Patrat(Icons.AutoMirrored.Outlined.HelpOutline) }, sageata = true) { nav.du("cumfac") } }
         item { Nota("Lista e pentru neplătitori de TVA, fără angajați.") }
     }
@@ -82,7 +84,7 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
     if (t == null) { Ecran("Termen", { nav.inapoi() }) { item { Gol(Icons.Outlined.Event, "Termenul nu mai este în listă", "Vezi termenele care urmează în Termene.") } }; return }
     val an = t.anulVenitului
     val fisa = remember(e, t, d.azi) { e.fisaTVA(t, d.azi) }; val copiat = remember { mutableStateOf<String?>(null) }; val z = t.data.numar - d.azi.numar; val gata = e.esteGata(t); val p = t.pasi(e)
-    Ecran(t.fel.titlu, { nav.inapoi() }, fisa?.antet ?: "Până pe ${ziLunga(t.data, d.azi)}, ${if (z < 0) "termenul a trecut" else if (z <= 1) peste(z) else "mai sunt ${zile(z)}"}", jos = {
+    Ecran(t.titlu, { nav.inapoi() }, fisa?.antet ?: if (z < 0 && t.fel == Termen.Fel.inventar) "La ${ziLunga(t.data, d.azi)}. Îl faci acum, cu extrasul de cont" else "Până pe ${ziLunga(t.data, d.azi)}, ${if (z < 0) "termenul a trecut" else if (z <= 1) peste(z) else "mai sunt ${zile(z)}"}", jos = {
         Buton(if (gata) "Făcut. Apasă ca să anulezi" else "Am făcut tot", Icons.Outlined.Check, if (gata) 's' else 'p', Modifier.weight(1f)) { erori.incearca { d.modifica { it.bifeaza(t, !gata) } } }
     }) {
         if (fisa != null) { declaratiaTVA(t, fisa, e, d, nav, c, erori, copiat); return@Ecran }

@@ -360,7 +360,7 @@ class Erori {
     var text by mutableStateOf<String?>(null)
     inline fun incearca(f: () -> Unit): Boolean = try { f(); true } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Cont.RaspunsTarziu) { false } catch (e: Exception) { text = e.mesaj; false }
 }
-@Composable fun rememberErori(): Erori { val e = remember { Erori() }; e.text?.let { Mesaj(it, "Nu a mers", "OK") { e.text = null } }; return e }
+@Composable fun rememberErori(tinute: Erori? = null): Erori { val e = tinute ?: remember { Erori() }; e.text?.let { Mesaj(it, "Nu a mers", "OK") { e.text = null } }; return e }
 
 /** Pe ecranele colorate sus, ceasul și bateria se scriu cu alb sau cu negru, după fond. */
 @Composable fun BaraDeSus(alba: Boolean = true) {

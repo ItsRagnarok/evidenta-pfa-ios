@@ -108,7 +108,7 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
 /** Ce are de făcut utilizatorul acum, dedus din datele lui. */
 @Composable private fun DeFacut(nav: NavHostController, e: Evidenta) {
     val d = LocalDepozit.current; val azi = d.azi
-    val fara = e.registru.operatiuni.filter { it.cereFactura && !e.registru.esteStornata(it.id) && !d.areDocument(it.id) }
+    val fara = e.registru.operatiuni.filter { e.lipsesteFactura(it, d::areDocument) }
     val luna = if (azi.zi >= 5) e.lunaDeInchis(azi) else null
     val brut = e.situatie(azi.an).venitBrut; val tva = brut >= Praguri.tva.procent(80); val net = d.netrimise
     val gresite = d.probleme.filter { it.fel != Problema.Fel.faraDocument }   // plățile fără factură au rândul lor

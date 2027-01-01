@@ -229,20 +229,28 @@ public enum ReguliExtras {
             aparitii[baza, default: 0] += 1
             return (aparitii[baza]! == 1 ? baza : "\(baza)#\(aparitii[baza]!)", l)
         }
-        let actuale = Set(cuId.map(\.0))
+        let actuale = Set(cuId.map(\.0)), scriseDeMana = ops.filter { $0.sursa == nil }.map { ($0, numarul($0.document), cheieNume($0.explicatie)) }
         return cuId.map { id, l in
-            let plata = l.suma < .zero, suma = Bani(abs(l.suma.valoare))
+            let plata = l.suma < .zero, suma = Bani(abs(l.suma.valoare)), nume = cheieNume(l.partener.isEmpty ? l.detalii : l.partener)
+            /// Scrisă deja de mână, cu ziua facturii, iar banca a plătit-o mai târziu.
+            func scrisa() -> Operatiune? {
+                let parti = cuvinte(l.detalii + " " + l.referinta)
+                return scriseDeMana.filter { o, nr, cine in
+                    let z = l.data.numar - o.data.numar
+                    guard o.fel.esteIncasare != plata, o.suma == suma, !folosite.contains(o.id) else { return false }
+                    return nr.map { abs(z) <= 366 && parti.contains($0) } == true || plata && (-5...31).contains(z) && nume.count >= 3 && cine == nume
+                }.map(\.0).min { abs($0.data.numar - l.data.numar) < abs($1.data.numar - l.data.numar) }
+            }
 
             let stare: PropunereExtras.Stare
             if let o = ops.first(where: { $0.sursa == id }) { folosite.insert(o.id); stare = .inRegistru }
             else if !["RON", "LEI"].contains(l.moneda) { stare = .valuta(l.moneda) }
             else if e.registru.esteInchisa(an: l.data.an, luna: l.data.luna) { stare = .lunaInchisa }
-            else if let o = ops.filter({ $0.fel.esteIncasare != plata && $0.suma == suma && !folosite.contains($0.id) && !actuale.contains($0.sursa ?? "") && abs($0.data.numar - l.data.numar) <= 5 })
+            else if let o = scrisa() ?? ops.filter({ $0.fel.esteIncasare != plata && $0.suma == suma && !folosite.contains($0.id) && !actuale.contains($0.sursa ?? "") && abs($0.data.numar - l.data.numar) <= 5 })
                 .min(by: { abs($0.data.numar - l.data.numar) < abs($1.data.numar - l.data.numar) }) { folosite.insert(o.id); stare = .seamana }
             else { stare = .noua }
 
             // Ce a ales utilizatorul data trecută pentru același partener bate orice regulă.
-            let nume = cheieNume(l.partener.isEmpty ? l.detalii : l.partener)
             let trecut = nume.count < 3 ? nil : ops.last { $0.fel.esteIncasare != plata && cheieNume($0.explicatie) == nume }
             let propriu = titular.count >= 2 && titular.isSubset(of: Set(cheieNume(l.partener).split(separator: " ")))
             var p = PropunereExtras(id: id, linie: l, stare: stare, categorie: .altele, origine: .romania, esteVenit: true, sigura: false)
@@ -259,6 +267,13 @@ public enum ReguliExtras {
         }
     }
 
+    /// Numărul unui document, doar litere și cifre; `nil` dacă e prea scurt ca să îl recunoști într-un text.
+    private static func numarul(_ document: String) -> String? { let n = BonCitit.simplu(document).filter { $0.isLetter || $0.isNumber }; return n.count >= 3 && n.contains(where: \.isNumber) ? n : nil }
+    /// Cuvintele unui text, singure și lipite câte două sau trei: „factura FF 77” îl are și pe „FF77”.
+    private static func cuvinte(_ s: String) -> Set<String> {
+        let b = BonCitit.simplu(s).split { !$0.isLetter && !$0.isNumber }
+        return Set(b.indices.flatMap { i in (1...3).filter { i + $0 <= b.count }.map { b[i..<i + $0].joined() } })
+    }
     /// FNV-1a: aceeași valoare la fiecare rulare, spre deosebire de Hasher.
     static func amprenta(_ s: String) -> String {
         String(BonCitit.simplu(s).utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }, radix: 36)

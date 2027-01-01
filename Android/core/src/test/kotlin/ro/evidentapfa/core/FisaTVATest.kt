@@ -81,7 +81,7 @@ class FisaTVATest {
         val viitoare = (e.termene(2025) + e.termene(2026)).filter { it.data >= zi }.sortedBy { it.data }.map { it.cheie }; val trecute = listOf("d301-2026-11-25", "d390-2026-11-25")
         assertEquals(trecute + viitoare, chei()); assertEquals("inventar-2026-12-31", viitoare.first()); assertEquals("Pentru octombrie 2026. Termenul a trecut. Depune cât mai repede.", e.fisaTVA(e.termeneDeAratat(zi)[0], zi)!!.antet)
         // 180 de zile, și peste An Nou. Celelalte termene trecute nu apar.
-        assertEquals(trecute, chei(Zi(2026, 11, 25).plus(180)).take(2)); assertTrue(chei(Zi(2026, 11, 25).plus(181)).none { it in trecute }); assertTrue(chei(Zi(2027, 1, 5)).none { it.startsWith("inventar-2026") })
+        assertEquals(trecute, chei(Zi(2026, 11, 25).plus(180)).take(2)); assertTrue(chei(Zi(2026, 11, 25).plus(181)).none { it in trecute }); assertEquals(listOf("inventar-2026-12-31", "inventar-2027-12-31"), chei(Zi(2027, 1, 5)).filter { it.startsWith("inventar") })
         // Ce e bifat și trecut pleacă; ce e bifat și urmează rămâne.
         e = e.bifeaza(e.termeneDeAratat(zi)[0], true).let { x -> x.bifeaza(x.termene(2026).first { it.fel == Termen.Fel.inventar }, true) }; assertEquals(trecute.drop(1) + viitoare, chei())
     }
