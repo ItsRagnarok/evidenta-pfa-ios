@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
@@ -107,13 +108,15 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
 /** Ce are de făcut utilizatorul acum, dedus din datele lui. */
 @Composable private fun DeFacut(nav: NavHostController, e: Evidenta) {
     val d = LocalDepozit.current; val azi = d.azi
-    val fara = e.registru.operatiuni.filter { it.cereFactura && !e.registru.esteStornata(it.id) && !d.areDocument(it.id) }
+    val fara = e.registru.operatiuni.filter { e.lipsesteFactura(it, d::areDocument) }
     val luna = if (azi.zi >= 5) e.lunaDeInchis(azi) else null
     val brut = e.situatie(azi.an).venitBrut; val tva = brut >= Praguri.tva.procent(80); val net = d.netrimise
-    val n = listOf(net.isNotEmpty(), tva, fara.isNotEmpty(), luna != null).count { it }; if (n == 0) return
+    val gresite = d.probleme.filter { it.fel != Problema.Fel.faraDocument }   // plățile fără factură au rândul lor
+    val n = listOf(net.isNotEmpty(), tva, gresite.isNotEmpty(), fara.isNotEmpty(), luna != null).count { it }; if (n == 0) return
     Cart("De făcut", act = { Et("$n", 'o') }) {
         net.firstOrNull()?.let { f -> Rand(if (net.size == 1) "Trimite ${f.document} în SPV" else "Trimite ${cate(net.size, "facturi")} în SPV", (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", ico = { Patrat(Icons.AutoMirrored.Outlined.Send, 1) }, sageata = true) { if (net.size == 1) nav.du(rutaFacturii(f.id)) else nav.laFacturi(d, "emise") } }
         if (tva) Rand(if (brut >= Praguri.tva) "Ai trecut de plafonul de TVA" else "Te apropii de plafonul de TVA", "${brut.lei} din ${Praguri.tva.lei} lei", ico = { Patrat(Icons.Outlined.Speed, if (brut >= Praguri.tva) 1 else 0) }, sageata = true) { nav.du("subiect/tva") }
+        if (gresite.isNotEmpty()) Rand("De verificat în registru: ${gresite.size}", if (gresite.size == 1) gresite[0].titlu else "Le rezolvi pe rând", ico = { Patrat(Icons.AutoMirrored.Outlined.FactCheck) }, sageata = true) { nav.du("verificare") }
         if (fara.isNotEmpty()) Rand(if (fara.size == 1) "O plată fără factură" else "Plăți fără factură: ${fara.size}", if (fara.size == 1) "${fara[0].explicatie}, ${fara[0].suma.text} lei" else "Fără factură nu sunt cheltuială", ico = { Patrat(Icons.AutoMirrored.Outlined.NoteAdd) }, sageata = true) { if (fara.size == 1) nav.laOperatiune(d, fara[0]) else nav.laFacturi(d, "plati") }
         luna?.let { (a, l) -> Rand("Închide luna ${Zi.luni[l - 1]}", "După ce ai verificat-o", ico = { Patrat(Icons.Outlined.Lock) }, sageata = true) { d.lunaRegistru = a * 12 + l - 1; nav.sari("registru") } }
     }

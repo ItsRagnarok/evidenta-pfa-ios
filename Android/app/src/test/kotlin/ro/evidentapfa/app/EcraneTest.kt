@@ -84,7 +84,7 @@ class EcraneTest {
         apasa("Am făcut tot"); r.waitForIdle(); assertTrue(d.evidenta!!.termene(2026).any { it.fel == Termen.Fel.d301 && d.evidenta!!.esteGata(it) })
         simbol("Înapoi"); deruleaza("Cum fac?"); apasa("Cum fac?"); r.waitForIdle(); apasa("Ce fac în fiecare lună"); exista("Importă extrasul bancar al lunii"); poza("03-subiect"); simbol("Înapoi"); r.waitForIdle(); poza("17-cum-fac"); r.onNode(hasSetTextAction()).performTextInput("strainatate"); r.waitForIdle(); exista("Cumpăr din străinătate"); r.onAllNodesWithText("Abia am început").assertCountEquals(0)
     }
-    @Test fun inventar() { porneste(); apasa("Taxe"); apasa("Termene"); r.waitForIdle(); r.onNode(hasText("Inventar la final de an") and hasClickAction()).performClick(); apasa("Completează și fă PDF-ul"); exista("Sold în bancă"); poza("18-inventar") }
+    @Test fun inventar() { porneste(); apasa("Taxe"); apasa("Termene"); r.waitForIdle(); r.onNode(hasText("Inventar pe 2026") and hasClickAction()).performClick(); apasa("Completează și fă PDF-ul"); exista("Sold în bancă"); poza("18-inventar") }
     @Test fun setari() {
         val d = porneste(); simbol("Setări"); poza("19-setari"); apasa("Situația ta și salarii"); r.waitForIdle(); r.onNode(hasSetTextAction() and hasText("Salarii brute", substring = true)).performTextInput("60000"); deruleaza("Pensionar"); r.onNode(hasText("Pensionar") and isToggleable()).performClick(); apasa("Salvează"); r.waitForIdle()
         assertEquals(Bani.lei(60_000), d.evidenta!!.salarii(2026)); assertTrue(d.evidenta!!.persoana.pensionar)

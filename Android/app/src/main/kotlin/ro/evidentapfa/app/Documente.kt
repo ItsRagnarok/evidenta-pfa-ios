@@ -108,7 +108,7 @@ object Export {
         fun t(s: String) = s.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;")
         fun alarma(cand: String, s: String) = listOf("BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:${t(s)}", "TRIGGER:-$cand", "END:VALARM")
         return fisier(c, "termene-tincont.ics").apply { writeText((listOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TinCont//RO") + l.flatMap { y ->
-            listOf("BEGIN:VEVENT", "UID:${y.cheie}@tincont", "DTSTAMP:${x(azi)}T000000Z", "DTSTART;VALUE=DATE:${x(y.data)}", "DTEND;VALUE=DATE:${x(y.data.plus(1))}", "SUMMARY:${t("ȚinCont: ${y.fel.titlu}")}", "DESCRIPTION:${t(y.fel.detaliu)}") + alarma("P6DT15H", y.fel.titlu) + alarma("PT15H", y.fel.titlu) + "END:VEVENT"
+            listOf("BEGIN:VEVENT", "UID:${y.cheie}@tincont", "DTSTAMP:${x(azi)}T000000Z", "DTSTART;VALUE=DATE:${x(y.data)}", "DTEND;VALUE=DATE:${x(y.data.plus(1))}", "SUMMARY:${t("ȚinCont: ${y.titlu}")}", "DESCRIPTION:${t(y.fel.detaliu)}") + alarma("P6DT15H", y.titlu) + alarma("PT15H", y.titlu) + "END:VEVENT"
         } + "END:VCALENDAR").joinToString("\r\n") + "\r\n") }
     }
     /** Un text pe care omul și-l trimite lui însuși; aplicația de email îl găsește gata adresat. */

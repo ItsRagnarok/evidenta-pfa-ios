@@ -40,7 +40,7 @@ class FluxuriTest {
         r.runOnIdle { d.salveazaDocument(Macheta.PDF, o.id) }; r.waitForIdle(); assertFalse("cu documentul pus, avertismentul dispare", are("Lipsește factura")); assertTrue(are("Vezi documentul"))
         val n = d.evidenta!!.registru.operatiuni.size; apasa("Stornează"); astept("Stornezi operațiunea?"); apasa("Stornează"); assertEquals(n + 1, d.evidenta!!.registru.operatiuni.size); assertTrue(d.evidenta!!.registru.esteStornata(o.id)); assertFalse("fișa se închide", are("Vezi documentul"))
         // O lună închisă: se vede, dar nu se mai modifică.
-        apasa("Luna precedentă"); apasa("Luna precedentă"); astept("lună închisă"); apasa("Chirie birou"); astept("doar se stornează"); assertTrue(r.onAllNodes(nod("Modifică")).fetchSemanticsNodes().isEmpty()); assertTrue(r.onAllNodes(nod("Șterge")).fetchSemanticsNodes().isEmpty()); assertTrue(are("Stornează"))
+        apasa("Luna precedentă"); apasa("Luna precedentă"); astept("lună închisă"); apasa("Chirie birou"); astept("Închisă, se stornează"); assertTrue(r.onAllNodes(nod("Modifică")).fetchSemanticsNodes().isEmpty()); assertTrue(r.onAllNodes(nod("Șterge")).fetchSemanticsNodes().isEmpty()); assertTrue(are("Stornează"))
     }
     @Test fun incasareaTreceSiPeFactura() {
         s.da("POST /facturi/incasare", "{}"); val d = porneste(); apasa("Adaugă"); apasa("Încasare"); r.onNode(hasSetTextAction() and hasText("Suma, lei")).performTextInput("4.100,00"); apasa("Pare plata facturii AM 0038"); apasa("Salvează încasarea"); r.waitUntil(15_000) { s.cereri.any { it.ruta == "POST /facturi/incasare" } }

@@ -95,7 +95,7 @@ class ReparatiiTest {
     }
     // 10
     @Test fun pasiiNuTrimitInLocGresit() {
-        val d = porneste(); val t = d.evidenta!!.termeneDeAratat(d.azi).first { it.fel == Termen.Fel.inventar }; assertTrue(t.pasi(d.evidenta!!).none { "mai sus" in it || "mai jos" in it }); apasa("Taxe"); apasa("Termene"); apasa("Inventar la final de an")
+        val d = porneste(); val t = d.evidenta!!.termeneDeAratat(d.azi).first { it.fel == Termen.Fel.inventar }; assertTrue(t.pasi(d.evidenta!!).none { "mai sus" in it || "mai jos" in it }); apasa("Taxe"); apasa("Termene"); apasa("Inventar pe 2026")
         fun sus(x: String) = r.onNodeWithText(x).fetchSemanticsNode().boundsInRoot.top
         assertTrue(sus("Completează și fă PDF-ul") < sus("Bifezi pe rând"))
     }
@@ -135,7 +135,7 @@ class ReparatiiTest {
         s.da("GET /admin", """{"cifre":[],"filtre":[{"cheie":"","nume":"Toate","n":2}],"conturi":[],"total":2,"perioade":[],"grafice":[],"intamplari":[{"id":"a-1","nume":"elena@exemplu.ro","ce":"Cont nou","fel":"b","cand":"Ieri, 19:22"},{"nume":"Plată primită","ce":"249,99 lei","fel":"v","cand":"Ieri, 21:05"}]}"""); s.da("GET /admin/cont", """{"id":"a-1","email":"elena@exemplu.ro","randuri":[],"actiuni":[],"plati":[]}""")
         arata(Depozit(null, Macheta.azi, null, null, Cont(null, s.adresa).apply { stare = StareCont("sef@exemplu.ro", Macheta.acum + 9_999, false, true, false, "activ", admin = true) })); astept("Ultimele întâmplări"); assertTrue(are("249,99 lei")); poza("72-intamplari"); assertTrue(are("Ieri, 21:05")); apasa("elena@exemplu.ro"); astept("Nicio plată încă")
     }
-    @Test fun faraNormaTermeneleRamanLaIndemana() { porneste(Macheta.evidenta.copy(profil = Profil(Forma.pfa, Regim.norma))); apasa("Taxe"); astept("Lipsește norma pe 2026"); apasa("Termene"); astept("Declarația unică și plata") }
+    @Test fun faraNormaTermeneleRamanLaIndemana() { porneste(Macheta.evidenta.copy(profil = Profil(Forma.pfa, Regim.norma))); apasa("Taxe"); astept("Lipsește norma pe 2026"); apasa("Termene"); astept("Declarația unică pe 2026") }
     /** Alt cont pe același telefon: se spune ce se pierde, doar dacă se pierde ceva. */
     @Test fun altContSpuneCeSePierde() {
         val ctx = ContextFals("altcont"); val c = ContFals(s); val d = Depozit(null, Macheta.azi, ctx.filesDir, null, Cont(ctx, s.adresa, SeifFals(ctx))); runBlocking { d.cont.intra("ana@exemplu.ro", "123456", false) }; d.inlocuieste(Macheta.evidenta); runBlocking { d.cont.sincronizeaza(d) }; assertNotNull(c.date); d.modifica { it.incasare(Macheta.azi, "DOAR AICI", "Client", Bani.lei(5), Mod.banca).first }

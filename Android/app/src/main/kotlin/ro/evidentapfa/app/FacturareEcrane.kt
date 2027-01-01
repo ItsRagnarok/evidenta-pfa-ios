@@ -131,6 +131,7 @@ internal class Intrebare(val titlu: String, val text: String, val buton: String,
             val b = if (inLei) s else Bani.citeste(lei)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie și suma în lei.")
             // Întâi pe factură: aceeași plată trimisă din nou rămâne una singură, deci o reluare nu încurcă nimic.
             val c = mod == Mod.numerar && inLei && chitanta
+            d.cereLunaDeschisa(data)   // altfel factura ar rămâne plătită pe server, iar banii nu ar fi nicăieri în registru
             withContext(NonCancellable) {
                 if (c) d.cont.api("POST", "/facturi/$id/chitanta", buildJsonObject { put("suma", s.valoare); put("emisa", data.iso); put("cheie", cheie) }.toString())
                 else d.cont.api("POST", "/facturi/$id/incasare", buildJsonObject { put("data", data.iso); put("suma", s.valoare); put("tip", if (mod == Mod.numerar) "Alta incasare numerar" else "Ordin de plata"); put("document", f.document) }.toString())

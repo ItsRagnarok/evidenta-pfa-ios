@@ -143,8 +143,10 @@ const val CONFIDENTIALITATE = "https://tincont.electrofield.ro/confidentialitate
     val x = d.cont.conflict ?: return
     fun alege(t: Boolean) { lucreaza = true; c.launch { try { d.cont.alege(d, t) } finally { lucreaza = false } } }
     @Composable fun variant(t: String, e: Evidenta?, i: androidx.compose.ui.graphics.vector.ImageVector) = Rand(t, operatiuni(e?.registru?.operatiuni?.size ?: 0) + (e?.registru?.operatiuni?.maxOfOrNull { it.data }?.let { ", ultima din ${it.text}" } ?: ""), ico = { Patrat(i, s = 40.dp) })
+    val pierdute = d.cont.documentePierdute(d).map { "${it.document} (${it.explicatie})" }
     androidx.compose.ui.window.Dialog({}) { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cul.card).verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(14.dp)) { H2("Ai două variante ale evidenței", "Rămâne una singură. Dacă ai adăugat ceva doar în cealaltă, adaugi din nou după aceea.")
         Cart { variant("Pe telefon", d.evidenta, Icons.Outlined.PhoneAndroid); variant("În cont", x, Icons.Outlined.Cloud) }
+        if (pierdute.isNotEmpty()) Nota("Dacă iei din cont, se ${if (pierdute.size == 1) "pierde și documentul pus" else "pierd și documentele puse"} doar pe telefon la: ${pierdute.take(3).joinToString()}${if (pierdute.size > 3) " și încă ${pierdute.size - 3}" else ""}.", Icons.Outlined.Warning)
         ButonLat("Păstrează de pe telefon", fel = 'p', activ = !lucreaza) { alege(true) }; ButonLat("Ia din cont", activ = !lucreaza) { alege(false) } } }
 }
 

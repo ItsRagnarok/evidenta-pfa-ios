@@ -62,7 +62,9 @@ class Lucru(val erori: Erori, private val scop: CoroutineScope) {
     var filtru by rememberSaveable { mutableStateOf("") }; val tip = if (filtru == "proforma" || filtru == "chitanta") filtru else "factura"
     // Întâi ale noastre. Oblio la urmă și, la fiecare intrare, doar dacă nu avem încă facturile: dacă nu răspunde, restul merge.
     suspend fun ia(tot: Boolean) { if (d.cont.areFacturare) { d.iaFacturare(); d.reiaProprii(); if (d.facturare?.gata == true) d.iaEmise(tip) } else d.facturare = Facturare(); d.iaPrimite(); if (oblio && (tot || d.facturi == null)) d.reiaFacturi() }
-    LaunchedEffect(Unit) { l.citeste { ia(false) } }
+    // Plățile și încasările fără factură vin din registru, deci se văd și fără internet: acolo nu se deschide o eroare peste ele, ci se spune în pagină.
+    var vechi by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { l.citeste { try { ia(false) } catch (x: java.io.IOException) { if (d.filaFacturi != "plati") throw x; vechi = true } } }
     // Lista de alt fel se vede imediat, dar se și împrospătează: între timp poate a ieșit o chitanță sau o proformă.
     var tipLuat by remember { mutableStateOf(tip) }; LaunchedEffect(tip) { if (tip != tipLuat) { tipLuat = tip; if (d.facturare?.gata == true) l.citeste { d.iaEmise(tip) } } }
     val f = d.facturare; val gata = f?.gata == true; val fila = if (d.filaFacturi == "primite" && f != null && !f.anaf.disponibil) "emise" else d.filaFacturi
@@ -77,11 +79,11 @@ class Lucru(val erori: Erori, private val scop: CoroutineScope) {
     }) {
         item("file") { Segmente(fila, listOfNotNull("emise" to "Emise", if (f?.anaf?.disponibil != false) "primite" to if (noi > 0) "Primite, $noi" else "Primite" else null, "plati" to "Plăți")) { d.filaFacturi = it } }
         val lipsesc = f == null || oblio && !gata && d.facturi == null
-        if (lipsesc || fila != "emise" && d.primite == null) { if (l.incarca || l.merge) item { Roata() } else { item { Gol(Icons.Outlined.ErrorOutline, "Facturile nu au venit", "Verifică internetul și încearcă din nou.") }; item { ButonLat("Încearcă din nou", Icons.Outlined.Refresh) { l.citeste { ia(true) } } } } }
+        if (fila == "plati") platile(nav, d, e, !lipsesc && d.primite != null, l, vechi, { l.citeste { ia(true); vechi = false } }) { o -> pentru = o.id; culege.scaneaza() }
+        else if (lipsesc || fila == "primite" && d.primite == null) { if (l.incarca || l.merge) item { Roata() } else { item { Gol(Icons.Outlined.ErrorOutline, "Facturile nu au venit", "Verifică internetul și încearcă din nou.") }; item { ButonLat("Încearcă din nou", Icons.Outlined.Refresh) { l.citeste { ia(true) } } } } }
         else if (fila == "primite") primitele(nav, d, e)
-        else if (fila == "plati") platile(nav, d, e, { o -> pentru = o.id; culege.scaneaza() })
         else emisele(nav, d, f!!, oblio, filtru, tip, l) { filtru = it }
-        if (!lipsesc) item { ButonLat(if (l.incarca) "Se actualizează…" else "Actualizează", Icons.Outlined.Refresh, 'g', !l.incarca && !l.merge) { l.citeste { ia(true) } } }
+        if (!lipsesc) item { ButonLat(if (l.incarca) "Se actualizează…" else "Actualizează", Icons.Outlined.Refresh, 'g', !l.incarca && !l.merge) { l.citeste { ia(true); vechi = false } } }
     }
 }
 
@@ -137,9 +139,11 @@ private fun LazyListScope.primitele(nav: NavHostController, d: Depozit, e: Evide
 }
 
 /** Facturile și banii, față în față: ce ai de primit, ce ai de plătit și ce s-a mișcat prin bancă fără factură. */
-private fun LazyListScope.platile(nav: NavHostController, d: Depozit, e: Evidenta, fotografiaza: (Operatiune) -> Unit) {
-    val r = e.registru; val x = FacturiSiPlati(r, d.deIncasat, d.primite.orEmpty(), d.azi) { d.document(it) != null || d.cont.areDocument(it) }
-    if (x.totulSePotriveste) item { Gol(Icons.Outlined.CheckCircle, "Totul se potrivește", "Nicio factură neplătită și nicio mișcare fără factură în ultimele 12 luni.") }
+private fun LazyListScope.platile(nav: NavHostController, d: Depozit, e: Evidenta, /** Au venit și facturile de la server. */ complet: Boolean, l: Lucru, vechi: Boolean, dinNou: () -> Unit, fotografiaza: (Operatiune) -> Unit) {
+    val r = e.registru; val x = FacturiSiPlati(r, d.deIncasat, d.primite.orEmpty(), d.azi, { e.eVerificat("document-$it") }, d::areDocument)
+    if (!complet) { if (l.incarca || l.merge) item { Roata() } else item { Atentie("Verifică internetul. Mai jos e doar ce se vede din registru.", "Facturile nu au venit") { ButonLat("Încearcă din nou", Icons.Outlined.Refresh, apasa = dinNou) } } }
+    else if (vechi && !l.incarca) item { Nota("Nu am putut actualiza facturile. Sunt cele de data trecută.") }
+    if (complet && x.totulSePotriveste) item { Gol(Icons.Outlined.CheckCircle, "Totul se potrivește", "Nicio factură neplătită și nicio mișcare fără factură.") }
     fun <T> parte(titlu: String, total: Bani, l: List<T>, fond: Color?, rand: @Composable (T) -> Unit) { if (l.isEmpty()) return
         item(titlu) { var toate by rememberSaveable { mutableStateOf(false) }; val f = fond ?: cul.pal; val c = if (fond == Cobalt) Color.White else if (fond != null) Cerneala else cul.text
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cul.card).contur(22.dp)) {
@@ -186,7 +190,7 @@ private fun LazyListScope.platile(nav: NavHostController, d: Depozit, e: Evident
         ButonLat("Trece încasarea", Icons.Outlined.Check, 'p', lucreaza = l.merge) { l.fa {
             val s = Bani.citeste(suma)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie suma primită.")
             if (s > f.rest) throw EroareCuMesaj("Suma e mai mare decât restul de plată, ${f.rest.text} lei.")
-            d.modifica { it.incasare(data, f.document, f.client.ifEmpty { "Client" }, s, mod).first }; d.lunaRegistru = data.an * 12 + data.luna - 1; platita = false
+            d.cereLunaDeschisa(data); d.modifica { it.incasare(data, f.document, f.client.ifEmpty { "Client" }, s, mod).first }; d.lunaRegistru = data.an * 12 + data.luna - 1; platita = false
             val m = withContext(NonCancellable) { d.marcheaza(listOf(IncasareOblio(f.serie, f.numar, data, s, mod, f.document))) }
             if (m == null) gata = true else ramas = m
         } }

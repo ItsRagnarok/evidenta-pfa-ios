@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -114,65 +115,68 @@ private fun Categorie.pescurt(b: Bani) = when (this) { Categorie.telefon, Catego
 /** O variantă din foaia „Ce este”. */
 @Composable private fun Varianta(i: ImageVector, t: String, s: String, ales: Boolean, apasa: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (ales) cul.pal else cul.card2).then(if (ales) Modifier.border(2.5.dp, cul.prim, RoundedCornerShape(16.dp)) else Modifier).selectable(ales, role = Role.RadioButton, onClick = apasa).padding(14.dp, 11.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) { Patrat(i, s = 40.dp, fond = cul.card, c = cul.prim); Column(Modifier.weight(1f)) { T(t, gros = 700, rand = 1.3); T(s, marime = 13.5, c = if (ales) cul.text else cul.stins) }; if (ales) Icon(Icons.Outlined.CheckCircle, null, Modifier.size(24.dp), cul.prim) }
 
+/** Extrasul citit și ce a ales omul. Rămân la rotirea telefonului, iar ce a pornit merge până la capăt. */
+internal class ExtrasVM : androidx.lifecycle.ViewModel() {
+    var propuneri by mutableStateOf<List<PropunereExtras>>(emptyList()); var alese by mutableStateOf<Set<String>>(emptySet()); var deschisa by mutableStateOf<String?>(null); var fisier by mutableStateOf("")
+    var lucreaza by mutableStateOf(false); private set
+    /** Mișcările sunt în registru; ce nu a mers pe facturi se spune înainte de plecare. */
+    var importat by mutableStateOf(false); var ramas by mutableStateOf<String?>(null); val erori = Erori()
+    fun fa(f: suspend () -> Unit) { if (lucreaza) return; lucreaza = true; viewModelScope.launch { try { erori.incearca { f() } } finally { lucreaza = false } } }
+}
 @Composable fun ExtrasEcran(nav: NavHostController, pornire: String? = null) {
     val d = LocalDepozit.current
     val context = LocalContext.current
     val iesire = LocalIesire.current
-    val erori = rememberErori()
-    var propuneri by remember { mutableStateOf<List<PropunereExtras>>(emptyList()) }
-    var alese by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var deschisa by remember { mutableStateOf<String?>(null) }
-    val c = rememberCoroutineScope()
-    var lucreaza by remember { mutableStateOf(false) }
-    var fisier by remember { mutableStateOf("") }
-    var ramas by remember { mutableStateOf<String?>(null) }
+    val s = androidx.lifecycle.viewmodel.compose.viewModel<ExtrasVM>(); rememberErori(s.erori)
+    val propuneri = s.propuneri; val alese = s.alese; val lucreaza = s.lucreaza
     BackHandler(lucreaza) { }
     suspend fun pregateste(t: String) {
         val l = ExtrasBancar.citeste(t)
         // Fără Oblio sau fără internet, extrasul merge ca înainte, doar că nu leagă facturile.
         if (d.proprii == null) try { d.iaFacturare(); d.reiaProprii() } catch (_: java.io.IOException) { }
         if (d.facturi == null) try { d.reiaFacturi() } catch (_: java.io.IOException) { }
-        propuneri = ReguliExtras.propuneri(l, d.evidenta!!, d.deIncasat); alese = propuneri.filter { it.stare == PropunereExtras.Stare.noua && it.sigura }.map { it.id }.toSet()
+        s.propuneri = ReguliExtras.propuneri(l, d.evidenta!!, d.deIncasat); s.alese = s.propuneri.filter { it.stare == PropunereExtras.Stare.noua && it.sigura }.map { it.id }.toSet()
     }
-    fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
-    ramas?.let { m -> Mesaj(m) { ramas = null; nav.popBackStack() } }
+    LaunchedEffect(s.importat) { if (s.importat) { context.spune("Mișcările sunt în registru"); nav.popBackStack() } }
+    s.ramas?.let { m -> Mesaj(m) { s.ramas = null; nav.popBackStack() } }
     val alege = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-        if (u != null) fa {
-            val b = context.citesteOcteti(u); fisier = context.numeFisier(u)
+        if (u != null) s.fa {
+            val b = context.citesteOcteti(u); s.fisier = context.numeFisier(u)
             if (b.estePDF) throw EroareExtras(true)
             // Unele bănci folosesc încă setul de caractere vechi al Windows.
             pregateste(try { Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(b)).toString() } catch (_: java.nio.charset.CharacterCodingException) { String(b, Charset.forName("windows-1250")) })
         }
     }
-    LaunchedEffect(Unit) { if (pornire != null) fa { pregateste(pornire) } }
+    LaunchedEffect(Unit) { if (pornire != null && s.propuneri.isEmpty()) s.fa { pregateste(pornire) } }
 
-    propuneri.firstOrNull { it.id == deschisa }?.let { p ->
-        fun pune(n: PropunereExtras) { propuneri = propuneri.map { if (it.id == p.id) n else it } }
-        Foaie({ deschisa = null }, { ButonLat("Gata", fel = 'p') { alese = alese + p.id; deschisa = null } }) {
+    fun bifeaza(id: String, da: Boolean = true) { s.alese = if (da) s.alese + id else s.alese - id }
+    propuneri.firstOrNull { it.id == s.deschisa }?.let { p ->
+        fun pune(n: PropunereExtras) { s.propuneri = s.propuneri.map { if (it.id == p.id) n else it } }
+        Foaie({ s.deschisa = null }, { ButonLat("Gata", fel = 'p') { bifeaza(p.id); s.deschisa = null } }) {
             H2(p.nume, "${ziLunga(p.linie.data, d.azi)}${p.linie.detalii.takeIf { it.isNotEmpty() }?.let { ", $it" } ?: ""}") { SumaMare(p.linie.suma, 24, semn = if (p.estePlata) "" else "+") }
             if (p.estePlata) {
                 if (p.categorie.cereProcent) Cart { Pas("Pentru activitate: ${p.procent}%", p.procent, 0..100, 5) { pune(p.copy(procent = it)) } }
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) { for (k in ORDINE) Varianta(k.simbol, k.nume, k.pescurt(p.linie.suma.abs), k == p.categorie && (p.id in alese || k != Categorie.altele || p.sigura)) { pune(p.copy(categorie = k)); alese = alese + p.id } }
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) { for (k in ORDINE) Varianta(k.simbol, k.nume, k.pescurt(p.linie.suma.abs), k == p.categorie && (p.id in alese || k != Categorie.altele || p.sigura)) { pune(p.copy(categorie = k)); bifeaza(p.id) } }
                 Alegere("Furnizor din", p.origine, ORIGINI) { pune(p.copy(origine = it)) }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     val f = d.deIncasat.filter { it.inLei && it.dinRegistru == null && it.rest >= p.linie.suma && propuneri.none { x -> x.id != p.id && x.factura?.id == it.id } }
-                    for (y in f) Varianta(Icons.Outlined.Description, "Plata facturii ${y.document}", "${y.client}, ${y.rest.text} lei de plată", p.esteVenit && p.factura?.id == y.id) { pune(p.copy(esteVenit = true, factura = y)); alese = alese + p.id }
-                    Varianta(Icons.Outlined.Download, "Venit din activitate", if (f.isEmpty()) "Se impozitează" else "Fără factură legată", p.esteVenit && p.factura == null) { pune(p.copy(esteVenit = true, factura = null)); alese = alese + p.id }
-                    Varianta(Icons.Outlined.AccountCircle, "Bani puși de tine", "Împrumut sau bani proprii, nu se impozitează", !p.esteVenit) { pune(p.copy(esteVenit = false, factura = null)); alese = alese + p.id }
+                    for (y in f) Varianta(Icons.Outlined.Description, "Plata facturii ${y.document}", "${y.client}, ${y.rest.text} lei de plată", p.esteVenit && p.factura?.id == y.id) { pune(p.copy(esteVenit = true, factura = y)); bifeaza(p.id) }
+                    Varianta(Icons.Outlined.Download, "Venit din activitate", if (f.isEmpty()) "Se impozitează" else "Fără factură legată", p.esteVenit && p.factura == null) { pune(p.copy(esteVenit = true, factura = null)); bifeaza(p.id) }
+                    Varianta(Icons.Outlined.AccountCircle, "Bani puși de tine", "Împrumut sau bani proprii, nu se impozitează", !p.esteVenit) { pune(p.copy(esteVenit = false, factura = null)); bifeaza(p.id) }
                 }
             }
         }
     }
 
     val zile = propuneri.map { it.linie.data }
-    Ecran("Extras bancar", { if (!lucreaza) nav.inapoi() }, if (propuneri.isEmpty()) null else (if (fisier.isEmpty()) "" else "$fisier, ") + "${scurta(zile.min(), d.azi)} – ${scurta(zile.max(), d.azi)}", jos = if (propuneri.isEmpty()) null else ({ Buton("Importă ${miscari(alese.size)}", Icons.Outlined.Check, 'p', Modifier.weight(1f), alese.isNotEmpty(), lucreaza) { fa {
-        val a = propuneri.filter { it.id in alese }
+    Ecran("Extras bancar", { if (!lucreaza) nav.inapoi() }, if (propuneri.isEmpty()) null else (if (s.fisier.isEmpty()) "" else "${s.fisier}, ") + "${scurta(zile.min(), d.azi)} – ${scurta(zile.max(), d.azi)}", jos = if (propuneri.isEmpty()) null else ({ Buton("Importă ${miscari(alese.size)}", Icons.Outlined.Check, 'p', Modifier.weight(1f), alese.isNotEmpty(), lucreaza) { s.fa {
+        val a = s.propuneri.filter { it.id in s.alese }
         d.modifica { e -> e.importaExtras(a) }
         // Odată trecută în registru, încasarea se marchează și pe factura ei, chiar dacă omul pleacă din aplicație.
         val m = withContext(NonCancellable) { d.marcheaza(IncasareOblio.din(a)) }
         val z = a.maxOf { it.linie.data }; d.lunaRegistru = z.an * 12 + z.luna - 1
-        if (m == null) { context.spune("Mișcările sunt în registru"); nav.popBackStack() } else ramas = m
+        if (m == null) s.importat = true else s.ramas = m
     } } })) {
         if (propuneri.isEmpty()) {
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Cobalt).padding(22.dp, 24.dp), Arrangement.spacedBy(12.dp)) { Icon(Icons.Outlined.AccountBalance, null, Modifier.size(44.dp), Portocaliu); T("Pune extrasul și vezi totul așezat", marime = 26, gros = 850, c = Color.White, strans = -.035, rand = 1.1); T("CSV, CAMT.053 (XML) sau MT940. Le descarci din internet banking, de la Extrase sau Export. Fișierul se citește pe telefon și nu pleacă nicăieri.", c = Color.White)
@@ -183,7 +187,7 @@ private fun Categorie.pescurt(b: Bani) = when (this) { Categorie.telefon, Catego
         val (noi, restul) = propuneri.partition { it.stare == PropunereExtras.Stare.noua }
         val (clare, neclare) = noi.partition { it.seLeaga || it.sigura }
         @Composable fun rand(p: PropunereExtras) { val lipsa = p in neclare && p.id !in alese && (!p.estePlata || p.categorie == Categorie.altele)
-            RandAles(p.nume, "${p.linie.data.zi} ${p.linie.data.lunaScurta}" + (p.linie.detalii.takeIf { it.isNotEmpty() && it != p.nume }?.let { ", ${it.take(48).lowercase()}" } ?: ""), (if (p.estePlata) "−" else "+") + p.linie.suma.abs.text, p.id in alese, p.sePoateAlege, { if (p.id in alese) alese = alese - p.id else if (p.estePlata && p.categorie == Categorie.altele) deschisa = p.id else alese = alese + p.id }, { deschisa = p.id }) {
+            RandAles(p.nume, "${p.linie.data.zi} ${p.linie.data.lunaScurta}" + (p.linie.detalii.takeIf { it.isNotEmpty() && it != p.nume }?.let { ", ${it.take(48).lowercase()}" } ?: ""), (if (p.estePlata) "−" else "+") + p.linie.suma.abs.text, p.id in alese, p.sePoateAlege, { if (p.id in s.alese) bifeaza(p.id, false) else if (p.estePlata && p.categorie == Categorie.altele) s.deschisa = p.id else bifeaza(p.id) }, { s.deschisa = p.id }) {
                 if (lipsa) Row(verticalAlignment = Alignment.CenterVertically) { T(if (p.estePlata) "Alege categoria" else "Alege ce este", marime = 14, gros = 700, c = cul.atent); Icon(Icons.Outlined.ChevronRight, null, Modifier.size(17.dp), cul.atent) }
                 else when (p.stare) {
                     PropunereExtras.Stare.noua -> if (p.seLeaga) Et("Plătește ${p.factura!!.document}", 'b') else Et(if (!p.estePlata) (if (p.esteVenit) "Venit" else "Bani puși de tine") else p.categorie.nume + if (p.categorie == Categorie.auto) ", 50%" else if (p.categorie.cereProcent && p.procent < 100) ", ${p.procent}%" else "")
