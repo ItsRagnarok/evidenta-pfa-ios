@@ -52,8 +52,8 @@ object Citiri {
 /** Ce a găsit motorul. Plățile fără document au deja rândul lor pe Acasă. */
 fun probleme(e: Evidenta, cuDocumente: Boolean = true) = e.verifica(S.azi, Citiri.bune) { it in S.documente }.filter { cuDocumente || it.fel != Problema.Fel.faraDocument }
 private fun deVazut(n: Int) = if (n == 0) "Nimic de corectat" else numarat(n, "Un lucru de văzut", "lucruri de văzut")
-fun deVerificat(e: Evidenta) = probleme(e).size.let { if (it == 0) "Copii, zile, sume și documente, pe toți anii" else deVazut(it) }
-/** Ce scriem în ziua [z] intră și într-o lună închisă, dar omul află întâi ce înseamnă. Luna se redeschide odată cu salvarea, deci [f] primește ce trebuie făcut înainte. */
+fun deVerificat(e: Evidenta) = probleme(e).size.let { if (it == 0) "Plăți puse de două ori, zile și sume greșite" else deVazut(it) }
+/** Ce scriem în ziua [z] intră și într-o lună închisă, dar omul află întâi ce înseamnă. Luna se deschide din nou odată cu salvarea, deci [f] primește ce trebuie făcut înainte. */
 fun cuLuna(z: Zi, titlu: String, buton: String, f: suspend ((Evidenta) -> Evidenta) -> Unit) {
     if (!S.evidenta!!.registru.esteInchisa(z.an, z.luna)) S.fa { f { it } }
     else confirma(titlu, S.evidenta!!.atentieDeschidere(z.an, z.luna, S.azi).orEmpty(), buton, false) { S.fa { f { it.redeschideLuna(z.an, z.luna) } } }
@@ -64,7 +64,7 @@ fun fisa(o: Operatiune) = "registru/${o.data.an * 12 + o.data.luna - 1}/${o.id}"
 /** Mută ziua. Întreabă doar dacă se deschide o lună închisă sau dacă declarația anului a fost depusă. */
 fun mutaZiua(id: Int, z: Zi, dupa: suspend () -> Unit) {
     val r = Reparatie.Muta(id, z); val a = S.evidenta!!.atentie(r, S.azi); val f: suspend () -> Unit = { S.schimba { it.repara(r) }; dupa() }
-    if (a == null) S.fa(f) else confirma("O muți pe ${z.text}?", a, "Mut-o", false) { S.fa(f) }
+    if (a == null) S.fa(f) else confirma(if (S.evidenta!!.registru.cu(id)?.fel?.esteIncasare == true) "Muți încasarea?" else "Muți plata?", a, "Mut-o pe ${z.text}", false) { S.fa(f) }
 }
 
 class VerificareEcran : Ecran() {
@@ -101,12 +101,12 @@ class VerificareEcran : Ecran() {
         val e = S.evidenta!!; fun op(id: Int) = e.registru.cu(id)
         when (r) {
             is Reparatie.Sterge -> { val o = op(r.id) ?: return
-                confirma("Ștergi ${if (o.fel.esteIncasare) "încasarea" else "plata"} din ${o.data.text}?", listOfNotNull("${o.explicatie}, ${o.document}, ${o.suma.text} lei.", if (o.id in S.documente) "Se șterge și documentul atașat." else null, e.atentie(r, S.azi)).joinToString(" "), "Șterge") { S.fa { S.sterge(r.id, redeschide = true); S.spune("Ștearsă din registru") } } }
-            is Reparatie.Muta -> mutaZiua(r.id, r.zi) { S.spune("Mutată pe ${r.zi.text}") }
+                confirma("Ștergi ${if (o.fel.esteIncasare) "încasarea" else "plata"} din ${o.data.text}?", listOfNotNull("${o.explicatie}, ${o.document}, ${o.suma.text} lei.", if (o.id !in S.documente) null else S.primesteDocumentul(o.id)?.let(::op)?.let { "Documentul ei trece la cea din ${it.data.text}." } ?: "Se șterge și documentul atașat.", e.atentie(r, S.azi)).joinToString(" "), "Șterge") { S.fa { S.sterge(r.id, redeschide = true); S.spune("Am șters-o din registru") } } }
+            is Reparatie.Muta -> mutaZiua(r.id, r.zi) { S.spune("Am mutat-o pe ${r.zi.text}") }
             is Reparatie.Deschide -> deschide(p, op(r.id) ?: return)
             is Reparatie.LaTermen -> du("termen/${r.termen.cheie}")
-            is Reparatie.Depusa -> S.fa { S.schimba { it.repara(r) }; S.spune("Declarația e trecută ca depusă") }
-            is Reparatie.Bine -> S.fa { S.schimba { it.repara(r) }; S.spune("Am notat, nu mai întreb") }
+            is Reparatie.Depusa -> S.fa { S.schimba { it.repara(r) }; S.spune("Am notat că ai depus-o") }
+            is Reparatie.Bine -> S.fa { S.schimba { it.repara(r) }; S.spune("Nu te mai întreb") }
         }
     }
     /** Ziua și suma se schimbă în modificare, iar documentul se pune din fișă. Dacă luna e închisă, omul e întrebat înainte să se deschidă din nou. */
@@ -114,6 +114,6 @@ class VerificareEcran : Ecran() {
         val r = S.evidenta!!.registru; val modifica = "adauga/${o.id}/verificare"
         if (p.fel != Problema.Fel.suma && p.fel != Problema.Fel.ziuaNesigura) du(fisa(o))
         else if (r.sePoateModifica(o.id)) du(modifica)
-        else confirma("Modifici plata?", S.evidenta!!.atentie(Reparatie.Muta(o.id, o.data), S.azi) ?: "", "Modifică", false) { S.fa { S.schimba { it.redeschideLuna(o.data.an, o.data.luna) }; du(modifica) } }
+        else confirma("Deschizi luna din nou?", S.evidenta!!.atentie(Reparatie.Muta(o.id, o.data), S.azi) ?: "", "Deschide luna", false) { S.fa { S.schimba { it.redeschideLuna(o.data.an, o.data.luna) }; du(modifica) } }
     }
 }

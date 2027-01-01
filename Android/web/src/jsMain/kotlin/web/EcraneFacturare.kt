@@ -40,7 +40,7 @@ private suspend fun descarca(nume: String, b: Blob) { val u = org.w3c.dom.url.UR
 private fun Fel.fileFacturi(ales: String) = fileLeg(ales, listOf("facturi" to "Emise") + (if (S.facturare?.gata == true && S.facturare?.anaf?.disponibil == true) listOf("primite" to "Primite") else emptyList()) + ("plati" to "Plăți"), "Facturi")
 
 /** Toate facturile: cele făcute aici și cele neplătite din Oblio. */
-class FacturiEcran(private val fix: String? = null, private var ales: String? = null) : Ecran() {
+class FacturiEcran(private val fix: String? = null, private var ales: String? = null, /** „netrimise”: deschis de pe Acasă, ca să se vadă chiar facturile care așteaptă. */ filtru: String? = null) : Ecran() {
     override val titlu get() = if (fix == "primite" && pc) "Facturi primite" else "Facturi"
     override val inapoi = "acasa"
     private var pornit = false
@@ -53,7 +53,11 @@ class FacturiEcran(private val fix: String? = null, private var ales: String? = 
         if (S.facturare?.gata != true) return
         if (tip == "primite") { val x = FacturaPrimita.lista(text("GET", "/primite" + if (maiMult) "?dupa=${encodeURIComponent(dupa!!)}" else "")); primite = if (maiMult) primite.orEmpty() + x.facturi else x.facturi; dupa = x.dupa; return }
         val (l, d) = DocumentFactura.lista(text("GET", "/facturi?tip=$tip" + if (maiMult) "&dupa=${encodeURIComponent(dupa!!)}" else "")); documente = if (maiMult) documente.orEmpty() + l else l; dupa = d
+        toateNetrimise()
     }
+    /** Filtrele aleg din ce s-a încărcat. Pentru cele netrimise se iau și paginile mai vechi, până se văd toate cele numărate pe Acasă. */
+    private suspend fun toateNetrimise() { while (stare == "netrimise" && dupa != null && documente.orEmpty().let { l -> l.size < 1_000 && S.netrimiseAici.any { n -> l.none { "tc-${it.id}" == n.id } } }) { val (l, d) = DocumentFactura.lista(text("GET", "/facturi?tip=factura&dupa=${encodeURIComponent(dupa!!)}")); documente = documente.orEmpty() + l; dupa = d } }
+    private fun alegeStarea(s: String) { stare = s; if (s == "netrimise" && dupa != null) S.fa { toateNetrimise() } }
     override fun Fel.actiuni() { if (fix == "primite") { if (S.facturare?.anaf?.legat == true) ib("refresh", "Caută acum în SPV", activ = !S.lucreaza) { S.fa { cautaPrimite() } } }
         else { ib("settings", "Clienți, produse și setări", if (S.facturare?.gata == true || S.firmaOblio != null) "meniufacturi" else "facturare"); if (S.facturare?.gata == true) bt("Nouă", "add", "p", if (S.acces) "docnou" else "abonament", eticheta = "Factură nouă") else if (S.firmaOblio != null) bt("Nouă", "add", "p", if (S.acces) "facturanoua" else "abonament", eticheta = "Factură nouă în Oblio") } }
     override fun Fel.continut() {
@@ -66,7 +70,7 @@ class FacturiEcran(private val fix: String? = null, private var ales: String? = 
         val l = S.deIncasat; val tarzii = l.filter { it.intarziere(S.azi) > 0 }
         div("doua4") { cifra("De încasat", FacturaDeIncasat.totalLei(l), if (l.size == 1) "O factură" else "${l.size} facturi", "albastru"); if (tarzii.isNotEmpty()) cifra("Întârziate", FacturaDeIncasat.totalLei(tarzii), zile(tarzii.maxOf { it.intarziere(S.azi) }), "oranj") }
         if (f.gata) {
-            cipuri(if (tip == "factura") stare else tip, listOf("" to "Toate", "deincasat" to "De încasat", "netrimise" to "Netrimise", "intarziate" to "Întârziate", "incasate" to "Încasate", "proforma" to "Proforme", "chitanta" to "Chitanțe"), "Ce documente") { k -> val t = if (k == "proforma" || k == "chitanta") k else "factura"; stare = if (t == "factura") k else ""; if (t != tip) { tip = t; documente = null; S.fa { ia() } } }
+            cipuri(if (tip == "factura") stare else tip, listOf("" to "Toate", "deincasat" to "De încasat", "netrimise" to "Netrimise", "intarziate" to "Întârziate", "incasate" to "Încasate", "proforma" to "Proforme", "chitanta" to "Chitanțe"), "Ce documente") { k -> val t = if (k == "proforma" || k == "chitanta") k else "factura"; if (t != tip) { stare = if (t == "factura") k else ""; tip = t; documente = null; S.fa { ia() } } else alegeStarea(if (t == "factura") k else "") }
             val d = documente; val v = filtrate(d)
             if (d == null && S.lucreaza) cart { t("p", "liniste", "Se încarcă facturile…") }; if (d != null && v.isEmpty()) cart { golFacturi() }
             if (v.isNotEmpty()) cart { for (x in v) rt(x.client, x.document + (if (x.tip == "storno") ", storno" else "") + ", " + zi(x.emisa), Bani(x.total).text + if (x.moneda == "RON") "" else " ${x.moneda}", "doc/${x.id}", cheie = x.id, jos = { if (tip == "factura") { spvEt(x); plataEt(x) } else x.eticheta(S.azi)?.let { et(it, "b") } })}
@@ -74,11 +78,20 @@ class FacturiEcran(private val fix: String? = null, private var ales: String? = 
             if (d != null && dupa != null) bt("Arată mai multe", "add", "g lat") { S.fa { ia(true) } }
         }
         if (oblio) { val o = l.filter { !it.id.startsWith("tc-") }
-            cart(if (f.gata) "De încasat din Oblio" else "De încasat") { if (o.isEmpty()) t("p", "liniste", "Toate facturile din Oblio sunt plătite."); for (x in o) { val z = x.intarziere(S.azi); rt(x.client, x.document + (x.scadenta?.let { ", scadentă pe ${scurta(it)}" } ?: ""), x.sumaText(), "factura/${x.id}", cheie = x.id, jos = { if (x.dinRegistru != null) et("Plătită, de marcat în Oblio", "b") else if (z > 0) et("Întârzie ${zile(z)}", "o"); if (x.inSPV == false) et("Netrimisă în SPV", "a") else if (x.inSPV == true) et("În SPV", "v") }) } }
+            if (!f.gata) filtruOblio()
+            if (stare == "netrimise") netrimiseOblio(f) else cart(if (f.gata) "De încasat din Oblio" else "De încasat") { if (o.isEmpty()) t("p", "liniste", if (S.facturi == null) "Facturile din Oblio nu au venit încă." else "Toate facturile din Oblio sunt plătite."); for (x in o) { val z = x.intarziere(S.azi); rt(x.client, x.document + (x.scadenta?.let { ", scadentă pe ${scurta(it)}" } ?: ""), x.sumaText(), "factura/${x.id}", cheie = x.id, jos = { if (x.dinRegistru != null) et("Plătită, de marcat în Oblio", "b") else if (z > 0) et("Întârzie ${zile(z)}", "o"); if (x.inSPV == false) et("Netrimisă în SPV", "a") else if (x.inSPV == true) et("În SPV", "v") }) } }
             if (!f.gata) { nota("Facturile noi se emit în Oblio. Poți factura și direct din ȚinCont, cu o serie nouă, iar clienții din Oblio se aduc cu o apăsare."); bt("Facturează direct din ȚinCont", "auto_awesome", "s", if (S.acces) "facturare" else "abonament") } }
     }
-    private fun Fel.golFacturi() = gol("inbox", if (stare.isNotEmpty()) "Nicio factură aici" else if (tip == "factura") "Nicio factură încă" else if (tip == "proforma") "Nicio proformă încă" else "Nicio chitanță încă", if (stare.isNotEmpty()) "Alege altă stare." else if (tip == "chitanta") "Chitanța se face din factura plătită în numerar." else "Apasă Factură nouă. Durează sub un minut.")
-    private fun filtrate(d: List<DocumentFactura>?) = d.orEmpty().filter { when (stare) { "" -> true; "deincasat" -> it.tip == "factura" && it.rest > 0 && it.stare != "stornata"; "intarziate" -> it.stare == "intarziata"; "incasate" -> it.stare == "platita"; else -> it.spv == false && it.anaf == null } }
+    /** Cine are doar Oblio nu are filtrele facturilor făcute aici, dar tot poate avea facturi netrimise. */
+    private fun Fel.filtruOblio() { if (S.netrimise.isNotEmpty() || stare == "netrimise") cipuri(stare, listOf("" to "Toate", "netrimise" to "Netrimise"), "Ce facturi") { stare = it } }
+    /** Facturile din Oblio care nu au ajuns în SPV, plătite sau nu: cele numărate pe Acasă. */
+    private fun Fel.netrimiseOblio(f: Facturare) = cart(if (f.gata) "Netrimise din Oblio" else "Netrimise în SPV") { val n = S.netrimise.filter { !it.id.startsWith("tc-") }
+        if (n.isEmpty()) t("p", "liniste", if (S.facturi == null) "Facturile din Oblio nu au venit încă." else "Toate facturile din Oblio sunt trimise.")
+        fun Fel.cand(x: FacturaNetrimisa) = if (x.termen < S.azi) et("Termenul a trecut pe ${scurta(x.termen)}", "o") else et("De trimis până pe ${scurta(x.termen)}", "a")
+        if (pc && n.isNotEmpty()) tabel("Netrimise din Oblio", listOf(Col("Număr", 16), Col("Client", 34), Col("Emisă", 16), Col("SPV", 34))) { for (x in n) rd(x.id, apasa = { du("factura/${x.id}") }) { nume(x.document, null, "factura/${x.id}"); c(x.client, "tare"); c(scurta(x.emisa), "nw"); cel { cand(x) } } }
+        else for (x in n) rt(x.client, x.document, href = "factura/${x.id}", sageata = true, cheie = x.id, jos = { cand(x) }) }
+    private fun Fel.golFacturi() = gol("inbox", if (stare.isNotEmpty()) "Nicio factură aici" else if (tip == "factura") "Nicio factură încă" else if (tip == "proforma") "Nicio proformă încă" else "Nicio chitanță încă", if (stare.isNotEmpty()) (if (dupa != null) "Printre cele încărcate. Apasă Arată mai multe." else "Alege altă stare.") else if (tip == "chitanta") "Chitanța se face din factura plătită în numerar." else "Apasă Factură nouă. Durează sub un minut.")
+    private fun filtrate(d: List<DocumentFactura>?) = d.orEmpty().filter { when (stare) { "" -> true; "deincasat" -> it.tip == "factura" && it.rest > 0 && it.stare != "stornata"; "intarziate" -> it.stare == "intarziata"; "incasate" -> it.stare == "platita"; else -> it.sePoateTrimite || S.netrimiseAici.any { n -> n.id == "tc-${it.id}" } } }
     private fun Fel.pornesteFacturarea() = div("trei2 porniri") {
         cart(null, "oranj") { e("span", "patrat") { simbol("description") }; t("h2", null, "Fă facturile direct de aici"); t("p", null, "Cu seriile, sigla și culoarea ta. Încasările ajung singure în registru, iar extrasul bancar își găsește factura."); bt("Pornește facturarea", href = if (S.acces) "facturare" else "abonament") }
         cart { e("span", "patrat") { simbol("link_off") }; t("h2", null, "Folosesc Oblio"); t("p", null, "Dacă facturezi deja acolo și vrei să rămâi, legi contul și le vezi aici."); bt("Leagă Oblio", href = "oblio") }
@@ -101,7 +114,7 @@ class FacturiEcran(private val fix: String? = null, private var ales: String? = 
     override val sub get() = if (fix == "primite") "Vin singure din SPV, de la furnizorii tăi." else "Ce ai emis, ce a ajuns la ANAF și ce s-a plătit."
     override val inapoiPc: String? get() = null
     override fun primeste(r: String): Boolean { if (fix != "primite" || r != "primite" && !r.startsWith("primita/")) return false; ales = r.substringAfter("primita/", "").ifEmpty { ales }; return true }
-    private var stare = ""; private var detaliu: PrimitaEcran? = null
+    private var stare = if (fix == null && filtru == "netrimise") filtru else ""; private var detaliu: PrimitaEcran? = null
     override fun Fel.actiuniPc() {
         val f = S.facturare ?: return
         if (fix == "primite") { if (f.anaf.legat) bt("Caută acum", "refresh") { S.fa { cautaPrimite() } } }
@@ -127,7 +140,7 @@ class FacturiEcran(private val fix: String? = null, private var ales: String? = 
             doua2("lat-mic", {
                 cart {
                     div("unelte") { segmente(tip, listOf("factura" to "Facturi", "proforma" to "Proforme", "chitanta" to "Chitanțe"), "Ce documente") { tip = it; stare = ""; ales = null; documente = null; S.fa { ia() } }
-                        if (tip == "factura") alegere("Stare", stare, listOf("" to "Toate stările", "deincasat" to "De încasat", "intarziate" to "Întârziate", "incasate" to "Încasate", "netrimise" to "Netrimise în SPV")) { stare = it }.atribute["class"] = "camp ascunsa" }
+                        if (tip == "factura") alegere("Stare", stare, listOf("" to "Toate stările", "deincasat" to "De încasat", "intarziate" to "Întârziate", "incasate" to "Încasate", "netrimise" to "Netrimise în SPV")) { alegeStarea(it) }.atribute["class"] = "camp ascunsa" }
                     if (d != null && v.isEmpty()) golFacturi()
                     if (v.isNotEmpty()) tabel("Documentele emise", if (tip == "factura") listOf(Col("Număr", 14), Col("Client", 25), Col("Emisă", 11), Col("Scadentă", 12), Col("SPV", 13), Col("Plată", 13), Col("Suma", 12, true)) else listOf(Col("Număr", 18), Col("Client", 38), Col("Emisă", 16), Col("Stare", 14), Col("Suma", 14, true))) {
                         for (x in v) rd(x.id, if (x.id == a?.id) "ales" else null, { ales = x.id }) {
@@ -141,7 +154,8 @@ class FacturiEcran(private val fix: String? = null, private var ales: String? = 
             }, { if (a != null) scurt(a) })
         }
         if (oblio) { val o = l.filter { !it.id.startsWith("tc-") }
-            cart(if (f.gata) "De încasat din Oblio" else "De încasat") { if (o.isEmpty()) t("p", "liniste", "Toate facturile din Oblio sunt plătite.") else tabel("De încasat din Oblio", listOf(Col("Număr", 16), Col("Client", 34), Col("Scadentă", 16), Col("Stare", 20), Col("Suma", 14, true))) { for (x in o) { val z = x.intarziere(S.azi); rd(x.id, apasa = { du("factura/${x.id}") }) { nume(x.document, null, "factura/${x.id}"); c(x.client, "tare"); c(x.scadenta?.let(::scurta) ?: "", "nw"); cel { if (x.dinRegistru != null) et("Plătită, de marcat în Oblio", "b") else if (z > 0) et("Întârzie ${zile(z)}", "o") else if (x.inSPV == false) et("Netrimisă în SPV", "a") else if (x.inSPV == true) et("În SPV", "v") }; cd(x.sumaText(), "g") } } } }
+            if (!f.gata) filtruOblio()
+            if (stare == "netrimise") netrimiseOblio(f) else cart(if (f.gata) "De încasat din Oblio" else "De încasat") { if (o.isEmpty()) t("p", "liniste", if (S.facturi == null) "Facturile din Oblio nu au venit încă." else "Toate facturile din Oblio sunt plătite.") else tabel("De încasat din Oblio", listOf(Col("Număr", 16), Col("Client", 34), Col("Scadentă", 16), Col("Stare", 20), Col("Suma", 14, true))) { for (x in o) { val z = x.intarziere(S.azi); rd(x.id, apasa = { du("factura/${x.id}") }) { nume(x.document, null, "factura/${x.id}"); c(x.client, "tare"); c(x.scadenta?.let(::scurta) ?: "", "nw"); cel { if (x.dinRegistru != null) et("Plătită, de marcat în Oblio", "b") else if (z > 0) et("Întârzie ${zile(z)}", "o") else if (x.inSPV == false) et("Netrimisă în SPV", "a") else if (x.inSPV == true) et("În SPV", "v") }; cd(x.sumaText(), "g") } } } }
             if (!f.gata) div("rand2b") { nota("Facturile noi se emit în Oblio. Poți factura și direct din ȚinCont, cu o serie nouă, iar clienții din Oblio se aduc cu o apăsare."); bt("Pornește facturarea", "auto_awesome", "s", if (S.acces) "facturare" else "abonament") }
         }
     }
@@ -184,8 +198,10 @@ class FacturiEcran(private val fix: String? = null, private var ales: String? = 
 class PlatiEcran : Ecran() {
     override val titlu = "Facturi și plăți"
     override val inapoi = "facturi"
-    private var pornit = false; private var primite: List<FacturaPrimita>? = null; private val toate = mutableSetOf<String>()
-    private suspend fun ia() {
+    private var pornit = false; private var primite: List<FacturaPrimita>? = null; private var picat = false; private val toate = mutableSetOf<String>()
+    /** Ce e în registru se vede și când facturile nu vin: acolo nu se deschide o eroare peste listă, ci se spune în pagină. */
+    private suspend fun ia() { picat = false; try { iaFacturile() } catch (e: Refuz) { if (e.cod == 401) throw e; picat = true } catch (e: EroareCuMesaj) { picat = true } }
+    private suspend fun iaFacturile() {
         S.iaFacturare(); S.reiaProprii(); val l = mutableListOf<FacturaPrimita>(); var dupa: String? = null
         if (S.facturare?.gata == true && S.facturare?.anaf?.disponibil == true) do { val x = FacturaPrimita.lista(text("GET", "/primite" + (dupa?.let { "?dupa=${encodeURIComponent(it)}" } ?: ""))); l += x.facturi; dupa = x.dupa } while (dupa != null && x.facturi.isNotEmpty() && l.size < 1_000)
         primite = l
@@ -200,15 +216,16 @@ class PlatiEcran : Ecran() {
     override fun Fel.continutPc() {
         if (!pornit) { pornit = true; S.laDeschidere { ia() } }
         val e = S.evidenta ?: return; val p = primite; val r = e.registru
-        if (p == null) { if (!S.lucreaza) cart { gol("error_outline", "Facturile nu au venit", "Verifică internetul și încearcă din nou."); div("mijloc") { bt("Încearcă din nou", "refresh", "p") { S.fa { ia() } } } }; return }
-        val x = FacturiSiPlati(r, S.deIncasat, p, S.azi, { e.eVerificat("document-$it") }) { it in S.documente }
+        if (p == null && !picat) return
+        if (p == null) div("atent venit5", "role" to "status") { simbol("warning"); div { t("b", null, "Facturile nu au venit"); t("span", null, "Verifică internetul. Mai jos e doar ce se vede din registru.") }; bt("Încearcă din nou", "refresh") { S.fa { ia() } } }
+        val x = FacturiSiPlati(r, S.deIncasat, p.orEmpty(), S.azi, { e.eVerificat("document-$it") }) { it in S.documente }
         fun <T> Fel.coloana(t: String, total: Bani, d: String, clasa: String, l: List<T>, rand: Fel.(T) -> Unit) = e("section", "coloana $clasa") { div("sus3") { t("h2", null, t); sumaMare(total, "m30"); t("small", null, d) }
             val tot = t in toate || l.size <= 6; for (y in if (tot) l else l.take(5)) rand(y); if (!tot) div("total2") { bt("Arată toate cele ${l.size}", "add", "g") { toate += t } } }
         fun Fel.linie(ruta: String?, n: String, d: String, s: String, et: Pair<String, String>? = null, b: (Fel.() -> Unit)? = null) = div("linie") { div { if (ruta != null) e("a", null, "href" to "#/$ruta") { +n } else t("b", null, n); t("small", null, d); if (et != null) et(et.first, et.second); b?.invoke(this) }; t("b", "nr2", s) }
         fun cate(n: Int, una: String, multe: String) = if (n == 0) "Nimic de rezolvat" else if (n == 1) una else "$n $multe"
         div("coloane4") {
-            coloana("De primit de la clienți", x.totalDePrimit, cate(x.dePrimit.size, "O factură emisă", "facturi emise"), "albastru", x.dePrimit) { f -> val z = f.intarziere(S.azi); linie(if (f.id.startsWith("tc-")) "doc/${f.id.removePrefix("tc-")}" else "factura/${f.id}", f.client, f.document + if (z > 0) "" else f.scadenta?.let { ", până pe ${scurta(it)}" } ?: "", f.sumaText(), if (z > 0) "Întârzie ${zile(z)}" to "o" else null) }
-            coloana("De plătit la furnizori", x.totalDePlatit, cate(x.dePlatit.size, "O factură primită", "facturi primite"), "oranj", x.dePlatit) { f -> linie("primita/${f.id}", f.nume, f.numar + (f.scadenta?.let(Zi::iso)?.let { ", până pe ${scurta(it)}" } ?: ""), f.plata.text + if (f.moneda == "RON") "" else " ${f.moneda}", if (f.id in x.parPlatite) "Pare plătită deja" to "b" else f.eticheta(S.azi).takeIf { it != "Nouă" }?.let { it to "o" }) }
+            if (p != null) coloana("De primit de la clienți", x.totalDePrimit, cate(x.dePrimit.size, "O factură emisă", "facturi emise"), "albastru", x.dePrimit) { f -> val z = f.intarziere(S.azi); linie(if (f.id.startsWith("tc-")) "doc/${f.id.removePrefix("tc-")}" else "factura/${f.id}", f.client, f.document + if (z > 0) "" else f.scadenta?.let { ", până pe ${scurta(it)}" } ?: "", f.sumaText(), if (z > 0) "Întârzie ${zile(z)}" to "o" else null) }
+            if (p != null) coloana("De plătit la furnizori", x.totalDePlatit, cate(x.dePlatit.size, "O factură primită", "facturi primite"), "oranj", x.dePlatit) { f -> linie("primita/${f.id}", f.nume, f.numar + (f.scadenta?.let(Zi::iso)?.let { ", până pe ${scurta(it)}" } ?: ""), f.plata.text + if (f.moneda == "RON") "" else " ${f.moneda}", if (f.id in x.parPlatite) "Pare plătită deja" to "b" else f.eticheta(S.azi).takeIf { it != "Nouă" }?.let { it to "o" }) }
             coloana("Încasări fără factură", x.totalIncasariFara, if (x.incasariFara.isEmpty()) "Nimic de rezolvat" else "Scrie numărul facturii sau emite-o", "pal", x.incasariFara) { o -> val m = r.sePoateModifica(o.id); linie(if (m) "adauga/${o.id}" else null, o.explicatie, scurta(o.data), o.suma.text, if (m) null else "Lună închisă" to "n") { if (m && S.facturare?.gata == true) bt("Fă factura", "note_add", "s mic2", if (S.acces) "docnou" else "abonament") { S.pentruIncasare = o } } }
             coloana("Plăți fără factură", x.totalPlatiFara, if (x.platiFara.isEmpty()) "Nimic de rezolvat" else "Nu sunt cheltuieli până nu o pui", "pal", x.platiFara) { o -> linie(if (r.sePoateModifica(o.id)) "adauga/${o.id}" else null, o.explicatie, "${scurta(o.data)}, ${o.document}", o.suma.text) { e("label", "bt s mic2 fisier2") { simbol("attach_file"); t("span", null, "Pune factura"); e("input", null, "type" to "file", "accept" to "application/pdf,image/*", "aria-label" to "Pune factura pentru ${o.explicatie}") { la("change") { ev -> val i = ev.target as HTMLInputElement; i.files?.item(0)?.let { ataseaza(o.id, it) }; i.value = "" } } } } }
         }
@@ -277,7 +294,7 @@ class DocumentEcran(private val id: String) : Ecran() {
     private var pornit = false
     private var date: Pair<DocumentFactura, DetaliiFactura>? = null
     private var raspuns = ""; private var catre = ""; private var data = S.azi; private var suma = ""; private var lei = ""; private var mod = Mod.banca; private var chitanta = true; private var cheie = cheieNoua()
-    private fun pune(j: String) { val x = DetaliiFactura.dinJson(j); date = x; catre = x.first.trimisa?.catre ?: x.second.continut.client.email; suma = Bani(x.first.rest).text; lei = ""; cheie = cheieNoua(); data = S.facturare?.ziua(S.azi) ?: S.azi }
+    private fun pune(j: String) { val x = DetaliiFactura.dinJson(j); date = x; pusaPe?.let { (z, s, cate) -> if (x.second.laFel(z, s) > cate) { pusa.gata(); pusaPe = null } }; catre = x.first.trimisa?.catre ?: x.second.continut.client.email; suma = Bani(x.first.rest).text; lei = ""; cheie = cheieNoua(); data = S.facturare?.ziua(S.azi) ?: S.azi }
     private suspend fun ia() { if (S.facturare == null) S.iaFacturare(); pune(text("GET", "/facturi/$id")); vegheaza() }
     private var veghe: Job? = null
     /** Cât ANAF verifică factura, ecranul se împrospătează singur, de câteva ori. */
@@ -387,9 +404,7 @@ class DocumentEcran(private val id: String) : Ecran() {
         dinExtras(f.client, b, Zi.iso(f.emisa), mod, { o -> leaga(f, o, s) }) { alta -> trece(f, s, b, inLei, alta) }
     } }
     private val pusa = Pusa()
-    private fun cate(x: DetaliiFactura, z: Zi, s: Bani) = x.incasari.count { it.data == z.iso && it.suma == s.valoare }
-    /** Serverul ia aceeași zi, sumă și document drept aceeași plată trimisă din nou. A doua rată egală are deci alt document. */
-    private fun documentul(f: DocumentFactura, x: DetaliiFactura, z: Zi, s: Bani): String { val l = x.incasari.filter { it.data == z.iso && it.suma == s.valoare }.map { it.document }; return generateSequence(1) { it + 1 }.map { if (it == 1) f.document else "${f.document}, plata $it" }.first { it !in l } }
+    /** Plata ei și câte la fel avea factura atunci: dacă are mai multe, a ajuns, iar următoarea e altă plată. */ private var pusaPe: Triple<Zi, Bani, Int>? = null
     private suspend fun peFactura(z: Zi, s: Bani, m: Mod, document: String) { text("POST", "/facturi/$id/incasare", buildJsonObject { put("data", z.iso); put("suma", s.valoare); put("tip", if (m == Mod.numerar) "Alta incasare numerar" else "Ordin de plata"); put("document", document) }.toString()) }
     /** Lista de plăți de pe ecran poate fi veche: alt telefon a trecut între timp aceeași plată. */
     private suspend fun proaspata(f: DocumentFactura): DetaliiFactura { val j = text("GET", "/facturi/$id"); val (n, d) = DetaliiFactura.dinJson(j); if (n.rest != f.rest || n.stare == "stornata") { pune(j); throw EroareCuMesaj("Factura s-a schimbat între timp. Uită-te la plățile ei și încearcă din nou.") }; return d }
@@ -399,22 +414,25 @@ class DocumentEcran(private val id: String) : Ecran() {
      */
     private fun trece(f: DocumentFactura, s: Bani, b: Bani, inLei: Boolean, alta: Int?) { val z = data; val m = mod; val c = m == Mod.numerar && inLei && chitanta; val r0 = S.evidenta!!.registru
         val inchisePana = generateSequence(z.an * 12 + z.luna - 1) { it + 1 }.takeWhile { r0.esteInchisa(it / 12, it % 12 + 1) }.lastOrNull()
-        cuLuna(z, "Încasarea e într-o lună închisă", "Redeschide și trece-o") { inainte ->
-            val d = proaspata(f); val n = cate(d, z, s); val doc = documentul(f, d, z, s)
-            S.schimba { inainte(it).let { x -> pusa.pune(x) { y -> y.incasareDinFactura(z, f.document, f.client, b, m, alta) } ?: x.modificaIncasare(pusa.id, z, f.document, f.client, b, m, true) } }
-            suspend fun scoate() { S.sterge(pusa.id); if (inchisePana != null) S.schimba { it.inchideLuna(inchisePana / 12, inchisePana % 12 + 1) } }
+        cuLuna(z, "Încasarea e într-o lună închisă", "Deschide luna și trece-o") { inainte ->
+            val d = proaspata(f); val n = d.laFel(z, s); val doc = d.documentLiber(f.document, z, s); val r = S.evidenta!!.registru
+            // O încasare la fel, care nu a mai ajuns pe factură data trecută, e chiar aceasta: nu se pune încă una, iar la un refuz rămâne.
+            val deja = !pusa.eIn(r) && r.incasariLaFel(f.document, z, b) > n
+            if (!deja) pusaPe = Triple(z, s, n)
+            if (!deja) S.schimba { inainte(it).let { x -> pusa.pune(x) { y -> y.incasareDinFactura(z, f.document, f.client, b, m, alta) } ?: x.modificaIncasare(pusa.id, z, f.document, f.client, b, m, true) } }
+            suspend fun scoate() { if (deja) return; S.sterge(pusa.id); pusa.gata(); if (inchisePana != null) S.schimba { it.inchideLuna(inchisePana / 12, inchisePana % 12 + 1) } }
             try { if (c) text("POST", "/facturi/$id/chitanta", buildJsonObject { put("suma", s.valoare); put("emisa", z.iso); put("cheie", cheie) }.toString()) else peFactura(z, s, m, doc) }
             catch (e: Throwable) { if (e is Refuz && !e.nesigur) { if (e.cod != 401) scoate(); throw e }; if (!e.nesigur) throw e
                 delay(900)
                 val x = try { DetaliiFactura.dinJson(text("GET", "/facturi/$id")).second } catch (_: EroareCuMesaj) { null } catch (_: Refuz) { null }
                 if (x == null) throw EroareCuMesaj("Încasarea e în registru, dar internetul a căzut înainte să aflu dacă s-a trecut și pe factură. Deschide factura din nou când ai internet.")
-                if (cate(x, z, s) <= n) { scoate(); throw e } }
+                if (x.laFel(z, s) <= n) { scoate(); throw e } }
             pusa.gata(); dupaPlata(if (c) "Chitanța e gata, iar încasarea e în registru" else "Încasarea e în registru")
         } }
     /** Banii au venit deja prin extras: încasarea de acolo ia numărul facturii, iar plata se trece pe factură. */
-    private fun leaga(f: DocumentFactura, o: Operatiune, s: Bani) = cuLuna(o.data, "Încasarea e într-o lună închisă", "Redeschide și leag-o") { inainte ->
+    private fun leaga(f: DocumentFactura, o: Operatiune, s: Bani) = cuLuna(o.data, "Încasarea e într-o lună închisă", "Deschide luna și leag-o") { inainte ->
         val d = proaspata(f); S.schimba { inainte(it).puneFactura(o.id, f.document, o.explicatie) }
-        try { peFactura(o.data, s, o.mod, documentul(f, d, o.data, s)) } catch (e: Throwable) { if (e is Refuz && e.cod == 401 || e is CancellationException) throw e; throw EroareCuMesaj("Încasarea din registru are acum numărul facturii, dar plata nu s-a trecut pe factură. ${e.mesaj}") }
+        try { peFactura(o.data, s, o.mod, d.documentLiber(f.document, o.data, s)) } catch (e: Throwable) { if (e is Refuz && e.cod == 401 || e is CancellationException) throw e; throw EroareCuMesaj("Încasarea din registru are acum numărul facturii, dar plata nu s-a trecut pe factură. ${e.mesaj}") }
         dupaPlata("Încasarea din ${o.data.text} are acum factura ${f.document}")
     }
     /** Totul e deja salvat: dacă reîncărcarea nu merge, nu se cere nimic din nou. */

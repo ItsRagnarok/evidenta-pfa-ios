@@ -4,6 +4,16 @@ import kotlinx.browser.window
 import org.w3c.dom.HTMLInputElement
 import ro.evidentapfa.core.*
 
+/** Cât mai e până la un termen. Inventarul se face cu extrasul din 31 decembrie, deci după ziua lui nu e întârziat, ci abia de făcut. */
+private fun Termen.cand() = (data.numar - S.azi.numar).let { if (it < 0 && fel == Termen.Fel.inventar) "de făcut" else catMaiE(it) }
+private fun catMaiE(z: Int) = if (z < 0) "a trecut" else if (z == 0) "azi" else if (z == 1) "mâine" else zile(z)
+/** Nu se pot socoti taxele anului: lipsește norma sau nu avem regulile lui. Setările cer norma anului ales, deci se alege întâi anul acesta. */
+private fun Fel.lipsescTaxele(an: Int) = cart { if (ReguliFiscale.pentru(an) == null) gol("percent", "Nu avem regulile pentru $an", "Apar aici după ce se publică.") else { gol("percent", "Lipsește norma pe $an", "Adaug-o din Setări, la Activitatea."); div("mijloc") { bt("Deschide Setările", "settings", "p") { S.an = an; du(if (pc) "setari" else "activitate") } } } }
+/** Ce se păstrează cu actele unui an încheiat. La termene stau doar o vreme; aici rămân. */
+private fun Fel.documenteleAnului(e: Evidenta, an: Int) { if (an >= S.azi.an || e.registru.operatiuni.none { it.data.an <= an }) return
+    val l = e.termene(an).filter { it.fel == Termen.Fel.inventar || it.fel == Termen.Fel.evidentaFiscala }.sortedBy { it.data }
+    cart("Documentele anului $an", "lista2") { for (x in l) { val g = e.esteGata(x); e("a", "termen", "href" to "#/termen/${x.cheie}") { div("zi") { simbol(if (g) "check" else if (x.fel == Termen.Fel.inventar) "inventory_2" else "table_chart") }; div("text") { t("b", null, if (x.fel == Termen.Fel.inventar) "Inventarul" else x.fel.titlu); t("span", null, if (g) "Făcut. Îl poți scoate oricând din nou" else "Îl faci PDF și îl păstrezi") }; simbol("chevron_right", "s sters") } } } }
+
 class TaxeEcran : Ecran() {
     override val titlu = "Taxe"
     override fun Fel.actiuni() { segmente(S.an, S.ani.map { it to "$it" }, "Anul") { S.an = it } }
@@ -14,7 +24,7 @@ class TaxeEcran : Ecran() {
     override fun Fel.actiuniPc() { segmente(S.an, S.ani.map { it to "$it" }, "Anul") { S.an = it }; bt("Declarația unică", "description", "p", "declaratie/${S.an}") }
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val an = S.an; val s = e.situatie(an); val t = e.taxe(an); val r = ReguliFiscale.pentru(an); val real = e.regim(an) == Regim.real
-        if (t == null || r == null) { cart { if (r == null) gol("percent", "Nu avem regulile pentru $an", "Apar aici după ce se publică.") else { gol("percent", "Lipsește norma pe $an", "Adaug-o din Setări."); div("mijloc") { bt("Deschide Setările", "settings", "p", "setari") } } }; verificarea(e); return }
+        if (t == null || r == null) { lipsescTaxele(an); documenteleAnului(e, an); verificarea(e); return }
         val salarii = if (t.bazaCAS == r.salarii(24)) 24 else 12; val la100 = if (s.venitBrut > Bani.zero) kotlin.math.round(t.total.valoare * 100.0 / s.venitBrut.valoare).toInt() else 0
         e("section", "taxe2") {
             div { div { t("b", null, "Taxe estimate pe $an"); sumaMare(t.total, "m66") }; div { t("b", null, "De plătit până pe ${Zi(an + 1, 5, 25).mutatInZiLucratoare.text}"); if (la100 in 1..99) t("span", null, "Pune deoparte $la100 ${if (la100 == 1) "leu" else if (la100 < 20) "lei" else "de lei"} din fiecare 100 încasați") } }
@@ -26,7 +36,7 @@ class TaxeEcran : Ecran() {
             calculul(e, an, s, t)
             praguriTva(e, an, s)
             div("col") {
-                verificarea(e)
+                verificarea(e); documenteleAnului(e, an)
                 daca(e, an, t)
                 salariu(an, t, r)
             }
@@ -39,7 +49,7 @@ class TaxeEcran : Ecran() {
                 fun Fel.r(n: String, b: Bani, tare: Boolean = false, minus: Boolean = false) = rd(n, if (tare) "tare2" else null) { nume(n); cd((if (minus && b > Bani.zero) "−" else "") + b.text, if (tare) "g" else "") }
                 if (real) { r("Venit încasat", s.venitBrut); r("Cheltuieli scăzute", s.cheltuieliDeductibile, minus = true); r("Venit net", s.venitNet, true); if (e.cota < 100) r("Partea ta, ${e.cota}%", e.venitNetPropriu(an), true) } else r("Norma anului", e.norme[an] ?: Bani.zero, true)
                 if (t.pierdereFolosita > Bani.zero) r("Pierdere din anii trecuți", t.pierdereFolosita, minus = true); if (real) { r("CAS", t.cas, minus = true); r("CASS", t.cass, minus = true) }
-                r("Venit impozabil", t.venitImpozabil, true); r("Impozit, 10%", t.impozit, true); if (s.platiNescazute > Bani.zero) r("Plăți care nu se scad", s.platiNescazute)
+                r("Venit impozabil", t.venitImpozabil, true); r("Impozit, 10%", t.impozit, true); if (real && s.platiNescazute > Bani.zero) r("Plăți care nu se scad", s.platiNescazute)
             } }
     }
     private fun Fel.praguriTva(e: Evidenta, an: Int, s: SituatieAnuala) =
@@ -56,8 +66,8 @@ class TaxeEcran : Ecran() {
     // ---- pe telefon
     override fun Fel.continut() {
         val e = S.evidenta!!; val an = S.an; val s = e.situatie(an); val t = e.taxe(an); val r = ReguliFiscale.pentru(an)
-        fun Fel.termene() { rt("Termene", termeneNefacute(e).firstOrNull()?.let { "${if (it.data < S.azi) "Termen trecut:" else "Urmează"} ${it.titlu.let { n -> if (n[1].isDigit()) n else n.replaceFirstChar { c -> c.lowercase() } }}, ${scurta(it.data)}" } ?: "Totul e făcut", href = "termene", simbol = "event_available", fel = "o", sageata = true); rt("Verifică registrul", deVerificat(e), href = "verificare", simbol = "fact_check", sageata = true) }
-        if (t == null || r == null) { cart { if (r == null) gol("percent", "Nu avem regulile pentru $an", "Apar aici după ce se publică.") else { gol("percent", "Lipsește norma pe $an", "Adaug-o din Setări."); div("mijloc") { bt("Scrie norma", "edit", "p", "activitate") } } }; cart { termene() }; return }
+        fun Fel.termene() { rt("Termene", termeneNefacute(e).firstOrNull()?.let { if (it.data < S.azi && it.fel == Termen.Fel.inventar) return@let "Inventarul pe ${it.data.an} e de făcut"; "${if (it.data < S.azi) "Termen trecut:" else "Urmează"} ${it.titlu.let { n -> if (n[1].isDigit()) n else n.replaceFirstChar { c -> c.lowercase() } }}, ${scurta(it.data)}" } ?: "Totul e făcut", href = "termene", simbol = "event_available", fel = "o", sageata = true); rt("Verifică registrul", deVerificat(e), href = "verificare", simbol = "fact_check", sageata = true) }
+        if (t == null || r == null) { lipsescTaxele(an); cart { termene() }; documenteleAnului(e, an); return }
         val salarii = if (t.bazaCAS == r.salarii(24)) 24 else 12; val la100 = if (s.venitBrut > Bani.zero) kotlin.math.round(t.total.valoare * 100.0 / s.venitBrut.valoare).toInt() else 0; val cass = t.cass + t.diferentaCASS
         e("section", "taxe4") {
             div("sus5") { t("b", null, "Taxe estimate pe $an"); sumaMare(t.total, "m56"); t("span", null, "De plătit până pe ${Zi(an + 1, 5, 25).mutatInZiLucratoare.text}") }
@@ -67,7 +77,7 @@ class TaxeEcran : Ecran() {
                 div("felie4 f3", "style" to "flex:${1 - p} 1 0") { t("b", null, "Impozit"); sumaMare(t.impozit, "m22"); t("small", null, "10% din ${t.venitImpozabil.text}") } }
         }
         if (la100 in 1..99) e("p", "deoparte") { +"Pune deoparte "; t("b", null, "$la100 ${if (la100 == 1) "leu" else if (la100 < 20) "lei" else "de lei"}"); +" din fiecare 100 încasați." }
-        cart { rt("Declarația unică", "Valorile de copiat, pas cu pas", href = "declaratie/$an", simbol = "description", sageata = true); termene() }
+        cart { rt("Declarația unică", "Valorile de copiat, pas cu pas", href = "declaratie/$an", simbol = "description", sageata = true); termene() }; documenteleAnului(e, an)
         praguriTva(e, an, s); daca(e, an, t); calculul(e, an, s, t); salariu(an, t, r); nota("Fiecare taxă e rotunjită la leu. Verifică înainte să depui.")
     }
 }
@@ -77,12 +87,12 @@ class DeclaratieEcran(private val an: Int) : Ecran() {
     override val inapoi = "taxe"
 
     // ---- pe calculator
-    override val sub get() = "Ține fereastra lângă SPV și apasă pe o valoare ca să o copiezi."
+    override val sub get() = if (S.evidenta!!.taxe(an) == null) null else "Ține fereastra lângă SPV și apasă pe o valoare ca să o copiezi."
     private var copiat: String? = null
     private val termen get() = S.evidenta!!.termene(an).firstOrNull { it.fel == Termen.Fel.d212 }
-    override fun Fel.actiuniPc() { bt("Tipărește", "picture_as_pdf") { window.print() }; termen?.let { x -> val g = S.evidenta!!.esteGata(x); bt(if (g) "Depusă" else "Am depus-o", "check", if (g) "s" else "p") { S.fa { S.schimba { it.bifeaza(x, !g) } } } } }
+    override fun Fel.actiuniPc() { if (S.evidenta!!.taxe(an) == null) return; bt("Tipărește", "picture_as_pdf") { window.print() }; termen?.let { x -> val g = S.evidenta!!.esteGata(x); bt(if (g) "Depusă" else "Am depus-o", "check", if (g) "s" else "p") { S.fa { S.schimba { it.bifeaza(x, !g) } } } } }
     override fun Fel.continutPc() {
-        val e = S.evidenta!!; val t = e.taxe(an) ?: run { cart { gol("percent", "Nu avem încă sumele pe $an", "Verifică norma în Setări.") }; return }; val s = e.situatie(an)
+        val e = S.evidenta!!; val t = e.taxe(an) ?: run { lipsescTaxele(an); return }; val s = e.situatie(an)
         doua2("lat-mic2", {
             deCopiat(e, s, t)
             nota("Denumirile pot fi altele în formularul pentru $an. Sumele sunt rotunjite la leu aici; cele exacte sunt în Taxe.")
@@ -94,15 +104,15 @@ class DeclaratieEcran(private val an: Int) : Ecran() {
 
     private fun Fel.copii(nume: String, l: List<Pair<String, Bani>>) = cart(nume, dreapta = { l.firstOrNull { it.first == copiat }?.let { et("Copiat: ${it.second.lei}", "v") } }) { if (!pc) { for ((n, b) in l) { val ia = { copiaza(n, "${b.rotunjitLaLeu.valoare / 100}"); copiat = n }; e("button", "rt copie" + if (n == copiat) " ales4" else "", "type" to "button", "aria-label" to "Copiază $n, ${b.lei} lei") { t("span", "text", n); t("b", "nr2", b.lei); simbol(if (n == copiat) "check" else "content_copy"); apasa(ia) } } } else tabel(nume, listOf(Col("Rândul din formular", 58), Col("Valoare, lei", 27, true), Col("", 15, true))) { for ((n, b) in l) { val ia = { copiaza(n, "${b.rotunjitLaLeu.valoare / 100}"); copiat = n }; rd(n, if (n == copiat) "ales" else null, ia) { nume(n); cd(b.lei, "g mare4"); cel("d") { ib(if (n == copiat) "check" else "content_copy", "Copiază $n") { ia() } } } } } }
     private fun Fel.deCopiat(e: Evidenta, s: SituatieAnuala, t: RezultatTaxe) { val real = e.regim(an) == Regim.real
-            if (real) copii("Venit din activitate", listOf("Venit brut" to s.venitBrut, "Cheltuieli deductibile" to s.cheltuieliDeductibile, (if (s.venitNet < Bani.zero) "Pierdere" else "Venit net") to s.venitNet.abs))
+            if (real) copii("Venit din activitate", listOf("Venit brut" to s.venitBrut, "Cheltuieli deductibile" to s.cheltuieliDeductibile, (if (s.venitNet < Bani.zero) "Pierdere" else "Venit net") to s.venitNet.abs) + if (e.cota < 100) listOf("Partea ta, ${e.cota}%" to e.venitNetPropriu(an).abs) else emptyList())
             copii("Contribuții și impozit", listOfNotNull("Bază CAS" to t.bazaCAS, "CAS" to t.cas, "Bază CASS" to t.bazaCASS, "CASS" to t.cass, if (t.diferentaCASS > Bani.zero) "Diferență CASS" to t.diferentaCASS else null, if (t.pierdereFolosita > Bani.zero) "Pierdere reportată" to t.pierdereFolosita else null, (if (real) "Venit impozabil" else "Normă ajustată") to t.venitImpozabil, "Impozit" to t.impozit))
     }
 
     // ---- pe telefon
-    override val areJos get() = termen != null
+    override val areJos get() = termen != null && S.evidenta!!.taxe(an) != null
     override fun Fel.jos() { val x = termen ?: return; val g = S.evidenta!!.esteGata(x); bt("SPV", "open_in_new", "s", CumFac.spv.adresa, eticheta = "Deschide SPV"); bt(if (g) "Depusă" else "Am depus-o", "check", if (g) "s" else "p") { S.fa { S.schimba { it.bifeaza(x, !g) } } } }
     override fun Fel.continut() {
-        val e = S.evidenta!!; val t = e.taxe(an) ?: run { cart { gol("percent", "Nu avem încă sumele pe $an", "Verifică norma în Setări.") }; return }; val s = e.situatie(an)
+        val e = S.evidenta!!; val t = e.taxe(an) ?: run { lipsescTaxele(an); return }; val s = e.situatie(an)
         e("section", "bloc oranj total4") { div { t("b", null, "Total de plată"); t("span", null, "până pe ${Zi(an + 1, 5, 25).mutatInZiLucratoare.text}") }; sumaMare(t.total, "m34") }
         deCopiat(e, s, t); nota("Apasă pe o valoare ca să o copiezi. Denumirile pot fi altele în formularul pentru $an.")
         val p = termen?.pasi(e).orEmpty(); if (p.isNotEmpty()) cart("Ce faci", dreapta = { et("${pasiFacuti(termen!!.cheie, p.size)} din ${p.size}", "b") }) { pasiBifati(termen!!.cheie, p) }
@@ -118,10 +128,10 @@ class TermeneEcran : Ecran() {
     override val sub get() = "Doar ce ți se aplică ție."
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val toate = e.termeneDeAratat(S.azi); val (gata, urmeaza) = toate.partition { e.esteGata(it) }
-        class R(val cheie: String, val nume: String, val detaliu: String, val data: Zi, val ruta: String)
-        val l = (urmeaza.map { R(it.cheie, it.titlu, e.detaliuTVA(it) ?: it.fel.detaliu, it.data, "termen/${it.cheie}") } + S.netrimise.map { R("f${it.id}", "${it.document} în e-Factura", it.client, it.termen, if (it.id.startsWith("tc-")) "doc/${it.id.removePrefix("tc-")}" else "factura/${it.id}") }).sortedBy { it.data.numar }
+        class R(val cheie: String, val nume: String, val detaliu: String, val data: Zi, val ruta: String, val cand: String)
+        val l = (urmeaza.map { R(it.cheie, it.titlu, e.detaliuTVA(it) ?: it.fel.detaliu, it.data, "termen/${it.cheie}", it.cand()) } + S.netrimise.map { R("f${it.id}", "${it.document} în e-Factura", it.client, it.termen, if (it.id.startsWith("tc-")) "doc/${it.id.removePrefix("tc-")}" else "factura/${it.id}", catMaiE(it.termen.numar - S.azi.numar)) }).sortedBy { it.data.numar }
         doua2("lat-mic", {
-            cart { if (l.isEmpty()) gol("check_circle", "Totul e făcut", "Următoarele termene apar aici.") else tabel("Termenele tale", listOf(Col("Ce ai de făcut", 48), Col("Până pe", 19), Col("Mai sunt", 16), Col("", 17, true))) { for (x in l) { val z = x.data.numar - S.azi.numar; rd(x.cheie, if (z <= 3) "atent2" else null, { du(x.ruta) }) { nume(x.nume, x.detaliu, x.ruta); c(x.data.text, "nw"); cel { et(if (z < 0) "a trecut" else if (z == 0) "azi" else if (z == 1) "mâine" else zile(z), if (z <= 3) "o" else if (z <= 30) "a" else "n") }; cel("d") { e("a", "leg", "href" to "#/${x.ruta}") { +"Cum fac"; simbol("chevron_right", "s mic") } } } } } }
+            cart { if (l.isEmpty()) gol("check_circle", "Totul e făcut", "Următoarele termene apar aici.") else tabel("Termenele tale", listOf(Col("Ce ai de făcut", 48), Col("Până pe", 19), Col("Mai sunt", 16), Col("", 17, true))) { for (x in l) { val z = x.data.numar - S.azi.numar; rd(x.cheie, if (z <= 3) "atent2" else null, { du(x.ruta) }) { nume(x.nume, x.detaliu, x.ruta); c(x.data.text, "nw"); cel { et(x.cand, if (z <= 3) "o" else if (z <= 30) "a" else "n") }; cel("d") { e("a", "leg", "href" to "#/${x.ruta}") { +"Cum fac"; simbol("chevron_right", "s mic") } } } } } }
             if (gata.isNotEmpty()) cart("Făcute") { tabel("Termene făcute", listOf(Col("Termen", 60), Col("Până pe", 40, true))) { for (x in gata) rd(x.cheie, apasa = { du("termen/${x.cheie}") }) { nume(x.titlu, null, "termen/${x.cheie}"); cd(x.data.text) } } }
             nota("Lista e pentru neplătitori de TVA, fără angajați.")
         }, {
@@ -138,11 +148,11 @@ class TermeneEcran : Ecran() {
     override fun Fel.actiuni() { ib("event", "Pune termenele în calendar") { val e = S.evidenta!!; Export.calendar(e.termeneDeAratat(S.azi).filter { !e.esteGata(it) }) } }
     override fun Fel.continut() {
         val e = S.evidenta!!; val (gata, urmeaza) = e.termeneDeAratat(S.azi).partition { e.esteGata(it) }
-        class R(val cheie: String, val nume: String, val detaliu: String, val data: Zi, val ruta: String)
-        val l = (urmeaza.map { R(it.cheie, it.titlu, e.detaliuTVA(it) ?: it.fel.detaliu, it.data, "termen/${it.cheie}") } + S.netrimise.map { R("f${it.id}", "${it.document} în e-Factura", it.client, it.termen, if (it.id.startsWith("tc-")) "doc/${it.id.removePrefix("tc-")}" else "factura/${it.id}") }).sortedBy { it.data.numar }
+        class R(val cheie: String, val nume: String, val detaliu: String, val data: Zi, val ruta: String, val cand: String)
+        val l = (urmeaza.map { R(it.cheie, it.titlu, e.detaliuTVA(it) ?: it.fel.detaliu, it.data, "termen/${it.cheie}", it.cand()) } + S.netrimise.map { R("f${it.id}", "${it.document} în e-Factura", it.client, it.termen, if (it.id.startsWith("tc-")) "doc/${it.id.removePrefix("tc-")}" else "factura/${it.id}", catMaiE(it.termen.numar - S.azi.numar)) }).sortedBy { it.data.numar }
         val sfarsit = S.azi.let { val m = it.an * 12 + it.luna; Zi(m / 12, m % 12 + 1, Zi.zileInLuna(m / 12, m % 12 + 1)) }
         val (acum, rest) = l.partition { it.data.numar - S.azi.numar <= 3 }; val (luna, incolo) = rest.partition { it.data <= sfarsit }
-        fun Fel.lista(t: String, x: List<R>) { if (x.isNotEmpty()) cart(t) { for (y in x) { val z = y.data.numar - S.azi.numar; rt(y.nume, y.detaliu, href = y.ruta, cheie = y.cheie, stanga = { ziPatrat(y.data, z <= 3) }, dreapta = { if (z <= 60) et(if (z < 0) "a trecut" else if (z == 0) "azi" else if (z == 1) "mâine" else zile(z), if (z <= 3) "o" else if (z <= 14) "a" else "n") else simbol("chevron_right", "s mic sters") }) } } }
+        fun Fel.lista(t: String, x: List<R>) { if (x.isNotEmpty()) cart(t) { for (y in x) { val z = y.data.numar - S.azi.numar; rt(y.nume, y.detaliu, href = y.ruta, cheie = y.cheie, stanga = { ziPatrat(y.data, z <= 3) }, dreapta = { if (z <= 60) et(y.cand, if (z <= 3) "o" else if (z <= 14) "a" else "n") else simbol("chevron_right", "s mic sters") }) } } }
         if (l.isEmpty()) cart { gol("check_circle", "Totul e făcut", "Următoarele termene apar aici.") }
         lista("Acum", acum); lista("Până la sfârșitul lui ${Zi.luni[sfarsit.luna - 1]}", luna); lista("Mai încolo", incolo)
         if (gata.isNotEmpty()) cart("Făcute") { for (x in gata) rt(x.titlu, "până pe ${x.data.text}", href = "termen/${x.cheie}", simbol = "check", fel = "n", sageata = true) }
@@ -157,11 +167,11 @@ class GhidTermen(private val cheie: String) : Ecran() {
     private val t get() = S.evidenta!!.let { e -> val an = Zi.iso(cheie.takeLast(10))?.an ?: S.azi.an; e.termene(an - 1) + e.termene(an) }.firstOrNull { it.cheie == cheie }
     /** D301 și D390 au ecranul lor: suma, căsuțele de copiat, pașii. */
     private val tva = t?.takeIf { it.fel == Termen.Fel.d301 || it.fel == Termen.Fel.d390 }?.let(::FormularTVA)
-    override val titlu get() = t?.let { if (pc) it.titlu else it.fel.scurt } ?: "Termen"
+    override val titlu get() = t?.let { if (pc) it.titlu else if (tva != null) it.fel.scurt else "${it.fel.scurt} pe ${it.anulVenitului}" } ?: "Termen"
     override val inapoi = "termene"
 
     // ---- pe calculator
-    override val sub get() = t?.let { val z = it.data.numar - S.azi.numar; tva?.fisa?.antet ?: "Până pe ${it.data.text}. " + if (z < 0) "Termenul a trecut." else if (z == 0) "Termenul e azi." else if (z == 1) "Mai e o zi." else "Mai sunt ${zile(z)}." }
+    override val sub get() = t?.let { val z = it.data.numar - S.azi.numar; tva?.fisa?.antet ?: if (z < 0 && it.fel == Termen.Fel.inventar) "La ${it.data.text}. Îl faci acum, cu extrasul de cont." else "Până pe ${it.data.text}. " + if (z < 0) "Termenul a trecut." else if (z == 0) "Termenul e azi." else if (z == 1) "Mai e o zi." else "Mai sunt ${zile(z)}." }
     override fun Fel.actiuniPc() { val x = t ?: return; val g = S.evidenta!!.esteGata(x); bt(if (g) "Făcut" else "Am făcut tot", "check", if (g) "s" else "p") { S.fa { S.schimba { it.bifeaza(x, !g) } } } }
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val t = t ?: run { cart { gol("event", "Termenul nu mai este în listă", "Vezi termenele care urmează în Termene.") }; return }; val p = t.pasi(e)
@@ -184,7 +194,7 @@ class GhidTermen(private val cheie: String) : Ecran() {
                     Termen.Fel.d212 -> e.taxe(an)?.let { x -> grup("Sumele tale, estimate") {
                         randSuma("Sănătate (CASS)", (x.cass + x.diferentaCASS).text); randSuma("Pensie (CAS)", x.cas.text); randSuma("Impozit pe venit", x.impozit.text); randSuma("De plătit", "${x.total.text} lei", tare = true)
                         randText("Valorile pentru formular", "description", sageata = true) { du("declaratie/$an") }
-                    } }
+                    } } ?: lipsescTaxele(an)
                     Termen.Fel.d301, Termen.Fel.d390 -> { }
                     Termen.Fel.inventar -> grup(subsol = "Durează câteva minute. Ai nevoie de extrasul de cont din 31 decembrie.") { randText("Completează și fă PDF-ul", "edit_note", sageata = true) { du("inventar/$an") } }
                     Termen.Fel.evidentaFiscala -> grup("Registrul pe $an") { for (r in e.randuriEvidentaFiscala(an)) randSuma(r.text, r.valoare.text, tare = r.total); randText("Fă PDF-ul", "picture_as_pdf") { Export.evidentaFiscala(e, an) } }

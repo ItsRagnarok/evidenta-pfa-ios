@@ -77,7 +77,11 @@ object S {
     var eroareCitire: String? = null
     var dialog: Dialog? = null
     var mesaj: String? = null
-    var firmaOblio: FirmaOblio? = null
+    var firmaOblio: FirmaOblio? = null; set(v) { field = v; if (v != null) firmaStiuta = true }
+    /** Am aflat dacă omul are Oblio legat. */ private var firmaStiuta = false
+    /** Cât lista facturilor nu a venit, zero netrimise înseamnă doar că nu știm. */
+    val facturiNestiute get() = !previzualizare && (proprii == null || !firmaStiuta || firmaOblio != null && facturi == null)
+    suspend fun aduFacturile() { if (proprii == null) { iaFacturare(); reiaProprii() }; if (!firmaStiuta) iaFirmaOblio(); if (firmaOblio != null && facturi == null) reiaFacturi() }
     var noiOblio: ImportOblio? = null
     /** Facturile din Oblio, așa cum au venit ultima oară; null până la prima citire. */
     var facturi: List<FacturaOblio>? = null
@@ -169,15 +173,27 @@ object S {
     private suspend fun curataCopiile() { if (!acces || eroareCitire != null) return
         val sterse = mutableListOf<Operatiune>(); for (o in evidenta?.copiiDeSters { it in documente }.orEmpty()) { try { sterge(o.id) } catch (x: Throwable) { console.error(x); break }; sterse += o }
         if (sterse.isNotEmpty()) eroare = textCopii(sterse) }
-    /** redeschide: din Verificare se corectează și o lună închisă, după ce omul a fost întrebat. */
+    /** redeschide: din Verificare se corectează și o lună închisă, după ce omul a fost întrebat. Atunci documentul trece la cea care rămâne, dacă ea nu are. */
     suspend fun sterge(id: Int, redeschide: Boolean = false) {
+        val la = if (redeschide) primesteDocumentul(id) else null; val b = la?.let { document(id) }
         schimba { if (redeschide) it.repara(Reparatie.Sterge(id)) else it.sterge(id) }
+        // Dacă mutarea nu merge, documentul rămâne în cont și se vede la Copie de siguranță.
+        if (la != null && b != null) trimiteDocument(la, b)
         if (id in documente) try { stergeDocument(id) } catch (_: Refuz) { }
+    }
+    /** Aceeași operațiune, rămasă în registru fără document, dacă cea ștearsă are unul. */
+    fun primesteDocumentul(sters: Int): Int? { val r = evidenta?.registru ?: return null; val o = r.cu(sters) ?: return null; if (sters !in documente) return null
+        return r.dublura(!o.fel.esteIncasare, o.document, o.explicatie, o.suma, o.data, sters, o.valuta?.takeIf { it.eBuna }?.let { it.suma to it.moneda })?.takeIf { it.fel != Dublura.Fel.altaSuma }?.operatiune?.id?.takeIf { it !in documente } }
+    /** Face importul și spune câte operațiuni au intrat și pe ce zile, cu cea mai nouă dintre ele; null dacă erau toate deja acolo. */
+    suspend fun adu(una: String, multe: String, f: (Evidenta) -> Evidenta): Pair<String, Operatiune>? {
+        var inainte = emptySet<Int>(); schimba { v -> inainte = v.registru.operatiuni.map { it.id }.toSet(); f(v) }
+        val noi = evidenta!!.registru.operatiuni.filter { it.id !in inainte }.ifEmpty { return null }
+        return "Am adăugat ${numarat(noi.size, una, multe)}, ${interval(noi.minOf { it.data }, noi.maxOf { it.data })}" to noi.maxWithOrNull(compareBy({ it.data }, { it.id }))!!
     }
     suspend fun stergeDocument(id: Int) { documente = documente - id; amprente = amprente - id; Server.brut("DELETE", "/documente/$id") }
 
     // Oblio
-    suspend fun iaFirmaOblio() { firmaOblio = Server.cere("GET", "/oblio")["firma"]?.let { it as? JsonObject }?.let { FirmaOblio(it.text("cif"), it.text("company")) } }
+    suspend fun iaFirmaOblio() { firmaOblio = Server.cere("GET", "/oblio")["firma"]?.let { it as? JsonObject }?.let { FirmaOblio(it.text("cif"), it.text("company")) }; firmaStiuta = true }
     suspend fun facturiOblio(an: Int): List<FacturaOblio> {
         val toate = mutableListOf<FacturaOblio>()
         while (true) {
@@ -189,19 +205,26 @@ object S {
             delay(700)
         }
     }
-    fun uitaOblio() { firmaOblio = null; noiOblio = null; facturi = null; netrimiseOblio = emptyList(); ultimaOblio = 0 }
+    fun uitaOblio() { firmaOblio = null; firmaStiuta = false; noiOblio = null; facturi = null; netrimiseOblio = emptyList(); ultimaOblio = 0 }
     suspend fun reiaFacturi() {
         val f = facturiOblio(azi.an)
         facturi = f; ultimaOblio = acum()
         noiOblio = ImportOblio.din(f, (evidenta ?: return).registru, ImportOblio.aniDeAnuntat(azi), azi).takeIf { it.noi.isNotEmpty() }
         netrimiseOblio = FacturaNetrimisa.gaseste(f, azi)
     }
-    /** Marchează încasarea în Oblio. Se uită întâi dacă nu e deja acolo. [stiute]: câte la fel, din aceeași zi, avea factura când omul a cerut-o, ca a doua rată egală să nu pară o repetare. */
+    /** Trece pe factură o încasare care e deja în registru. Se uită întâi dacă nu e și acolo. [stiute]: câte la fel, din aceeași zi, avea factura când omul a cerut-o, ca a doua rată egală să nu pară o repetare. */
     suspend fun marcheaza(i: IncasareOblio, stiute: Int = 0) {
-        if (proprii.orEmpty().any { it.serie == i.serie && it.numar == i.numar }) { Server.brut("POST", "/facturi/incasare", i.json()); return }
+        // Câte la fel are registrul; cea de acum e printre ele, deci factura poate avea cel mult una mai puțin.
+        val inRegistru = evidenta?.registru?.incasariLaFel(listOf(i.serie, i.numar).filter { it.isNotEmpty() }.joinToString(" "), i.data, i.suma) ?: 0; val cate = maxOf(stiute, inRegistru - 1)
+        proprii.orEmpty().firstOrNull { it.serie == i.serie && it.numar == i.numar }?.let { f ->
+            val x = DetaliiFactura.dinJson(Server.brut("GET", "/facturi/${f.id.removePrefix("tc-")}").text().await()).second; if (x.laFel(i.data, i.suma) > cate) return
+            // Serverul primește 30 de caractere, deci un număr lung se scurtează ca să încapă și „plata 2”.
+            val nr = i.document.trim().ifEmpty { "Banca" }.take(30); fun liber(n: String) = x.documentLiber(n, i.data, i.suma)
+            Server.brut("POST", "/facturi/incasare", i.copy(document = liber(nr).takeIf { it.length <= 30 } ?: liber(nr.take(20))).json()); return
+        }
         val f = FacturaOblio.lista(Server.brut("GET", "/oblio/factura?serie=${encodeURIComponent(i.serie)}&numar=${encodeURIComponent(i.numar)}").text().await())
         when (i.verifica(f)) {
-            IncasareOblio.Verificare.dejaMarcata -> { val x = f.first { it.serie == i.serie && it.numar == i.numar && it.activa }; if (x.laFel(i.data, i.suma) <= stiute && (x.rest ?: Bani.zero) >= i.suma) Server.brut("PUT", "/oblio/incasare", i.json()) }
+            IncasareOblio.Verificare.dejaMarcata -> { val x = f.first { it.serie == i.serie && it.numar == i.numar && it.activa }; if (x.laFel(i.data, i.suma) <= cate && (x.rest ?: Bani.zero) >= i.suma) Server.brut("PUT", "/oblio/incasare", i.json()) }
             IncasareOblio.Verificare.platita -> throw EroareCuMesaj("Factura ${i.serie} ${i.numar} are deja altă încasare în Oblio.")
             IncasareOblio.Verificare.lipsa -> throw EroareCuMesaj("Nu mai găsesc factura ${i.serie} ${i.numar} în Oblio.")
             IncasareOblio.Verificare.sePoate -> Server.brut("PUT", "/oblio/incasare", i.json())
@@ -230,6 +253,9 @@ object S {
 
 /** Câte încasări egale are factura în ziua dată. */
 fun FacturaOblio.laFel(z: Zi, suma: Bani) = incasari.orEmpty().count { it.data == z && it.valoare == suma }
+fun DetaliiFactura.laFel(z: Zi, suma: Bani) = incasari.count { it.data == z.iso && it.suma == suma.valoare }
+/** Serverul ia aceeași zi, sumă și document drept aceeași plată trimisă din nou. A doua rată egală are deci alt document. */
+fun DetaliiFactura.documentLiber(document: String, z: Zi, suma: Bani): String { val puse = incasari.filter { it.data == z.iso && it.suma == suma.valoare }.map { it.document }; return generateSequence(1) { it + 1 }.map { if (it == 1) document else "$document, plata $it" }.first { it !in puse } }
 
 /** Operațiunea pe care o adaugă un ecran. Dacă prima încercare a ajuns în cont, dar răspunsul s-a pierdut, a doua o găsește acolo și nu o mai pune o dată. */
 class Pusa {
@@ -241,6 +267,8 @@ class Pusa {
         incercate.firstOrNull { din.registru.cu(it.id) == it }?.let { id = it.id; return null }
         return adauga(din).let { (r, i) -> id = i; incercate += r.registru.cu(i)!!; r }
     }
+    /** Ce a pus mai devreme e încă acolo, neschimbat de altcineva? */
+    fun eIn(r: Registru) = incercate.any { r.cu(it.id) == it }
     /** S-a terminat cu bine: ce urmează e altă operațiune. */
     fun gata() { incercate.clear() }
 }

@@ -104,7 +104,7 @@ fun <T> Fel.segmente(ales: T, optiuni: List<Pair<T, String>>, nume: String, schi
 }
 fun Fel.nota(text: String) = e("p", "nota") { simbol("info", "s mic"); t("span", null, text) }
 fun Fel.pasi(l: List<String>) = e("ol", "pasi") { for (x in l) t("li", null, x) }
-fun Fel.gol(simbol: String, titlu: String, text: String) = div("gol") { simbol(simbol); t("h2", null, titlu); t("p", null, text) }
+fun Fel.gol(simbol: String, titlu: String, text: String) = div("gol") { simbol(simbol); t("h2", null, titlu); if (text.isNotEmpty()) t("p", null, text) }
 /** Cum arată aplicația pe calculatorul sau telefonul acesta: "" urmează sistemul. */
 object Tema {
     val ACUM get() = document.documentElement.asDynamic().dataset.tema as? String ?: ""

@@ -291,7 +291,7 @@ class SetariEcran(private val parte: String? = null) : Ecran() {
     private val uitata get() = e.trecere == null && e.profil.regim == Regim.real && x.profil.regim == Regim.real && e.norme.isNotEmpty()
     private fun Fel.trecerea() { if (x.profil.regim == e.profil.regim && e.trecere == null && !uitata) return
         val nume = if (x.profil.regim == Regim.real) "sistem real" else "normă de venit"; val inainte = if (x.profil.regim == Regim.real) "normă de venit" else "sistem real"
-        alegere("Din anul", deCand, (listOf(S.azi.an - 1, S.azi.an, S.azi.an + 1) + deCand).filter { it > 0 }.distinct().sorted().map { it to "$it" } + (0 to "De la început")) { deCand = it }
+        alegere("Impozitare din anul", deCand, (listOf(S.azi.an - 1, S.azi.an, S.azi.an + 1) + deCand).filter { it > 0 }.distinct().sorted().map { it to "$it" } + (0 to "De la început")) { deCand = it }
         t("p", "lat2c trecere5", if (deCand == 0) "Toți anii se socotesc la $nume." else "Până în ${deCand - 1} inclusiv rămâne $inainte, iar taxele acelor ani nu se schimbă.") }
     private fun salveaza() = S.fa {
         if (salarii.isNotEmpty() && Bani.citeste(salarii) == null) throw EroareCuMesaj("Suma salariilor nu este corectă.")
@@ -458,7 +458,7 @@ class OblioEcran : Ecran() {
     private var cautata = false
     private suspend fun tine(f: FirmaOblio) { Server.cere("POST", "/oblio/conecteaza", corp("email" to email.trim(), "cheie" to cheie.trim(), "cif" to f.cif, "company" to f.company)); S.firmaOblio = f; cheie = ""; firme = emptyList(); try { S.reiaFacturi() } catch (_: EroareCuMesaj) { }; aduOdataDinOblio() }
     override fun Fel.actiuni() { if (S.firmaOblio != null && rezultat != null) ib("refresh", "Caută din nou", activ = !S.lucreaza) { cautaIncasari() } }
-    private fun importa(r: ImportOblio) = S.fa { val a = r.propuneri.filter { it.id in alese }; S.schimba { it.importa(a) }; S.noiOblio = null; S.spune("Încasările sunt în registru")
+    private fun importa(r: ImportOblio) = S.fa { val a = r.propuneri.filter { it.id in alese }; val adus = S.adu("o încasare", "încasări") { it.importa(a) }; S.noiOblio = null; S.spune(adus?.first ?: "Erau deja în registru")
         // Registrul se deschide pe luna celei mai noi, nu pe cea de acum, care poate fi goală.
         val noi = a.map { it.id }.toSet(); val o = S.evidenta!!.registru.operatiuni.filter { it.sursa in noi }.maxWithOrNull(compareBy({ it.data }, { it.id })); S.salvata = o?.id; gataEcran(o?.let { "registru/${it.data.an * 12 + it.data.luna - 1}" } ?: "registru") }
     private fun cautaIncasari() = S.fa { rezultat = null; gasite = null; alese = emptySet(); val f = S.facturiOblio(ImportOblio.ani(S.azi).first); gasite = f; arata(f) }
@@ -530,7 +530,7 @@ class ExtrasEcran : Ecran() {
     override val sub get() = if (propuneri.isEmpty()) "CSV, CAMT.053 (XML) sau MT940, din internet banking." else "Bifează ce intră în registru. Rândurile portocalii au nevoie de tine."
     private var fisier = ""
     override fun Fel.actiuniPc() { if (propuneri.isNotEmpty()) bt("Importă ${alese.size}", "check", "p", activ = alese.isNotEmpty()) { importa() } }
-    private fun importa() = S.fa { val a = propuneri.filter { it.id in alese }; S.schimba { it.importaExtras(a) }; S.marcheazaToate(IncasareOblio.din(a)); val z = a.maxOf { it.linie.data }; if (S.eroare == null) S.spune("Mișcările sunt în registru"); gataEcran("registru/${z.an * 12 + z.luna - 1}") }
+    private fun importa() = S.fa { val a = propuneri.filter { it.id in alese }; val adus = S.adu("o mișcare", "mișcări") { it.importaExtras(a) }; S.marcheazaToate(IncasareOblio.din(a)); val z = a.maxOf { it.linie.data }; S.spune(adus?.first ?: "Erau deja în registru"); S.salvata = adus?.second?.id; gataEcran("registru/${z.an * 12 + z.luna - 1}") }
     override fun Fel.continutPc() {
         if (propuneri.isEmpty()) { doua2("", { zona("Trage aici extrasul bancar", "CSV, CAMT.053 (XML) sau MT940. Le descarci din internet banking, de la Extrase sau Export. Fișierul se citește în browser și nu pleacă nicăieri.", "Alege fișierul", "", "inalta", ::citeste) }, { cart("Cum funcționează") { pasi2(listOf(Triple("Categoria se pune singură", "La plățile pe care le recunoaște aplicația.", false), Triple("Nimic de două ori", "Ce ai deja din Oblio sau scris de mână nu se dublează.", false), Triple("Tu confirmi", "Nimic nu intră în registru fără bifa ta.", false))) } }); return }
         fun pune(n: PropunereExtras) { propuneri = propuneri.map { if (it.id == n.id) n else it } }
@@ -565,23 +565,26 @@ class ExtrasEcran : Ecran() {
     private fun neclara(p: PropunereExtras) = p.stare == PropunereExtras.Stare.noua && !p.sigura && !p.seLeaga && p.id !in alese && (!p.estePlata || p.categorie == Categorie.altele)
     private fun facturile(p: PropunereExtras) = S.deIncasat.filter { it.inLei && it.dinRegistru == null && it.rest >= p.linie.suma && propuneri.none { x -> x.id != p.id && x.factura?.id == it.id } }
     private val atinse = mutableSetOf<String>()
+    /** La normă cheltuielile nu scad taxele, deci nu se spune cât se scade. */
+    private fun laNorma(p: PropunereExtras) = S.evidenta!!.regim(p.linie.data.an) == Regim.norma
+    private fun explicatia(p: PropunereExtras) = if (laNorma(p)) "La normă, cheltuielile nu scad taxele." else p.categorie.explicatie(p.linie.suma.abs)
     private fun deschide(id: String) {
         fun p() = propuneri.first { it.id == id }
         fun pune(n: PropunereExtras) { propuneri = propuneri.map { if (it.id == id) n else it } }
         if (!pc) { foaie(null) { val p = p(); val sus = SUS.firstOrNull { it.first == p.categorie } != null
             div("cap5 cu-suma") { div { t("h2", null, p.nume); t("p", null, listOf(p.linie.data.text, p.linie.detalii).filter { it.isNotEmpty() }.joinToString(", ")) }; div("suma3") { +(if (p.estePlata) "−" else "+"); sumaMare(p.linie.suma.abs, "m24") } }
-            if (p.estePlata) { for ((c, i) in SUS) alegereMare(c.nume, when { c == Categorie.retragere -> "Nu se scade"; c == Categorie.auto -> "Se scade jumătate"; c.cereProcent -> "Alegi cât e pentru activitate"; else -> "Se scade tot" }, c == p.categorie && p.id in atinse, i) { atinse += id; pune(p().copy(categorie = c)) }
+            if (p.estePlata) { for ((c, i) in SUS) alegereMare(c.nume, if (laNorma(p)) null else when { c == Categorie.retragere -> "Nu se scade"; c == Categorie.auto -> "Se scade jumătate"; c.cereProcent -> "Alegi cât e pentru activitate"; else -> "Se scade tot" }, c == p.categorie && p.id in atinse, i) { atinse += id; pune(p().copy(categorie = c)) }
                 div("campuri unu fara") { alegere("Altă categorie", if (sus) null else p.categorie, (if (sus) listOf<Pair<Categorie?, String>>(null to "Alege din toate") else emptyList()) + Categorie.entries.map { it to it.nume }) { k -> if (k != null) { atinse += id; pune(p().copy(categorie = k)) } }; if (p.origine != Origine.romania || p.categorie == Categorie.software || p.categorie == Categorie.publicitate) alegere("Furnizor din", p.origine, ORIGINI) { pune(p().copy(origine = it)) } }
-                if (p.categorie.cereProcent) pas("Pentru activitate: ${p.procent}%", p.procent, 0..100, 5) { pune(p().copy(procent = it)) }; nota(p.categorie.explicatie(p.linie.suma.abs)) }
+                if (p.categorie.cereProcent && !laNorma(p)) pas("Pentru activitate: ${p.procent}%", p.procent, 0..100, 5) { pune(p().copy(procent = it)) }; nota(explicatia(p)) }
             else { alegereMare("Venit din activitate", "Se impozitează", p.esteVenit, "download") { pune(p().copy(esteVenit = true)) }; alegereMare("Bani puși de tine", "Sau un împrumut. Nu se impozitează", !p.esteVenit, "account_circle") { pune(p().copy(esteVenit = false)) }; val f = facturile(p)
                 if (p.esteVenit && f.isNotEmpty()) div("campuri unu fara") { alegere("Factura plătită", p.factura?.id, listOf<Pair<String?, String>>(null to "Niciuna") + f.map { it.id to "${it.document}, ${it.client}, ${it.rest.text} lei" }) { v -> pune(p().copy(factura = f.firstOrNull { it.id == v })) } } }
             bt("Gata", null, "p lat") { alese = alese + id; inchideFoaia() } }; return }
         S.dialog = Dialog(null, buton = "Gata", da = { alese = alese + id }) {
             val p = p()
             grup { randSuma(p.nume, p.linie.suma.abs.text, p.linie.detalii.ifEmpty { null }, tare = true) }
-            if (p.estePlata) grup(subsol = p.categorie.explicatie(p.linie.suma.abs)) {
+            if (p.estePlata) grup(subsol = explicatia(p)) {
                 alegere("Categorie", p.categorie, Categorie.entries.map { it to it.nume }) { pune(p().copy(categorie = it)) }
-                if (p.categorie.cereProcent) pas("Pentru activitate: ${p.procent}%", p.procent, 0..100, 5) { pune(p().copy(procent = it)) }
+                if (p.categorie.cereProcent && !laNorma(p)) pas("Pentru activitate: ${p.procent}%", p.procent, 0..100, 5) { pune(p().copy(procent = it)) }
                 alegere("Furnizor din", p.origine, ORIGINI) { pune(p().copy(origine = it)) }
             } else {
                 grup(subsol = "Oprește pentru bani puși de tine sau împrumuturi.") { comutator("Este venit din activitate", p.esteVenit) { pune(p().copy(esteVenit = it)) } }
@@ -601,7 +604,7 @@ class ExtrasEcran : Ecran() {
             nota("Fișierul se citește pe telefonul tău și nu pleacă nicăieri."); return
         }
         fun Fel.rand(p: PropunereExtras) { val nec = neclara(p); randAles(p.nume, listOf(scurta(p.linie.data), p.linie.detalii).filter { it.isNotEmpty() }.joinToString(", "), (if (p.estePlata) "−" else "+") + p.linie.suma.abs.text, p.id in alese, p.sePoateAlege, p.id, !p.estePlata, { if (p.id in alese) alese = alese - p.id else if (nec && p.estePlata) deschide(p.id) else alese = alese + p.id }, { deschide(p.id) }) {
-            when (p.stare) { PropunereExtras.Stare.noua -> if (nec) e("span", "cere4") { +(if (p.estePlata) "Alege categoria" else "Alege ce este"); simbol("chevron_right", "s mic") } else if (p.seLeaga) et("Plătește ${p.factura!!.document}", "b") else et(if (!p.estePlata) (if (p.esteVenit) "Venit" else "Bani puși de tine") else p.categorie.nume + if (p.categorie.cereProcent && p.procent < 100) ", ${p.procent}%" else if (p.categorie == Categorie.auto) ", jumătate" else "")
+            when (p.stare) { PropunereExtras.Stare.noua -> if (nec) e("span", "cere4") { +(if (p.estePlata) "Alege categoria" else "Alege ce este"); simbol("chevron_right", "s mic") } else if (p.seLeaga) et("Plătește ${p.factura!!.document}", "b") else et(if (!p.estePlata) (if (p.esteVenit) "Venit" else "Bani puși de tine") else p.categorie.nume + if (laNorma(p)) "" else if (p.categorie.cereProcent && p.procent < 100) ", ${p.procent}%" else if (p.categorie == Categorie.auto) ", 50%" else "")
                 PropunereExtras.Stare.inRegistru -> et("Deja în registru"); PropunereExtras.Stare.seamana -> et("Pare să fie deja în registru", "a"); PropunereExtras.Stare.lunaInchisa -> et("Luna este închisă"); PropunereExtras.Stare.valuta -> et("În ${p.linie.moneda}, adaug-o manual în lei") } } }
         val (noi, restul) = propuneri.partition { it.stare == PropunereExtras.Stare.noua }; val (neclare, stiute) = noi.partition { neclara(it) }
         fun Fel.n(v: Int, t: String, c: String) = div("cifra $c") { t("b", "sumamare m28", "$v"); t("span", null, t) }

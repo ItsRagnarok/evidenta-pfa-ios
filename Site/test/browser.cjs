@@ -61,7 +61,7 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
   const r2 = await citit({ name: "poza.png", mimeType: "image/png", buffer: png }); assert.equal(r2[0], "1.210,00"); assert.equal(r2[1], "2026-10-12"); assert(await p.getByText(/Ai deja plata HX 4471, de 1\.210,00 lei, din 12 octombrie 2026/).isVisible()); assert(await p.getByText(/Pune ziua în care ai plătit/).isVisible());
   // A doua oară nu se mai adaugă.
   const hx = async () => JSON.parse((await api("GET", "/evidenta", tel)).date).registru.operatiuni.filter((o) => /4471/.test(o.document)).length;
-  await but(p, "Salvează plata").click(); await p.getByText("O ai deja în registru").waitFor(); await poza(p, "06-dublura"); await p.getByRole("dialog").getByRole("button", { name: "Renunță" }).click(); assert.equal(await hx(), 1);
+  await but(p, "Salvează plata").click(); await p.getByText("O ai deja în registru").waitFor(); await poza(p, "06-dublura"); await p.getByRole("dialog").getByRole("button", { name: "Înapoi" }).click(); assert.equal(await hx(), 1);
   // Copiile puse de pe un telefon vechi se șterg singure la deschidere.
   { const r = await api("GET", "/evidenta", tel), e = JSON.parse(r.date), o = e.registru.operatiuni.find((x) => /4471/.test(x.document)), m = Math.max(...e.registru.operatiuni.map((x) => x.id)); e.registru.operatiuni.push({ ...o, id: m + 1 }, { ...o, id: m + 2 });
     await api("PUT", "/evidenta", tel, { baza: r.revizie, date: JSON.stringify(e) }); assert.equal(await hx(), 3); await p.goto(U + "/app/#/registru"); await p.reload(); await p.getByText(/Am șters 2 copii din registru: HX 4471/).waitFor(); await poza(p, "06-copii"); assert.equal(await hx(), 1); await but(p, "Am înțeles").click(); await p.goto(U + "/app/#/adauga/0"); await p.getByRole("radio", { name: "Plată" }).click(); await camp(p, "Suma, lei").fill("5"); }
@@ -70,11 +70,11 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
   // Extras bancar
   await p.goto(U + "/app/#/extras"); await p.locator("input[type=file]").first().setInputFiles({ name: "extras.csv", mimeType: "text/csv", buffer: Buffer.from("Data;Partener;Detalii;Debit;Credit\n03.12.2026;ORANGE ROMANIA;abonament;55,20;\n04.12.2026;Papetaria Mea;hartie;100,00;\n05.12.2026;Client Nou SRL;factura 9;;2.500,00\n") });
   await p.getByText("ORANGE ROMANIA").waitFor(); await poza(p, "07-extras"); await p.getByRole("checkbox", { name: /Papetaria/ }).click(); await camp(p, "Categorie").selectOption({ label: "Materiale și marfă" }); await but(p, "Gata").click();
-  await p.getByRole("checkbox", { name: /Client Nou/ }).click(); await but(p, "Importă 3 mișcări").click(); await p.getByText("Mișcările sunt în registru").waitFor(); assert(await p.getByText("Client Nou SRL").first().isVisible());
+  await p.getByRole("checkbox", { name: /Client Nou/ }).click(); await but(p, "Importă 3 mișcări").click(); await p.getByText("Am adăugat 3 mișcări, 3–5 decembrie 2026").waitFor(); assert(await p.getByText("Client Nou SRL").first().isVisible());
 
   // Oblio, cu cheie greșită și apoi bună
   await p.goto(U + "/app/#/oblio"); await camp(p, "Emailul din Oblio").fill("ana@exemplu.ro"); await camp(p, "Cheia secretă").fill("gresita"); await but(p, "Conectează").click(); await p.getByText("Oblio nu a acceptat").waitFor(); await but(p, "Am înțeles").click();
-  await camp(p, "Cheia secretă").fill("buna"); await but(p, "Conectează").click(); await p.getByText("CIF 12345674").waitFor(); await but(p, "Caută toate încasările").click(); await p.getByText("Client din Oblio").waitFor(); await poza(p, "08-oblio"); await but(p, "Importă o încasare").click(); await p.getByText("Încasările sunt în registru").waitFor();
+  await camp(p, "Cheia secretă").fill("buna"); await but(p, "Conectează").click(); await p.getByText("CIF 12345674").waitFor(); await but(p, "Caută toate încasările").click(); await p.getByText("Client din Oblio").waitFor(); await poza(p, "08-oblio"); await but(p, "Importă o încasare").click(); await p.getByText("Am adăugat o încasare, 5 noiembrie 2026").waitFor();
 
   // Facturile din Oblio: cine nu a plătit, extras legat de factură, emitere și încasare de mână
   const oblio = async () => (await fetch(U + "/test/oblio")).json(), incasate = async () => (await oblio()).filter((x) => x["collect[type]"]), suna = async (t) => p.getByText(t).first().waitFor(), deIncasat = async (t) => p.locator(".cifra.albastru", { hasText: t }).waitFor();
@@ -83,7 +83,7 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
   await p.goto(U + "/app/#/extras"); await p.locator("input[type=file]").first().setInputFiles({ name: "extras2.csv", mimeType: "text/csv", buffer: Buffer.from("Data;Partener;Detalii;Debit;Credit;Referinta\n28.12.2026;ATELIER BRAD SRL;plata servicii;;4.000,00;OP77\n29.12.2026;Ion Pop;diverse;;3.200,00;OP78\n") });
   await suna("Plătește AM 0015"); assert(await p.getByRole("checkbox", { name: /ATELIER BRAD/ }).isChecked()); await poza(p, "22-extras-factura");
   await p.getByRole("button", { name: /Ion Pop/ }).click(); await camp(p, "Factura plătită").selectOption({ label: "AM 0016, Casa Lemn, 3.200,00 lei" }); await but(p, "Gata").click(); await suna("Plătește AM 0016"); await p.getByRole("checkbox", { name: /Ion Pop/ }).click();
-  await but(p, "Importă o mișcare").click(); await suna("Mișcările sunt în registru"); await suna("AM 0015");
+  await but(p, "Importă o mișcare").click(); await suna("Am adăugat o mișcare, 28 decembrie 2026"); await suna("AM 0015");
   assert.deepEqual(await incasate(), [{ cif: "12345674", seriesName: "AM", number: "0015", "collect[type]": "Ordin de plata", "collect[documentNumber]": "OP77", "collect[value]": "4000.00", "collect[issueDate]": "2026-12-28" }]);
   await p.goto(U + "/app/#/oblio"); await but(p, "Caută toate încasările").click(); await p.locator(".bifabil", { hasText: "AM 0015" }).getByText("Deja în registru").waitFor(); assert(await p.getByRole("button", { name: "Importă 0 încasări" }).isDisabled());
   // Încasare trecută de mână, numerar, parțial
@@ -114,7 +114,7 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
   await p.goto(U + "/app/#/registru/24321"); await p.evaluate(() => { window.print = () => {}; }); await p.locator("header .meniu summary").click(); await p.getByRole("button", { name: "Registrul lunii (PDF)" }).click(); await p.waitForTimeout(200); await p.pdf({ path: `${P}/registru.pdf`, preferCSSPageSize: true });
   // Stornare, închidere, copie
   await p.locator(".zi4 button.rt").first().click(); await p.locator("dialog").getByRole("button", { name: "Stornează" }).click(); await p.getByText("Stornezi operațiunea?").waitFor(); await poza(p, "10-intrebare"); await p.locator("dialog").getByRole("button", { name: "Stornează" }).click(); await p.waitForTimeout(500);
-  await p.locator("header .meniu summary").click(); await but(p, "Închide luna").click(); await p.locator("dialog").getByRole("button", { name: "Închide luna" }).click(); await p.getByText("Corectezi prin stornare sau o redeschizi").waitFor();
+  await p.locator("header .meniu summary").click(); await but(p, "Închide luna").click(); await p.locator("dialog").getByRole("button", { name: "Închide luna" }).click(); await p.getByText("Corectezi prin stornare sau o deschizi din nou").waitFor();
   await p.goto(U + "/app/#/copie"); const [d] = await Promise.all([p.waitForEvent("download"), but(p, "Descarcă o copie").click()]); JSON.parse(fs.readFileSync(await d.path(), "utf8"));
 
   // Întoarcerea de la Google spre aplicația de iPhone

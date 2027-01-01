@@ -28,6 +28,8 @@ fun Fel.campSuma(v: String, titlu: String = "Suma, lei", schimba: (String) -> Un
 fun inAfara(ev: org.w3c.dom.events.Event): Boolean { if (ev.target != ev.currentTarget) return false; val r = (ev.currentTarget as org.w3c.dom.Element).getBoundingClientRect(); val m = ev as org.w3c.dom.events.MouseEvent; return m.clientX < r.left || m.clientX > r.right || m.clientY < r.top || m.clientY > r.bottom }
 /** De la 20 în sus, numărul cere „de”. */
 fun numarat(n: Int, una: String, multe: String) = if (n == 1) una else if (n == 0 || n % 100 in 1..19) "$n $multe" else "$n de $multe"
+/** „1–31 decembrie 2026”, „3 noiembrie – 22 decembrie 2026”. */
+fun interval(a: Zi, b: Zi) = if (a == b) a.text else if (a.an == b.an && a.luna == b.luna) "${a.zi}–${b.text}" else (if (a.an == b.an) "${a.zi} ${a.numeLuna}" else a.text) + " – " + b.text
 fun Fel.ziPatrat(z: Zi, urgent: Boolean) = e("span", "patrat zi3" + if (urgent) " o" else "") { t("b", null, "${z.zi}"); t("span", null, z.lunaScurta) }
 
 /** Butonul din mijlocul barei de jos. */
