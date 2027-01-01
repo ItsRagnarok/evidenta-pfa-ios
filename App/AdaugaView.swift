@@ -60,7 +60,7 @@ struct AdaugaView: View {
     @State private var dataDeVerificat: Zi?
     /// Seamănă cu una din registru sau e într-o lună închisă; se întreabă la salvare.
     @State private var intrebare: Intrebare?
-    /// Omul a spus că modificarea rămâne la fel cu alta, fiindcă sunt chiar două.
+    /// Omul a spus că operațiunea rămâne la fel cu alta, fiindcă sunt chiar două.
     @State private var suntDoua = false
     /// Omul a spus că e altă plată decât cea cu același număr, deci verificarea nu mai întreabă de ele.
     @State private var altaPlata = false
@@ -359,8 +359,9 @@ struct AdaugaView: View {
     }
     /// Operațiunea nouă pare să fie una adusă din extras, care își așteaptă factura.
     private var dinExtras: Dublura? {
-        guard veche == nil, mod == .banca, bani > .zero, altaDin == nil, plata || esteVenit, let r = depozit.evidenta?.registru else { return nil }
-        return r.dinExtras(nume: explicatie, suma: bani, data: Zi(data), valuta: strain?.valuta, plata: plata) { depozit.areDocument($0) }
+        guard veche == nil, mod == .banca, bani > .zero, plata || esteVenit, let r = depozit.evidenta?.registru else { return nil }
+        let d = r.dinExtras(nume: explicatie, suma: bani, data: Zi(data), valuta: strain?.valuta, plata: plata) { depozit.areDocument($0) }
+        return d?.operatiune.id == altaDin ? nil : d
     }
     /// O altă tranșă a aceleiași facturi e doar de știut, deci nu ascunde banii veniți prin extras.
     private var gasita: Dublura? { let d = dublura; return d == nil || d?.fel == .altaSuma ? dinExtras ?? d : d }
@@ -397,6 +398,7 @@ struct AdaugaView: View {
 
     /// Cât cursul e pe drum, mai așteaptă puțin, ca plata să nu se salveze fără el.
     private func salveaza(oricum: Bool = false) {
+        if !oricum { suntDoua = false; altaPlata = false }
         if !oricum, let d = gasita, d.fel == .identica || d.fel == .dinExtras || veche == nil && d.fel == .altaZi { intreaba(d); return }
         if intraInD301, !tva.isEmpty, Bani(text: tva) == nil { eroare = TexteTVA.tvaGresit; return }
         depozit.cuLuna(Zi(data), lunaInchisa, "Deschide luna și salvează", intreaba: { intrebare = $0 }) { deschide in dupaCurs { scrieInRegistru(deschide) } }
@@ -422,7 +424,7 @@ struct AdaugaView: View {
                 }
                 let id = plata ? try e.plata(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain?.valuta, tvaFactura: tvaDeSalvat, dataFactura: dataDeSalvat)
                       : try e.incasare(data: z, document: numar, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit)
-                if altaPlata { e.altaPlata(id) }
+                if altaPlata { e.altaPlata(id) }; if suntDoua { e.suntDoua(id) }
                 if let altaDin { e.altaDecatInExtras(altaDin, id) }
                 return id
             }
@@ -464,14 +466,17 @@ struct AdaugaView: View {
         let o = d.operatiune, z = Zi(data)
         if veche != nil { intrebare = Intrebare(titlu: d.titlu, text: d.textLaModificare, cai: [Cale(d.butonDoua) { suntDoua = true; salveaza(oricum: true) }]); return }
         let arata = Cale("Arată-mi-o") { arataFisa(o.id, o.data) }
+        // Factura aleasă mai are de plată exact atât, deci cea din registru e altă rată a ei, din aceeași zi.
+        if d.fel == .identica, deMarcat != nil { intrebare = Intrebare(titlu: d.titlu, text: d.textLaModificare, cai: [arata, Cale(d.butonDoua) { suntDoua = true; salveaza(oricum: true) }]); return }
         if d.fel == .dinExtras {
             intrebare = Intrebare(titlu: d.titlu, text: d.text, cai: [Cale(Dublura.butonPune) { puneFactura(la: o) }, arata, Cale(d.butonAlta) { altaDin = o.id; salveaza(oricum: true) }]); return
         }
+        // Dacă e altă plată, ea poate fi venit deja prin extras.
         // Ziua din bancă e cea bună, oricare ar fi cea de pe document. Dacă pe el scrie doar data facturii, nici atunci nu se știe că e ziua plății.
         let doarFactura = o.sursa != nil || dataDeVerificat == z
         let mutare = d.fel == .altaZi && o.data != z && o.sursa == nil ? Cale(d.butonMuta(z)) { muta(o) } : nil
         let pune = plata && poza != nil && !depozit.areDocument(o.id) && (doarFactura || o.data == z) ? Cale(Dublura.butonPune) { ataseaza(la: o) } : nil
-        let alta = d.fel == .altaZi ? Cale(d.butonAlta) { altaPlata = true; salveaza(oricum: true) } : nil
+        let alta = d.fel == .altaZi ? Cale(d.butonAlta) { altaPlata = true; if let b = dinExtras { intreaba(b) } else { salveaza(oricum: true) } } : nil
         let atentie = mutare == nil ? nil : depozit.evidenta?.atentie(.muta(o.id, z), azi: depozit.azi).map { "\n\nDacă o muți: " + $0 }
         intrebare = Intrebare(titlu: d.titlu, text: d.text + (atentie ?? ""), cai: (doarFactura ? [pune, arata, mutare, alta] : [pune, mutare, arata, alta]).compactMap(\.self))
     }
@@ -503,6 +508,7 @@ struct AdaugaView: View {
                 if deschide { e.redeschideLuna(an: o.data.an, luna: o.data.luna) }
                 if plata, categorieAleasa || o.categorie == nil || o.categorie == .altele { try e.modificaPlata(o.id, data: o.data, document: document, explicatie: explicatie, suma: o.suma, mod: o.mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain, tvaFactura: tva, dataFactura: zi) }
                 else { try e.puneFactura(la: o.id, document: numar, explicatie: explicatie, origine: origine, valuta: strain, tvaFactura: tva, dataFactura: zi) }
+                if altaPlata { e.altaPlata(o.id) }
             }
         } catch { eroare = error.localizedDescription; return }
         if plata, let poza { do { try depozit.ataseaza(poza, la: o.id) } catch { eroare = "Factura e trecută la plata din extras, dar documentul nu s-a atașat. Păstrează originalul."; return } }

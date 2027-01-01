@@ -63,11 +63,19 @@ extension Depozit {
     private struct DeChitanta: Encodable { let suma: Int64, emisa: String, cheie: String }
     private func cate(_ x: DetaliiFactura, _ z: Zi, _ s: Bani) -> Int { x.incasari.filter { $0.data == z.iso && $0.suma == s.valoare }.count }
     /// Serverul ia aceeași zi, sumă și document drept aceeași plată trimisă din nou. A doua rată egală are deci alt document.
-    private func documentul(_ f: DocumentFactura, _ x: DetaliiFactura, _ z: Zi, _ s: Bani) -> String {
+    private func documentul(_ document: String, _ x: DetaliiFactura, _ z: Zi, _ s: Bani) -> String {
         let l = Set(x.incasari.filter { $0.data == z.iso && $0.suma == s.valoare }.map(\.document))
-        var n = 1, d = f.document
-        while l.contains(d) { n += 1; d = "\(f.document), plata \(n)" }
+        var n = 1, d = document
+        while l.contains(d) { n += 1; d = "\(document), plata \(n)" }
         return d
+    }
+    /// Încasarea e deja în registru; aici ajunge și pe factură, dacă ea nu le are deja pe toate cele la fel din registru.
+    func treceAici(_ i: IncasareOblio) async throws {
+        guard let id = proprii?.first(where: { $0.serie == i.serie && $0.numar == i.numar })?.id.dropFirst(3) else { throw EroareCont("Factura nu mai e în listă.") }
+        let (f, x) = try await detalii(String(id))
+        guard cate(x, i.data, i.suma) < max(1, evidenta?.registru.incasariLaFel(f.document, i.data, i.suma) ?? 0) else { return }
+        let d = i.document.trimmingCharacters(in: .whitespaces)
+        try await peFactura(f.id, i.data, i.suma, i.mod, documentul(d.isEmpty ? "Banca" : String(d.prefix(28)), x, i.data, i.suma))
     }
     private func peFactura(_ id: String, _ z: Zi, _ s: Bani, _ m: Mod, _ document: String) async throws {
         _ = try await cont.fisier("POST", "/facturi/\(id)/incasare", corp: DeIncasat(data: z.iso, suma: s.valoare, tip: m == .numerar ? "Alta incasare numerar" : "Ordin de plata", document: document))
@@ -85,9 +93,11 @@ extension Depozit {
     /// Întâi în registru, apoi pe factură. Dacă serverul refuză plata, încasarea iese din registru; dacă doar nu răspunde, se vede pe factură ce a ajuns.
     /// Invers, o lună închisă sau internetul picat ar lăsa factura plătită, iar venitul nicăieri.
     func incaseaza(_ f: DocumentFactura, _ p: BaniPrimiti) async throws {
-        let x = try await proaspata(f), n = cate(x, p.zi, p.suma), document = documentul(f, x, p.zi, p.suma), pana = inchisePana(p.zi)
-        let id = try modifica { try $0.incasareDinFactura(f.document, f.client, p) }
-        func scoate() throws { try modifica { try $0.sterge(id); if let pana { $0.inchideLuna(an: pana.an, luna: pana.luna) } } }
+        let x = try await proaspata(f), n = cate(x, p.zi, p.suma), document = documentul(f.document, x, p.zi, p.suma), pana = inchisePana(p.zi)
+        // O încasare la fel, care nu a mai ajuns pe factură data trecută, e chiar aceasta: nu se pune încă una, iar la un refuz rămâne.
+        let deja = (evidenta?.registru.incasariLaFel(f.document, p.zi, p.lei) ?? 0) > n
+        let id = deja ? 0 : try modifica { try $0.incasareDinFactura(f.document, f.client, p) }
+        func scoate() throws { if !deja { try modifica { try $0.sterge(id); if let pana { $0.inchideLuna(an: pana.an, luna: pana.luna) } } } }
         do {
             if let cheie = p.chitanta { _ = try await cont.fisier("POST", "/facturi/\(f.id)/chitanta", corp: DeChitanta(suma: p.suma.valoare, emisa: p.zi.iso, cheie: cheie)) }
             else { try await peFactura(f.id, p.zi, p.suma, p.mod, document) }
@@ -114,7 +124,7 @@ extension Depozit {
     func leaga(_ o: Operatiune, de f: DocumentFactura, suma: Bani, redeschide: Bool) async throws {
         let x = try await proaspata(f)
         try puneNumarul(f.document, la: o, redeschide: redeschide)
-        do { try await peFactura(f.id, o.data, suma, o.mod, documentul(f, x, o.data, suma)) }
+        do { try await peFactura(f.id, o.data, suma, o.mod, documentul(f.document, x, o.data, suma)) }
         catch is CancellationError { throw CancellationError() }
         catch { throw LangaFactura("Încasarea din registru are acum numărul facturii, dar plata nu s-a trecut pe factură. \(error.mesajCont)") }
     }

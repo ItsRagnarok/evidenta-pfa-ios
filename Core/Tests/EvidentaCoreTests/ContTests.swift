@@ -72,6 +72,7 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
     var incuiat = false
     func document(_ id: Int) throws -> Data? { if incuiat, bonuri[id] != nil { throw CocoaError(.fileReadNoPermission) }; return bonuri[id] }
     func documentDinCont(_ d: Data, id: Int) throws { bonuri[id] = d }
+    func stergeDocumentul(_ id: Int) throws { bonuri[id] = nil }
     func stergeDocumentele(fara raman: Set<Int>) throws { bonuri = bonuri.filter { raman.contains($0.key) } }
     func intra(_ e: String) async throws { try await cont.intra(bilet: "a." + Data(#"{"email":"\#(e)"}"#.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "") + ".semn", dispozitiv: "Test", areEvidenta: evidenta != nil); await sinc() }
     func sinc() async { await cont.sincronizeaza(self) }
@@ -212,6 +213,22 @@ private func amprenta(_ d: Data) -> String { d.base64EncodedString() }
         try await a.cont.alege(a, dePeTelefon: false); XCTAssertEqual(a.nume, ["Unu", "Doi", "De pe calculator"]); XCTAssertEqual(a.cont.sincron, .salvat)
         // Documentul plății „Trei” nu se lipește de plata de pe calculator, care are același număr.
         XCTAssertEqual(a.bonuri, [unu: Data("poza".utf8), doi: Data("urcat".utf8)]); let d = await s.documente("ana@x.ro"); XCTAssertEqual(d, a.bonuri); XCTAssertNil(a.cont.textPierdute(a))
+    }
+    /// Pe alt dispozitiv s-a restaurat o copie în care numărul e al altei plăți: documentul celei vechi nu pleacă înapoi din telefonul acesta.
+    func testCopieRestaurataPeAltDispozitiv() async throws {
+        let s = ServerFals(), a = Telefon(s), b = Telefon(s); a.evidenta = gol; try await a.intra("ana@x.ro"); let unu = try a.plata("Unu", bon: Data("unu".utf8)), doi = try a.plata("Doi", bon: Data("doi".utf8)); await a.sinc(); try await b.intra("ana@x.ro"); XCTAssertEqual(b.bonuri.count, 2)
+        var copie = gol; _ = try copie.plata(data: Zi(2026, 2, 2), document: "ALTA 9", explicatie: "Alta Firma", suma: .lei(77), mod: .banca, categorie: .servicii); _ = try copie.plata(data: Zi(2026, 5, 5), document: "Doi", explicatie: "Doi", suma: .lei(12), mod: .banca, categorie: .servicii)
+        a.evidenta = copie; a.bonuri[unu] = nil; a.cont.schimbat(); a.cont.documentSchimbat(unu); await a.sinc(); await b.sinc(); await a.sinc()
+        XCTAssertEqual(b.nume, ["Alta Firma", "Doi"]); XCTAssertEqual(b.bonuri, [doi: Data("doi".utf8)]); XCTAssertEqual(a.bonuri, b.bonuri); let d = await s.documente("ana@x.ro"); XCTAssertEqual(d, b.bonuri)
+    }
+    /// Două bonuri din aceeași zi, cu aceeași sumă, puse pe două dispozitive sub același număr: poza unuia nu ajunge la celălalt.
+    func testBonuriLaFelPeDouaDispozitive() async throws {
+        for dePeTelefon in [true, false] {
+            let s = ServerFals(), a = Telefon(s), b = Telefon(s); a.evidenta = gol; try await a.intra("ana@x.ro"); try a.plata("Unu"); await a.sinc(); try await b.intra("ana@x.ro")
+            await s.pune(retea: false); let id = try a.plata("Parcare", bon: Data("parcare".utf8)); await a.sinc(); await s.pune(retea: true); XCTAssertEqual(try b.plata("Hartie", bon: Data("hartie".utf8)), id); await b.sinc(); await a.sinc(); XCTAssertEqual(a.cont.sincron, .conflict)
+            XCTAssertEqual(a.cont.documentePierdute(a).map(\.id), [id]); try await a.cont.alege(a, dePeTelefon: dePeTelefon); await b.sinc(); await a.sinc(); let d = await s.documente("ana@x.ro")
+            XCTAssertEqual(d, [id: Data((dePeTelefon ? "parcare" : "hartie").utf8)], "\(dePeTelefon)"); XCTAssertEqual(a.bonuri, d); XCTAssertEqual(b.bonuri, d)
+        }
     }
     /// Serverul a scris, dar răspunsul s-a pierdut, iar omul a mai adăugat ceva: nu sunt două variante și nimic nu se pune de două ori.
     func testRaspunsulPierdut() async throws {

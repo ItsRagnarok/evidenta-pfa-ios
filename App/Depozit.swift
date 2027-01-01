@@ -228,14 +228,16 @@ final class Depozit {
     func marcheaza(_ toate: [IncasareOblio], stiute: Int = 0) async -> String? {
         guard !toate.isEmpty else { return nil }
         var picate: [(IncasareOblio, String)] = []
+        // Registrul știe câte rate egale sunt în ziua aceea; cea de acum e printre ele.
+        func laFel(_ i: IncasareOblio) -> Int { evidenta?.registru.incasariLaFel([i.serie, i.numar].filter { !$0.isEmpty }.joined(separator: " "), i.data, i.suma) ?? 0 }
         func eAici(_ i: IncasareOblio) -> Bool { (proprii ?? []).contains { $0.serie == i.serie && $0.numar == i.numar } }
         let aici = toate.filter(eAici), l = toate.filter { !eAici($0) }
-        for i in aici { do { let _: DocumentFactura = try await cont.api("POST", "/facturi/incasare", corp: i.corp) } catch { picate.append((i, error.mesajCont)) } }
+        for i in aici { do { try await treceAici(i) } catch { picate.append((i, error.mesajCont)) } }
         if !aici.isEmpty { try? await reiaProprii() }
         if !l.isEmpty { do {
             guard let c = try contOblio() else { throw EroareOblio.refuz("Contul Oblio nu mai e legat.") }
             let client = ClientOblio.curent, t = try await client.autentifica(email: c.email, cheie: c.cheie)
-            for i in l { do { try await client.incaseaza(token: t, cif: c.firma.cif, i, stiute: stiute) } catch { picate.append((i, mesajOblio(error))) } }
+            for i in l { do { try await client.incaseaza(token: t, cif: c.firma.cif, i, stiute: max(stiute, laFel(i) - 1)) } catch { picate.append((i, mesajOblio(error))) } }
         } catch { let m = mesajOblio(error); picate = picate.filter { p in !l.contains(p.0) } + l.map { ($0, m) } }
         try? await reiaFacturi() }
         guard let prima = picate.first else { return nil }
@@ -331,7 +333,7 @@ final class Depozit {
         if areDocument(id) { cont.documentSchimbat(id) }
         stergeDocumentul(id)
     }
-    private func stergeDocumentul(_ id: Int) {
+    func stergeDocumentul(_ id: Int) {
         defer { versiuneDocumente += 1 }
         citite.uita(id)
         while let u = pozaBon(id) { do { try FileManager.default.removeItem(at: u) } catch { return } }
@@ -444,6 +446,8 @@ extension Evidenta {
         // Două bonuri la fel, într-o lună închisă.
         if a.contains("-doua-plati") { for _ in 1...2 { _ = try? plata(data: Zi(2026, 3, 5), document: "B 200", explicatie: "Exemplu Parcare SRL", suma: Bani(1_000), mod: .banca, categorie: .deplasari) }; inchideLuna(an: 2026, luna: 3) }
         if a.contains("-banca-cu-numar") { _ = try? plata(data: Zi(2026, 12, 28), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii, sursa: "banca:cu-numar") }
+        // Prima rată, scrisă de mână, iar a doua, venită din extras.
+        if a.contains("-rata-in-extras") { _ = try? plata(data: Zi(2026, 11, 20), document: "FF-77", explicatie: "Exemplu Rate SRL", suma: Bani(12_345), mod: .banca, categorie: .servicii); banca(Zi(2026, 12, 21), "EXEMPLU RATE", 12_345) }
         // O încasare adusă din extras înaintea facturii ei, și luna de acum închisă cu o versiune mai veche.
         if a.contains("-incasare-banca") { _ = try? incasare(data: Zi(2026, 12, 21), document: "Extras 12.2026", explicatie: "ATELIER BRAD", suma: Bani(300_000), mod: .banca, sursa: "banca:brad") }
         if a.contains("-luna-inchisa") { inchideLuna(an: 2026, luna: 12) }

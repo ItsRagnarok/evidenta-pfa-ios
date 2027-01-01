@@ -624,6 +624,11 @@ final class Capturi: XCTestCase {
         let a = porneste("-demo", "-anul-nou", "-factura-achitata", "-banca-cu-numar"); adauga(a, "Plată"); apare(el(a, "Document atașat"), 40); a.buttons["salveaza"].firstMatch.tap(); let q = a.alerts["E aceeași factură?"]; apare(q, 5); XCTAssertFalse(q.buttons["Mut-o pe 1 ianuarie 2027"].exists); XCTAssertTrue(q.buttons["E altă plată"].exists); captura("Dublura-din-banca"); q.buttons["Pune factura la ea"].firstMatch.tap()
         apare(el(a, "prin bancă, 28 decembrie 2026"), 10); apare(a.buttons["Vezi documentul"].firstMatch, 5); inchideFisa(a); XCTAssertEqual(cate(a, "FF-431000"), 1)
     }
+    /// A doua rată a unei facturi, venită deja prin extras: după „E altă plată” se întreabă și de ea, ca să nu se socotească de două ori.
+    func testAltaRataDinExtras() {
+        let a = porneste("-demo", "-rata-in-extras"); adauga(a, "Plată"); scrie(a, "Suma, lei", "123,45"); scrie(a, "document", "FF-77"); scrie(a, "explicatie", "Exemplu Rate SRL\n"); a.buttons["salveaza"].tap(); let q = a.alerts["E aceeași factură?"]; apare(q, 5); q.buttons["E altă plată"].firstMatch.tap()
+        let e = a.alerts["E plata din extras?"]; apare(e, 5); captura("Alta-rata-din-extras"); e.buttons["Pune factura la ea"].firstMatch.tap(); apare(el(a, "prin bancă, 21 decembrie 2026"), 10); inchideFisa(a); seVede(a, buton(a, "FF-77")); XCTAssertEqual(cate(a, "123,45"), 1); fila(a, "Acasă"); XCTAssertFalse(a.buttons["defacut-verificare"].waitForExistence(timeout: 3))
+    }
     /// „Renunță” întreabă și când e scris doar numărul sau e schimbată doar categoria; un formular neatins se închide pe loc.
     func testRenuntaIntreaba() {
         let a = porneste("-demo"); adauga(a, "Încasare"); scrie(a, "document", "F9"); func renunta() { a.buttons["Renunță"].firstMatch.tap(); let l = a.buttons["Renunță la ele"].firstMatch; apare(l, 5, "a renunțat fără întrebare"); captura("Adauga-renunti"); l.tap(); XCTAssertTrue(l.waitForNonExistence(timeout: 5)) }

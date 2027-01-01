@@ -207,6 +207,8 @@ public struct Evidenta: Codable, Sendable {
     public mutating func puneInLocul(_ e: Evidenta) { registru.numereDupa(e.registru) }
     /// Un document rămas fără operațiune își păstrează numărul, deci următoarea operațiune primește unul mai mare.
     public mutating func numereDupa(documente: Set<Int>) { registru.numereDupa(documente) }
+    /// Cel mai mare număr dintre operațiunile de acum.
+    var ultimulNumar: Int { registru.operatiuni.map(\.id).max() ?? 0 }
     /// Serviciile din străinătate, fără cele stornate.
     var deDeclarat: [Operatiune] { registru.operatiuni.filter { $0.intraInD301 && !registru.esteStornata($0.id) } }
 }
