@@ -53,6 +53,10 @@ object S {
     var revizie = 0
     /** Operațiunile care au document în cont. */
     var documente = emptySet<Int>()
+    /** Amprenta fiecărui document, ca unul citit deja să nu se mai citească o dată. */
+    var amprente = emptyMap<Int, String>(); private set
+    /** Operațiunea abia salvată: registrul derulează până la ea și o evidențiază. O ia registrul, o singură dată. */
+    var salvata: Int? = null
     /** Factura primită pe care omul o trece la cheltuieli, cu PDF-ul ei și numărul plății (0 la una nouă). O ia ecranul plății aceleia, o singură dată. */
     /** Alese în foaia „Ce adaugi?”: bonul fotografiat și dacă e plată. Le ia ecranul de adăugare. */
     var bon: org.w3c.files.File? = null; var felNou: Boolean? = null; /** Clientul pentru care pornește o factură nouă. */ var pentruClient: String? = null
@@ -99,7 +103,7 @@ object S {
     private var alCatelea = 0
     fun spune(t: String) { mesaj = t; val n = ++alCatelea; deseneaza(); lucru.launch { delay(3_500); if (n == alCatelea) { mesaj = null; deseneaza() } } }
 
-    fun iesit() { Cautare.uita(); dinPrimita = null; bon = null; felNou = null; pentruClient = null; tipNou = null; pentruIncasare = null; cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
+    fun iesit() { Cautare.uita(); Citiri.uita(); amprente = emptyMap(); salvata = null; dinPrimita = null; bon = null; felNou = null; pentruClient = null; tipNou = null; pentruIncasare = null; cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
     fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true, c["id"]?.jsonPrimitive?.contentOrNull); if (!previzualizare) anuntaFilele() }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */
@@ -119,7 +123,7 @@ object S {
         if (d != null && e == null) return
         eroareCitire = null; evidenta = e; revizie = r.text("revizie").toInt()
     }
-    suspend fun iaDocumente() { documente = Server.cere("GET", "/documente").getValue("documente").jsonArray.map { it.jsonObject.text("id").toInt() }.toSet() }
+    suspend fun iaDocumente() { amprente = Server.cere("GET", "/documente").getValue("documente").jsonArray.associate { it.jsonObject.text("id").toInt() to it.jsonObject.text("amprenta") }; documente = amprente.keys }
 
     /**
      * Schimbă evidența. E gata abia după ce a ajuns în cont. Dacă între timp s-a schimbat pe telefon,
@@ -141,7 +145,7 @@ object S {
     }
     suspend fun schimba(f: (Evidenta) -> Evidenta) = modifica { f(checkNotNull(it)) }
 
-    suspend fun trimiteDocument(id: Int, b: Blob) { Server.brut("PUT", "/documente/$id", b, "application/octet-stream"); documente = documente + id }
+    suspend fun trimiteDocument(id: Int, b: Blob) { val r = Server.brut("PUT", "/documente/$id", b, "application/octet-stream").text().await(); amprente = amprente + (id to Json.parseToJsonElement(r).jsonObject.text("amprenta")); documente = documente + id }
     suspend fun document(id: Int): Blob {
         val b = Server.brut("GET", "/documente/$id").arrayBuffer().await()
         val pdf = Uint8Array(b, 0, minOf(4, b.byteLength)).let { it.length == 4 && it[0].toInt() == 0x25 && it[1].toInt() == 0x50 }
@@ -149,10 +153,11 @@ object S {
     }
     /** Aceeași operațiune pusă de mai multe ori se socotește de mai multe ori, deci rămâne una singură, iar omul află. */
     private suspend fun curataCopiile() { if (!acces || eroareCitire != null) return
-        val sterse = mutableListOf<Operatiune>(); for (o in evidenta?.registru?.copiiDeSters { it in documente }.orEmpty()) { try { sterge(o.id) } catch (x: Throwable) { console.error(x); break }; sterse += o }
+        val sterse = mutableListOf<Operatiune>(); for (o in evidenta?.copiiDeSters { it in documente }.orEmpty()) { try { sterge(o.id) } catch (x: Throwable) { console.error(x); break }; sterse += o }
         if (sterse.isNotEmpty()) eroare = textCopii(sterse) }
-    suspend fun sterge(id: Int) {
-        schimba { it.sterge(id) }
+    /** redeschide: din Verificare se corectează și o lună închisă, după ce omul a fost întrebat. */
+    suspend fun sterge(id: Int, redeschide: Boolean = false) {
+        schimba { if (redeschide) it.repara(Reparatie.Sterge(id)) else it.sterge(id) }
         if (id in documente) { documente = documente - id; try { Server.brut("DELETE", "/documente/$id") } catch (_: Refuz) { } }
     }
 

@@ -31,7 +31,7 @@ abstract class Ecran {
     abstract fun Fel.continut()
 }
 
-class Dialog(val titlu: String?, val text: String? = null, val buton: String? = null, val periculos: Boolean = false, val inchide: String = "Renunță", val da: () -> Unit = {}, /** Pe telefon urcă de jos și nu are butoanele obișnuite. */ val foaie: String? = null, val continut: (Fel.() -> Unit)? = null)
+class Dialog(val titlu: String?, val text: String? = null, val buton: String? = null, val periculos: Boolean = false, val inchide: String = "Renunță", val da: () -> Unit = {}, /** Pe telefon urcă de jos și nu are butoanele obișnuite. */ val foaie: String? = null, /** Mai multe drumuri, unul sub altul; primul e cel obișnuit. */ val drumuri: List<Pair<String, () -> Unit>> = emptyList(), val continut: (Fel.() -> Unit)? = null)
 fun confirma(titlu: String, text: String, buton: String, periculos: Boolean = true, da: () -> Unit) { S.dialog = Dialog(titlu, text, buton, periculos, da = da) }
 
 fun Fel.grup(titlu: String? = null, subsol: String? = null, f: (Fel.() -> Unit)? = null) = e("section", "grup") {

@@ -32,7 +32,7 @@ private fun ecranul(r: String): Ecran {
     if (S.cont?.admin == true) { if (p[0] == "client") return if (pc) AdminEcran(true, id) else ClientEcran(id.orEmpty()); if (p[0] == "clienti-admin") return AdminEcran(true); if (p[0] == "admin" || S.evidenta == null) return AdminEcran() }
     return when (p[0]) {
         "registru" -> RegistruEcran(id?.toIntOrNull(), p.getOrNull(2)?.toIntOrNull()); "taxe" -> TaxeEcran(); "termene" -> TermeneEcran()
-        "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0); "setari" -> if (pc) SetariEcran() else MeniuSetariEcran(); "activitate", "situatie", "dispozitive", "copie" -> SetariEcran(p[0]); "meniufacturi" -> if (pc) FacturareEcran() else MeniuFacturiEcran(); "model" -> FacturareEcran(!pc); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "facturi" -> FacturiEcran(); "primite" -> FacturiEcran("primite"); "conectare" -> ConectareEcran(); "plati" -> PlatiEcran(); "factura" -> FacturaEcran(id.orEmpty()); "facturanoua" -> FacturaNouaEcran(); "doc" -> DocumentEcran(id.orEmpty()); "docnou" -> DocumentNouEcran(id); "facturare" -> FacturareEcran(); "primita" -> if (pc) FacturiEcran("primite", id) else PrimitaEcran(id.orEmpty()); "spv" -> LegareAnafEcran(r.substringAfter("spv/").substringBeforeLast("/"), r.substringAfterLast("/")); "produse" -> ProduseEcran(); "produs" -> if (pc) ProduseEcran(id) else ProdusEcran(id.orEmpty()); "clienti" -> ClientiEcran(); "clientf" -> if (pc) ClientiEcran(id) else ClientFacturaEcran(id.orEmpty()); "abonament" -> AbonamentEcran()
+        "verificare" -> VerificareEcran(); "adauga" -> AdaugaEcran(id?.toIntOrNull() ?: 0, p.getOrNull(2) == "verificare"); "setari" -> if (pc) SetariEcran() else MeniuSetariEcran(); "activitate", "situatie", "dispozitive", "copie" -> SetariEcran(p[0]); "meniufacturi" -> if (pc) FacturareEcran() else MeniuFacturiEcran(); "model" -> FacturareEcran(!pc); "sterge" -> StergeEcran(); "oblio" -> OblioEcran(); "extras" -> ExtrasEcran(); "facturi" -> FacturiEcran(); "primite" -> FacturiEcran("primite"); "conectare" -> ConectareEcran(); "plati" -> PlatiEcran(); "factura" -> FacturaEcran(id.orEmpty()); "facturanoua" -> FacturaNouaEcran(); "doc" -> DocumentEcran(id.orEmpty()); "docnou" -> DocumentNouEcran(id); "facturare" -> FacturareEcran(); "primita" -> if (pc) FacturiEcran("primite", id) else PrimitaEcran(id.orEmpty()); "spv" -> LegareAnafEcran(r.substringAfter("spv/").substringBeforeLast("/"), r.substringAfterLast("/")); "produse" -> ProduseEcran(); "produs" -> if (pc) ProduseEcran(id) else ProdusEcran(id.orEmpty()); "clienti" -> ClientiEcran(); "clientf" -> if (pc) ClientiEcran(id) else ClientFacturaEcran(id.orEmpty()); "abonament" -> AbonamentEcran()
         "termen" -> GhidTermen(id.orEmpty()); "inventar" -> InventarEcran(id?.toIntOrNull() ?: S.azi.an); "declaratie" -> DeclaratieEcran(id?.toIntOrNull() ?: S.an)
         "cumfac" -> CumFacEcran(); "subiect" -> if (pc) CumFacEcran(id) else SubiectEcran(id.orEmpty())
         else -> AcasaEcran()
@@ -90,7 +90,10 @@ private fun Fel.fereastra(d: Dialog, cheie: String, inchide: () -> Unit) = e("di
     if (d.titlu != null) t("h2", null, d.titlu)
     if (d.text != null) t("p", null, d.text)
     d.continut?.invoke(this)
-    if (d.foaie == null) div("butoane") {
+    // Foaia stă peste mesajul obișnuit, deci ce s-a făcut se spune deasupra ei.
+    if (d.foaie != null) div("mesaj", "role" to "status") { S.mesaj?.let { +it } }
+    if (d.drumuri.isNotEmpty()) div("stiva") { d.drumuri.forEachIndexed { i, (n, f) -> bt(n, null, if (i == 0) "p" else "s") { inchide(); f() } }; bt(d.inchide, null, "g", apasa = inchide) }
+    else if (d.foaie == null) div("butoane") {
         buton(d.inchide, plin = d.buton == null) { inchide() }
         if (d.buton != null) e("button", if (d.periculos) "buton rosu" else "buton plin", "type" to "button") { +d.buton; apasa { inchide(); d.da() } }
     }
@@ -107,7 +110,7 @@ private fun Fel.principalPc() {
             if (S.evidenta != null) {
                 val inFacturi = r in deFacturi || r == "facturi" || r in setOf("primite", "conectare"); val gata = S.facturare?.gata == true
                 for (f in filePC) {
-                    leg(f.nume, f.simbol, f.ruta, r == f.ruta || f == facturi && inFacturi || f.ruta == "registru" && r in setOf("adauga", "extras", "oblio") || f.ruta == "taxe" && r == "declaratie" || f.ruta == "termene" && r in setOf("termen", "inventar"))
+                    leg(f.nume, f.simbol, f.ruta, r == f.ruta || f == facturi && inFacturi || f.ruta == "registru" && r in setOf("adauga", "extras", "oblio", "verificare") || f.ruta == "taxe" && r == "declaratie" || f.ruta == "termene" && r in setOf("termen", "inventar"))
                     if (f == facturi && inFacturi) div("submeniu") { for ((t, h, l) in FACTURI) if (gata || h in setOf("facturi", "plati", "facturare")) if (h != "primite" || S.facturare?.anaf?.disponibil == true) leg(t, null, h, r in l) }
                 }
             }

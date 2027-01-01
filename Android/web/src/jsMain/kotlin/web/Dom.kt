@@ -22,6 +22,9 @@ class Nod(val tip: String, val cheie: String?) {
 private val CU_CRATIMA = listOf("e-guvernare.ro", "deschide-l", "IBAN-ul")
 private val String.nerupt get() = if ('-' !in this) this else CU_CRATIMA.fold(this) { s, x -> s.replace(x, x.replace('-', '\u2011')) }
 
+/** „CUI-ul” rămâne pe un singur rând; în restul textelor nu e cazul. */
+val String.faraRupere get() = replace("CUI-ul", "CUI\u2011ul")
+
 @DslMarker annotation class Descriere
 @Descriere class Fel(val nod: Nod) {
     operator fun String.unaryPlus() { nod.copii += nerupt }
