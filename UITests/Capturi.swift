@@ -96,7 +96,7 @@ final class Capturi: XCTestCase {
         // Încă 5.000 lei cheltuiți ar scădea taxele cu 950 lei.
         scrie(a, "Mai cheltui, lei", "5000"); apare(el(a, "950,00 lei"), 5); captura("Taxe-jos"); for _ in 0..<4 { a.swipeDown() }
         let d = a.buttons["Declarația unică"].firstMatch; apasa(a, d); apare(a.navigationBars["Declarația unică"], 5); captura("Declaratie"); buton(a, "Venit brut").tap(); apare(el(a, "Copiat"), 5)
-        a.navigationBars.buttons.firstMatch.tap(); apasa(a, a.buttons["Termene"].firstMatch); apare(a.navigationBars["Termene"], 5); captura("Termene")
+        a.navigationBars.buttons.firstMatch.tap(); apasa(a, a.buttons["Termene"].firstMatch); apare(a.navigationBars["Termene"], 5); let d301 = buton(a, "TVA 65,52 lei"); _ = d301.waitForExistence(timeout: 3); la(a, d301); apare(d301, 5); captura("Termene")
     }
 
     /// Setările, împărțite pe ecrane, și căutarea din orice loc.
@@ -177,6 +177,22 @@ final class Capturi: XCTestCase {
     func testFacturaPDF() { verificaFactura("-factura-pdf", "Adauga-pdf") }
     func testFacturaPoza() { verificaFactura("-factura-poza", "Adauga-poza") }
 
+    /// Furnizorul a pus TVA pe factură: se citește singur, suma de plată devine un interval, iar în formular se poate alege și fără TVA-ul lui.
+    func testD301CuTVA() {
+        let a = porneste("-demo", "-factura-pdf"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40)
+        func tva() { let t = a.textFields["TVA pe factură, EUR"].firstMatch; _ = t.waitForExistence(timeout: 3); la(a, t); apare(t, 5); XCTAssertEqual(t.value as? String, "1,05") }
+        tva(); captura("Adauga-tva"); a.buttons["salveaza"].tap()
+        fila(a, "Acasă"); apasa(a, a.buttons["toate-termenele"].firstMatch); apare(a.navigationBars["Termene"], 5); apasa(a, buton(a, "D301")); apare(el(a, "între 71,19 și 72,24 lei"), 5); captura("D301-cu-tva")
+        apasa(a, buton(a, "Exemplu Ireland, Limited"))
+        func valoare(_ v: String) -> XCUIElement { a.buttons.matching(NSPredicate(format: "identifier == 'copiaza-Valoare în valută' AND label CONTAINS %@", v)).firstMatch }
+        apare(valoare("6,05"), 5); a.buttons["Fără TVA-ul lui"].firstMatch.tap(); apare(valoare("5,00"), 5)
+        // Cursul e cel dinaintea zilei facturii, nu cel din ziua ei.
+        let c = a.buttons["copiaza-Curs valutar"].firstMatch; _ = c.waitForExistence(timeout: 3); la(a, c); apare(c, 5); XCTAssertTrue(c.label.contains("5,3000"), c.label); captura("D301-fara-tva")
+        apasa(a, a.buttons["are-tva"].firstMatch); apasa(a, a.buttons["mesaj-anaf"].firstMatch); apare(el(a, "Copiat"), 5); captura("D301-mesaje")
+        // La modificare, valuta și TVA-ul sunt tot acolo.
+        a.navigationBars.buttons.firstMatch.tap(); fila(a, "Registru"); let r = buton(a, "Exemplu Ireland, Limited"); apare(r, 5); r.tap(); apasa(a, a.buttons["Modifică"].firstMatch); apare(a.navigationBars["Modifică plata"], 5); tva()
+    }
+
     func testModificaSiSterge() {
         let a = porneste("-demo"); fila(a, "Registru")
         let r = buton(a, "Petrol Vest SRL"); apare(r, 5); r.tap()
@@ -221,9 +237,16 @@ final class Capturi: XCTestCase {
     func testGhidTermene() {
         let a = porneste("-demo"); apasa(a, a.buttons["toate-termenele"].firstMatch); apare(a.navigationBars["Termene"], 5)
         apasa(a, buton(a, "D301")); apare(a.navigationBars["D301"], 5)
+        // Întâi suma și termenul, apoi căsuțele formularului, care se deschid și se copiază.
+        apare(el(a, "65,52 lei"), 5); XCTAssertTrue(el(a, "până pe 25 ianuarie").exists); captura("Termen")
+        apasa(a, buton(a, "Secțiunea 4 și 4.1")); let baza = a.buttons["copiaza-Bază de impozitare"].firstMatch; apasa(a, baza); apare(el(a, "Copiat"), 5); XCTAssertTrue(baza.label.contains("312"), baza.label); captura("D301-formular")
         // Pașii se bifează pe rând și rămân bifați.
-        apare(el(a, "0 din 4"), 5); a.buttons["pas-0"].firstMatch.tap(); apare(el(a, "1 din 4"), 5); captura("Termen")
-        a.navigationBars.buttons.firstMatch.tap(); apasa(a, buton(a, "D301")); apare(el(a, "1 din 4"), 5, "bifa pasului s-a pierdut"); a.navigationBars.buttons.firstMatch.tap()
+        func pas(_ t: String, _ m: String = "") -> XCUIElement { let p = a.buttons["pas-0"].firstMatch; _ = p.waitForExistence(timeout: 3); la(a, p); apare(el(a, t), 5, m); return p }
+        pas("0 din 4").tap(); apare(el(a, "1 din 4"), 5)
+        let trimite = el(a, "Trimite-mi valorile"); la(a, trimite); apare(trimite, 5); captura("D301-pasi")
+        apasa(a, a.buttons["cod-special"].firstMatch); let f700 = el(a, "Formularul 700"); _ = f700.waitForExistence(timeout: 3); la(a, f700); apare(f700, 5); captura("D301-cod-special"); XCTAssertFalse(a.buttons["are-tva"].exists)
+        a.navigationBars.buttons.firstMatch.tap(); apasa(a, buton(a, "D301")); _ = pas("1 din 4", "bifa pasului s-a pierdut"); a.navigationBars.buttons.firstMatch.tap()
+        apasa(a, buton(a, "D390")); apare(a.navigationBars["D390"], 5); apare(el(a, "Nu plătești nimic"), 5); apasa(a, a.buttons["furnizor-Abonament software"].firstMatch); let b390 = a.buttons["copiaza-Bază de impozitare"].firstMatch; _ = b390.waitForExistence(timeout: 3); la(a, b390); apare(b390, 5); XCTAssertTrue(b390.label.contains("312"), b390.label); captura("D390"); a.navigationBars.buttons.firstMatch.tap()
         apasa(a, buton(a, "Inventar")); let c = a.buttons["Completează și fă PDF-ul"].firstMatch; apasa(a, c)
         scrie(a, "Bancă, lei", "1234,56"); apare(el(a, "Nu se potrivește cu registrul"), 5); captura("Inventar")
         a.buttons["Salvează și fă PDF-ul"].firstMatch.tap(); let t = buton(a, "Trimite sau printează"); for _ in 0..<6 where !t.waitForExistence(timeout: 3) { a.swipeUp() }; XCTAssertTrue(t.exists)

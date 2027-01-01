@@ -30,8 +30,8 @@ extension Termen {
         switch fel {
         case .d212: return e.taxe(an: data.an - 1).map { $0.total > .zero ? "\($0.total.text) lei, prin SPV" : "Se depune prin SPV" } ?? fel.detaliu
         case .d301:
-            let l = lunaDeclarata, a = e.achizitiiExterne(an: l.an, luna: l.luna), tva = a.reduce(Bani.zero) { $0 + $1.suma }.procent(Praguri.cotaTVA).rotunjitLaLeu
-            return (a.count == 1 ? "\(a[0].explicatie), " : "") + "TVA \(tva.text) lei"
+            let l = lunaDeclarata, d = e.declaratiaTVA(an: l.an, luna: l.luna)
+            return (d.randuri.count == 1 ? "\(d.randuri[0].furnizor), " : "") + "TVA \(d.textSuma)"
         default: return fel.detaliu
         }
     }

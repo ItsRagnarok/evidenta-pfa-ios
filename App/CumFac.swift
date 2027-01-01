@@ -15,7 +15,10 @@ struct GrupaGhid: Identifiable { let titlu: String, subiecte: [Subiect]; var id:
 
 enum CumFac {
     private static let spv = LinkGhid(titlu: "Spațiul Privat Virtual (SPV)", adresa: "https://spv.anaf.ro")
-    private static func formular(_ n: String) -> LinkGhid { LinkGhid(titlu: "Formularul \(n) la ANAF", adresa: "https://static.anaf.ro/static/10/Anaf/Declaratii_R/\(n).html") }
+    private static func formular(_ n: String) -> LinkGhid { LinkGhid(titlu: "Formularul \(n) la ANAF", adresa: adresaFormular(n)) }
+
+    /// Serverul găsește PDF-ul de acum al formularului și trimite direct la el, pe static.anaf.ro.
+    static func adresaFormular(_ n: String) -> String { "https://tincont.electrofield.ro/api/formular/\(n)" }
 
     static let grupe: [GrupaGhid] = [
         GrupaGhid(titlu: "Zi de zi", subiecte: [
