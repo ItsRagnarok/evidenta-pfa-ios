@@ -44,7 +44,7 @@ final class Depozit {
         Temporare.goleste()
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments
-        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); return Depozit(evidenta: e, azi: Zi(2026, 12, 23), fisier: nil) }
+        if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); if a.contains("-facturi-straine") { e.cuFacturiStraine() }; return Depozit(evidenta: e, azi: Zi(2026, 12, 23), fisier: nil) }
         if a.contains("-gol") { return Depozit(evidenta: nil, azi: Zi(2026, 12, 23), fisier: nil) }
         // Contul, cu un server de probă și un dosar separat.
         if let s = Probe.argument("-server") {
@@ -244,11 +244,8 @@ final class Depozit {
         guard let r = evidenta?.registru else { return [] }
         return r.operatiuni.filter { $0.cereFactura && !r.esteStornata($0.id) && !areDocument($0.id) }
     }
-    /// Termenele care urmează, în ordine.
-    var termene: [Termen] {
-        guard let e = evidenta else { return [] }
-        return (e.termene(anVenit: azi.an - 1) + e.termene(anVenit: azi.an)).filter { $0.data >= azi }.sorted { $0.data < $1.data }
-    }
+    /// Termenele de arătat: întâi D301 și D390 trecute și nefăcute, apoi cele care urmează. Regula e în motor.
+    var termene: [Termen] { evidenta?.termeneDeAratat(azi: azi) ?? [] }
 
     /// Golește aplicația: documente, registru, contul Oblio, notificări și fișiere exportate rămase pe telefon.
     /// Dacă ceva nu se poate șterge, se oprește și registrul rămâne.
@@ -318,6 +315,12 @@ extension Evidenta {
         p(12, 17, "BON-7", "Petrol Vest SRL", 28_000, .auto); p(12, 19, "SW-1", "Abonament software", 31_240, .software, 100, .ue)
         i(12, 22, "MD-0048", "Studio Nord SRL", 650_000)
         return e
+    }
+    /// O factură din octombrie plătită în decembrie, una citită, în valută, și una scrisă de mână.
+    mutating func cuFacturiStraine() {
+        func p(_ z: Int, _ d: String, _ x: String, _ b: Int64, _ o: Origine, _ v: Valuta? = nil, _ f: Zi? = nil) { _ = try? plata(data: Zi(2026, 12, z), document: d, explicatie: x, suma: Bani(b), mod: .banca, categorie: .software, origine: o, valuta: v, dataFactura: f) }
+        p(21, "OCT-1", "Exemplu Octombrie", 100_000, .ue, nil, Zi(2026, 10, 20))
+        p(16, "EUR-1", "Exemplu Valuta", 51_000, .afaraUE, Valuta(suma: Bani(10_000), moneda: "EUR", curs: 51_000)); p(16, "LEI-1", "Exemplu Lei", 50_000, .afaraUE)
     }
 }
 #endif

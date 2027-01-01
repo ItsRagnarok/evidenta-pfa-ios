@@ -51,6 +51,7 @@ struct TaxeView: View {
     private func urmatorul(_ e: Evidenta) -> String {
         guard let x = deFacut(e) else { return "Toate sunt făcute" }
         let z = x.data.numar - depozit.azi.numar
+        if z < 0 { return "\(x.fel.scurt): termenul a trecut" }
         return "Următorul e \(z == 0 ? "azi" : z == 1 ? "mâine" : "peste \(zile(z))"), \(x.fel.scurt)"
     }
     private func salariu(_ r: ReguliFiscale, _ an: Int) -> some View {

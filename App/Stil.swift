@@ -72,6 +72,8 @@ struct RandSuma: View {
     let titlu: String, suma: String
     var detaliu: String?
     var tare = false
+    /// Valoarea nu e de scris sau de copiat, deci e mai ștearsă decât numele.
+    var stinsa = false
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
@@ -79,7 +81,7 @@ struct RandSuma: View {
                 if let detaliu { Text(detaliu).font(.footnote).foregroundStyle(Color.stins) }
             }
             Spacer(minLength: 12)
-            Text(suma).fontWeight(tare ? .bold : .semibold).monospacedDigit().multilineTextAlignment(.trailing)
+            Text(suma).fontWeight(tare ? .bold : .semibold).monospacedDigit().foregroundStyle(stinsa ? Color.stins : .scris).multilineTextAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
     }

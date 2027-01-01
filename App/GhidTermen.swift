@@ -18,7 +18,7 @@ struct GhidTermen: View {
                 if let fisa { GhidTVA(termen: termen, fisa: fisa, corecteaza: $corecteaza, eroare: $eroare) } else { obisnuit(e) }
             }
             .fondulListei()
-            .navigationTitle(termen.fel.scurt).navigationSubtitle(fisa?.antet ?? "Până pe \(termen.data.text), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(termen.fel.scurt).navigationSubtitle(fisa.map { z < 0 ? $0.luna : $0.antet } ?? "Până pe \(termen.data.text), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")").navigationBarTitleDisplayMode(.inline)
             .baraJos { ButonPlin(gata ? "Nu e făcut încă" : "Am făcut tot", gata ? "arrow.uturn.backward" : "checkmark", fel: gata ? .contur : .plin) { bifeaza(!gata) } }
             .alertaEroare($eroare)
             // Dacă după corectare nu mai e nimic de declarat, termenul a dispărut din listă.

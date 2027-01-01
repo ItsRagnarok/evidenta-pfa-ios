@@ -190,8 +190,8 @@ final class Capturi: XCTestCase {
         apasa(a, buton(a, "Exemplu Ireland, Limited"))
         func casuta(_ n: String, _ v: String, linie: UInt = #line) { let c = a.buttons["copiaza-\(n)"].firstMatch; vad(a, c, linie: linie); XCTAssertTrue(c.label.contains(v), c.label, line: linie) }
         // Până alegi, sumele care depind de alegere nu se pot copia.
-        casuta("Data document", "21/12/2026"); vad(a, el(a, "alege mai sus")); XCTAssertFalse(a.buttons["copiaza-Valoare în valută"].exists); captura("D301-de-ales")
-        let fara = a.buttons["Fără TVA-ul ei"].firstMatch; for _ in 0..<4 where !(fara.exists && fara.isHittable) { a.swipeDown(velocity: .slow) }; apare(fara, 5); fara.tap()
+        casuta("Data document", "21/12/2026"); XCTAssertTrue(el(a, "Alege după ce îți răspunde ANAF").exists); vad(a, el(a, "alege mai sus")); XCTAssertFalse(a.buttons["copiaza-Valoare în valută"].exists); captura("D301-de-ales")
+        let fara = a.buttons["Fără TVA-ul ei"].firstMatch; for _ in 0..<4 where !(fara.exists && fara.isHittable) { a.swipeDown(velocity: .slow) }; apare(fara, 5); fara.tap(); XCTAssertTrue(el(a, "Alege după ce îți răspunde ANAF").waitForNonExistence(timeout: 5))
         casuta("Valoare în valută", "5,00")
         // Cursul e cel dinaintea zilei facturii, nu cel din ziua ei.
         casuta("Curs valutar", "5,3000"); casuta("TVA datorat", "5,67"); captura("D301-fara-tva")
@@ -201,15 +201,47 @@ final class Capturi: XCTestCase {
         // Alegerea se vede și în listă, și în D390.
         a.navigationBars.buttons.firstMatch.tap(); apare(buton(a, "De plătit 71,19 lei"), 5); apasa(a, buton(a, "D390")); apare(a.navigationBars["D390"], 5); apasa(a, buton(a, "Exemplu Ireland, Limited")); casuta("Denumire", "Exemplu Ireland, Limited"); casuta("Bază de impozitare", "27"); captura("D390-fara-tva")
         // La modificare, valuta și TVA-ul sunt tot acolo.
-        a.navigationBars.buttons.firstMatch.tap(); fila(a, "Registru"); let r = buton(a, "Exemplu Ireland, Limited"); apare(r, 5); r.tap(); apasa(a, a.buttons["Modifică"].firstMatch); apare(a.navigationBars["Modifică plata"], 5); tva()
+        a.navigationBars.buttons.firstMatch.tap(); fila(a, "Registru"); let r = buton(a, "Exemplu Ireland, Limited"); apare(r, 5); r.tap(); apasa(a, a.buttons["Modifică"].firstMatch); apare(a.navigationBars["Modifică plata"], 5); apare(el(a, "Pe factură sunt 6,05 EUR."), 5); tva()
+    }
+
+    /// Factura din octombrie plătită în decembrie: termenele ei au trecut, dar stau primele până le bifezi.
+    func testTermenTrecut() {
+        let a = porneste("-demo", "-facturi-straine"); fila(a, "Taxe"); let t = a.buttons["Termene"].firstMatch; vad(a, t); XCTAssertTrue(t.label.contains("D301: termenul a trecut"), t.label)
+        fila(a, "Acasă"); let acasa = buton(a, "A trecut. De plătit 210 lei"); vad(a, acasa); captura("Acasa-termen-trecut"); apasa(a, a.buttons["toate-termenele"].firstMatch); apare(a.navigationBars["Termene"], 5)
+        let r = buton(a, "De plătit 210 lei"); apare(r, 5); XCTAssertTrue(r.label.contains("a trecut"), r.label); XCTAssertLessThan(r.frame.minY, buton(a, "Inventar").frame.minY); captura("Termene-trecute")
+        apasa(a, r); apare(a.navigationBars["D301"], 5); apare(el(a, "Termenul a trecut. Depune cât mai repede."), 5); XCTAssertTrue(el(a, "termenul a fost 25 noiembrie").exists); captura("D301-trecut")
+        let g = a.buttons["Am făcut tot"]; apare(g, 5); g.tap(); apare(a.buttons["Nu e făcut încă"], 5); a.navigationBars.buttons.firstMatch.tap(); apare(a.navigationBars["Termene"], 5)
+        XCTAssertTrue(r.waitForNonExistence(timeout: 5)); let d390 = buton(a, "D390"); apare(d390, 5); XCTAssertTrue(d390.label.contains("a trecut"), d390.label)
+    }
+
+    /// Alege o zi din luna arătată de calendarul unui câmp de dată.
+    private func ziua(_ a: XCUIApplication, _ camp: String, _ zi: String, linie: UInt = #line) {
+        apasa(a, a.descendants(matching: .any)[camp].firstMatch, linie: linie); let z = a.buttons.matching(NSPredicate(format: "label CONTAINS %@", zi)).firstMatch; apare(z, 5, zi, linie: linie); z.tap()
+        let afara = a.buttons["PopoverDismissRegion"].firstMatch; if afara.exists { afara.tap() } else { a.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.02)).tap() }
+    }
+    /// Când corectezi ziua plății, data facturii rămâne pe loc dacă factura a fost citită, în valută; altfel merge după plată.
+    func testCorecteazaZiuaPlatii() {
+        let a = porneste("-demo", "-facturi-straine"); fila(a, "Registru")
+        for (nume, ramane) in [("Exemplu Valuta", true), ("Exemplu Lei", false)] {
+            apasa(a, buton(a, nume)); apasa(a, a.buttons["Modifică"].firstMatch); apare(a.navigationBars["Modifică plata"], 5)
+            ziua(a, "data-platii", "10 decembrie"); captura("Modifica-ziua-\(ramane ? "valuta" : "lei")"); a.buttons["salveaza"].tap()
+            XCTAssertTrue(a.navigationBars["Modifică plata"].waitForNonExistence(timeout: 15)); apare(el(a, "prin bancă, 10 decembrie"), 5)
+            let f = el(a, "Data facturii"); if ramane { apare(f, 5); XCTAssertTrue(f.label.contains("16 decembrie 2026"), f.label) } else { XCTAssertFalse(f.exists) }
+            a.buttons["Închide"].firstMatch.tap(); XCTAssertTrue(a.buttons["Închide"].firstMatch.waitForNonExistence(timeout: 5))
+        }
     }
 
     /// O sumă care nu seamănă cu factura e anunțată, iar un produs din străinătate nu intră în D301.
     func testProdusDinStrainatate() {
         let a = porneste("-demo", "-factura-pdf"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40)
         let s = a.textFields["Suma, lei"].firstMatch; s.prinde(); s.typeText("330"); XCTAssertEqual(s.value as? String, "330"); apare(el(a, "Suma în lei nu seamănă"), 5); captura("Adauga-alta-suma")
-        apasa(a, a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Categorie'")).firstMatch); let c = a.buttons["Echipament"].firstMatch; apare(c, 5); c.tap()
-        vad(a, el(a, "La produse din străinătate regula e alta")); XCTAssertFalse(a.textFields["TVA pe factură, EUR"].exists); captura("Adauga-produs"); a.buttons["salveaza"].tap()
+        // Avertismentul stă chiar sub sumă, înaintea cursului.
+        XCTAssertLessThan(a.staticTexts["avertisment-curs"].firstMatch.frame.minY, a.staticTexts["curs"].firstMatch.frame.minY)
+        func categoria(_ n: String) { apasa(a, a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Categorie'")).firstMatch); let c = a.buttons[n].firstMatch; apare(c, 5); c.tap() }
+        // La produs câmpurile facturii dispar, dar ce era scris revine odată cu categoria.
+        categoria("Echipament"); vad(a, el(a, "La produse din străinătate regula e alta")); XCTAssertFalse(a.textFields["TVA pe factură, EUR"].exists); categoria("Software și abonamente"); let t = a.textFields["TVA pe factură, EUR"].firstMatch; vad(a, t); XCTAssertEqual(t.value as? String, "1,05")
+        for _ in 0..<6 where !el(a, "Software și abonamente").isHittable { a.swipeDown(velocity: .slow) }; categoria("Echipament")
+        vad(a, el(a, "La produse din străinătate regula e alta")); XCTAssertFalse(a.textFields["TVA pe factură, EUR"].exists); XCTAssertFalse(a.descendants(matching: .any)["data-facturii"].firstMatch.exists); captura("Adauga-produs"); a.buttons["salveaza"].tap()
         fila(a, "Registru"); let r = buton(a, "Exemplu Ireland, Limited"); apare(r, 5); XCTAssertTrue(r.label.contains("330,00"), r.label); XCTAssertFalse(r.label.contains("D301"), r.label)
     }
 
@@ -265,6 +297,8 @@ final class Capturi: XCTestCase {
         // Pașii se bifează pe rând și rămân bifați.
         func pas(_ t: String, _ m: String = "") -> XCUIElement { let p = a.buttons["pas-0"].firstMatch; _ = p.waitForExistence(timeout: 3); la(a, p); apare(el(a, t), 5, m); return p }
         pas("0 din 4").tap(); apare(el(a, "1 din 4"), 5)
+        // Lista cu IBAN-uri e o pagină obișnuită, deci are rândul ei și pe telefon.
+        let iban = a.descendants(matching: .any)["coduri-iban"].firstMatch; vad(a, iban); XCTAssertTrue(iban.label.contains("Coduri IBAN"), iban.label)
         let trimite = a.descendants(matching: .any)["trimite-email"].firstMatch; _ = trimite.waitForExistence(timeout: 3); la(a, trimite); apare(trimite, 5); captura("D301-pasi")
         apasa(a, a.buttons["cod"].firstMatch); let f700 = el(a, "Descarcă formularul 700"); _ = f700.waitForExistence(timeout: 3); la(a, f700); apare(f700, 5); XCTAssertTrue(el(a, "Nu aștepta codul").exists); captura("D301-cod-special"); XCTAssertFalse(a.buttons["tva"].exists)
         a.navigationBars.buttons.firstMatch.tap(); apasa(a, buton(a, "D301")); _ = pas("1 din 4", "bifa pasului s-a pierdut"); a.navigationBars.buttons.firstMatch.tap()
@@ -390,6 +424,14 @@ final class Capturi: XCTestCase {
         apare(el(a, "Abia am început"), 5); captura("CumFac")
         let s = a.searchFields.firstMatch; s.prinde(); s.typeText("casă de marcat")
         apare(el(a, "Abia am început"), 5); XCTAssertFalse(el(a, "Emit o factură").exists); buton(a, "Abia am început").tap(); apare(el(a, "În primele zile"), 5); captura("Subiect")
+    }
+
+    /// Subiectele cu formulare ANAF au butonul de trimis pe calculator; celelalte nu.
+    func testCumFacCuFormulare() {
+        let a = porneste("-demo"); apasa(a, a.buttons["toate-termenele"].firstMatch); apasa(a, a.buttons["cum-fac"].firstMatch)
+        apasa(a, buton(a, "Cumpăr din străinătate")); apare(el(a, "Ai cumpărat deja? Depui D301 și fără el."), 5); vad(a, a.descendants(matching: .any)["trimite-email"].firstMatch); captura("Subiect-strain"); a.navigationBars.buttons.firstMatch.tap()
+        apasa(a, buton(a, "Mă apropii de plafonul de TVA")); vad(a, a.descendants(matching: .any)["trimite-email"].firstMatch); a.navigationBars.buttons.firstMatch.tap()
+        apasa(a, buton(a, "Am greșit ceva")); apare(el(a, "Imediat ce observi"), 5); XCTAssertFalse(a.descendants(matching: .any)["trimite-email"].exists)
     }
 
     /// Închiderea lunii: se vede ce lipsește, iar după ea luna nu se mai schimbă.

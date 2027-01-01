@@ -16,10 +16,11 @@ struct GhidTVA: View {
     var body: some View {
         Section { cartela }
         Group {
-            Section("Ce scrii în formular") { ForEach(fisa.randuri) { rand($0) } }
+            Section(TexteTVA.ceScrii) { ForEach(fisa.randuri) { rand($0) } }
             PasiBifati(cheie: termen.cheie, pasi: fisa.pasi, titlu: "Cum depui", eroare: $eroare)
-            // Formularul ANAF nu merge pe telefon, deci linkurile lui pleacă doar în text.
             Section {
+                // Plata se face și de pe telefon, iar lista e o pagină obișnuită. Formularul ANAF nu merge aici, deci linkurile lui pleacă doar în text.
+                if fisa.titluSuma != nil { Link(destination: URL(string: TexteTVA.coduriIBAN)!) { Rand("Coduri IBAN", "Contul de TVA al trezoreriei tale", simbol: "building.columns", sageata: true) }.accessibilityIdentifier("coduri-iban") }
                 ShareLink(item: fisa.rezumat(adresa: CumFac.adresaFormular), subject: Text(fisa.subiect)) { Rand("Trimite-mi pe email", "Valorile, pașii și linkurile, pentru calculator", simbol: "paperplane", sageata: true) }.accessibilityIdentifier("trimite-email")
             }
             Section { ForEach(fisa.cartele) { pliata($0) } }
@@ -29,6 +30,8 @@ struct GhidTVA: View {
     // MARK: Cât plătești
     private var cartela: some View {
         VStack(alignment: .leading, spacing: 3) {
+            // După termen antetul nu mai încape în bara de sus.
+            if termen.data < depozit.azi { Text(fisa.antet).font(.subheadline.weight(.semibold)).padding(.bottom, 5) }
             if let t = fisa.titluSuma { Text(t).font(.headline) }
             Text(fisa.suma).font(.system(size: 32 * min(scara, 1.3), weight: .heavy)).monospacedDigit().minimumScaleFactor(0.6)
             Text(fisa.termen).font(.body.weight(.semibold))
@@ -48,7 +51,7 @@ struct GhidTVA: View {
             if let t = r.explicatie { Text(t).font(.subheadline).foregroundStyle(Color.stins) }
             ForEach(r.casute) { c in
                 if c.seCopiaza { RandCopiat(c.nume, c.valoare, c.explicatie, cheie: "\(r.cheie)-\(c.nume)", $copiat) }
-                else { RandSuma(titlu: c.nume, suma: c.valoare, detaliu: c.explicatie).foregroundStyle(Color.stins) }
+                else { RandSuma(titlu: c.nume, suma: c.valoare, detaliu: c.explicatie, stinsa: true) }
             }
             if let o = r.deCorectat.flatMap({ id in depozit.evidenta?.registru.operatiuni.first { $0.id == id } }) {
                 Button("Corectează plata", systemImage: "pencil") { corecteaza = o }.fontWeight(.semibold).accessibilityIdentifier("corecteaza-plata")
@@ -58,7 +61,7 @@ struct GhidTVA: View {
     /// Cât omul nu a ales, niciuna dintre variante nu e apăsată.
     private func alegere(_ r: RandFisa) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(TexteTVA.alege).font(.subheadline).foregroundStyle(Color.scris)
+            if r.tvaInBaza == nil { Text(TexteTVA.alege).font(.subheadline).foregroundStyle(Color.scris) }
             Picker("Suma din formular", selection: Binding<Bool?>(get: { r.tvaInBaza }, set: { if let x = $0 { alege(r, x) } })) {
                 Text(TexteTVA.toataFactura).tag(Bool?.some(true)); Text(TexteTVA.faraTVA).tag(Bool?.some(false))
             }.pickerStyle(.segmented)
