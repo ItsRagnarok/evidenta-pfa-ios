@@ -25,7 +25,9 @@ final class Capturi: XCTestCase {
         var inainte = CGFloat.infinity
         for _ in 0..<12 {
             let t = a.keyboards.firstMatch, acum = e.exists ? e.frame.minY : .infinity
-            if e.exists, e.isHittable, !t.exists || e.frame.maxY < t.frame.minY - 60 || abs(acum - inainte) < 2 { return }
+            // Barele de jos plutesc peste listă: un rând de sub ele pare că se poate apăsa, dar atingerea o ia bara.
+            let liber = t.exists ? e.exists && e.frame.maxY < t.frame.minY - 60 : e.exists && e.frame.midY < a.frame.height * 0.8
+            if e.exists, e.isHittable, liber || abs(acum - inainte) < 2 { return }
             inainte = acum
             if t.exists { a.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.45)).press(forDuration: 0.05, thenDragTo: a.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.28))) } else { a.swipeUp(velocity: .slow) }
             usleep(300_000)
@@ -37,7 +39,7 @@ final class Capturi: XCTestCase {
     }
     private func fila(_ a: XCUIApplication, _ n: String, linie: UInt = #line) { let b = a.tabBars.buttons[n]; apare(b, 60, n, linie: linie); b.tap() }
     /// Butonul din mijlocul barei, apoi ce s-a cerut din „Ce adaugi?”. Fila de dinainte rămâne aleasă.
-    private func adauga(_ a: XCUIApplication, _ ce: String, linie: UInt = #line) { fila(a, "Adaugă", linie: linie); let b = a.buttons["ce-\(ce)"].firstMatch; apare(b, 10, ce, linie: linie); b.tap() }
+    private func adauga(_ a: XCUIApplication, _ ce: String, linie: UInt = #line) { fila(a, "Adaugă", linie: linie); let b = a.buttons["ce-\(ce)"].firstMatch; if !b.waitForExistence(timeout: 6) { fila(a, "Adaugă", linie: linie) }; apare(b, 10, ce, linie: linie); b.tap() }
     private func scrie(_ a: XCUIApplication, _ c: String, _ t: String, linie: UInt = #line) { let x = a.textFields[c].firstMatch; _ = x.waitForExistence(timeout: 3); la(a, x); apare(x, 5, c, linie: linie); x.prinde(); x.typeText(t) }
     private func setari(_ a: XCUIApplication, linie: UInt = #line) { let b = a.buttons["Setări"].firstMatch; apare(b, 60, "Setări", linie: linie); b.tap(); apare(a.navigationBars["Setări"], linie: linie) }
     /// Pornirea fără cont: numele, forma și impozitarea.

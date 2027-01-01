@@ -53,7 +53,7 @@ apasa("Număr", exact=True, sub=26); scrie("BON-7"); adb("shell", "input", "keye
 # După salvare, registrul se deschide pe luna bonului, chiar dacă nu e luna de azi.
 apasa("Registru", exact=True); gaseste("PETROL VEST"); apasa("Acasă", exact=True)
 # Oprită de tot și pornită din nou: datele sunt pe telefon. Registrul pornește de la luna de azi, iar bonul poate fi din cea dinainte.
-adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-W", "-n", f"{APP}/ro.evidentapfa.app.MainActivity"); apasa("Registru", exact=True); gaseste("lună deschisă")
+adb("shell", "am", "force-stop", APP); adb("shell", "am", "start", "-W", "-n", f"{APP}/ro.evidentapfa.app.MainActivity"); gaseste("încasați în"); time.sleep(2); apasa("Registru", exact=True); gaseste("lună deschisă")
 if not any("PETROL VEST" in n[0] or "PETROL VEST" in n[1] for n in ecran()): apasa("Luna precedentă", exact=True)
 gaseste("PETROL VEST"); poza("l4-registru")
 apasa("PETROL VEST"); gaseste("Se scade"); poza("l5-fisa"); adb("shell", "input", "keyevent", "4"); time.sleep(1)
