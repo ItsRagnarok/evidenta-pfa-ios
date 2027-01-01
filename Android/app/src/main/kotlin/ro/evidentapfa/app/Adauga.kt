@@ -235,8 +235,9 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
         if (pr != null && f.plata) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch { try { d.cont.api("POST", "/primite/${pr.id}", corp("stare" to "folosita")) } catch (_: java.io.IOException) { } }
         // Încasarea e în registru; acum se trece și pe factura ei. Dacă nu merge, omul află, iar plata așteaptă pe factură.
         val fa = f.factura
-        if (!f.plata && fa != null && f.esteVenit && f.bani <= fa.rest && f.document.trim() == fa.document) lucru.launch { trimite = true; val m = withContext(NonCancellable) { d.marcheaza(listOf(IncasareOblio(fa.serie, fa.numar, f.data, f.bani, f.mod, fa.document))) }; if (m == null) nav.popBackStack() else { f.suma = ""; f.document = ""; f.explicatie = ""; ramas = m; trimite = false } }
-        else nav.popBackStack()
+        if (!f.plata && fa != null && f.esteVenit && f.bani <= fa.rest && f.document.trim() == fa.document) lucru.launch { trimite = true; val m = withContext(NonCancellable) { d.marcheaza(listOf(IncasareOblio(fa.serie, fa.numar, f.data, f.bani, f.mod, fa.document))) }; if (m == null) nav.sari("registru") else { f.suma = ""; f.document = ""; f.explicatie = ""; ramas = m; trimite = false } }
+        // O operațiune nouă se vede imediat în registru. La modificare și la facturile din SPV rămâi unde erai.
+        else if (veche == null && pr == null) nav.sari("registru") else nav.popBackStack()
     }
     ramas?.let { m -> Mesaj(m) { ramas = null; nav.popBackStack() } }
     val dublura = f.document.isNotEmpty() && e.registru.operatiuni.any { it.id != veche?.id && it.document == f.document && it.storneaza == null && !e.registru.esteStornata(it.id) }

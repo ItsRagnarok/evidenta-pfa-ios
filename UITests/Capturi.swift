@@ -41,7 +41,7 @@ final class Capturi: XCTestCase {
     /// Butonul din mijlocul barei, apoi ce s-a cerut din „Ce adaugi?”. Fila de dinainte rămâne aleasă.
     private func adauga(_ a: XCUIApplication, _ ce: String, linie: UInt = #line) { fila(a, "Adaugă", linie: linie); let b = a.buttons["ce-\(ce)"].firstMatch; if !b.waitForExistence(timeout: 6) { fila(a, "Adaugă", linie: linie) }; apare(b, 10, ce, linie: linie); b.tap() }
     private func scrie(_ a: XCUIApplication, _ c: String, _ t: String, linie: UInt = #line) { let x = a.textFields[c].firstMatch; _ = x.waitForExistence(timeout: 3); la(a, x); apare(x, 5, c, linie: linie); x.prinde(); x.typeText(t) }
-    private func setari(_ a: XCUIApplication, linie: UInt = #line) { let b = a.buttons["Setări"].firstMatch; apare(b, 60, "Setări", linie: linie); b.tap(); apare(a.navigationBars["Setări"], linie: linie) }
+    private func setari(_ a: XCUIApplication, linie: UInt = #line) { let b = a.buttons["Setări"].firstMatch; if !b.waitForExistence(timeout: 5) { fila(a, "Acasă", linie: linie) }; apare(b, 60, "Setări", linie: linie); b.tap(); apare(a.navigationBars["Setări"], linie: linie) }
     /// Pornirea fără cont: numele, forma și impozitarea.
     private func pornire(_ nume: String, _ capturi: Bool = false) -> XCUIApplication {
         let a = porneste("-gol"), n = a.textFields["nume"]; apare(n, 60); n.prinde(); n.typeText(nume)
@@ -177,6 +177,11 @@ final class Capturi: XCTestCase {
         r.tap(); apare(el(a, "32,36 lei, integral"), 5); XCTAssertTrue(el(a, "21 decembrie").exists)
     }
     func testFacturaPDF() { verificaFactura("-factura-pdf", "Adauga-pdf") }
+    /// Pe 1 ianuarie pui o factură din decembrie: registrul se deschide singur pe decembrie, cu plata la vedere.
+    func testPlataDinLunaTrecuta() {
+        let a = porneste("-demo", "-factura-pdf", "-anul-nou"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40); a.buttons["salveaza"].tap()
+        apare(a.navigationBars["Registru"], 10); apare(buton(a, "Exemplu Ireland, Limited"), 5); XCTAssertTrue(el(a, "Decembrie 2026").exists); captura("Registru-luna-platii")
+    }
     func testFacturaPoza() { verificaFactura("-factura-poza", "Adauga-poza") }
 
     /// Coboară până la element și cere să fie acolo.
