@@ -118,3 +118,4 @@ dialog{border-radius:22px;padding:28px;width:min(520px,calc(100vw - 32px));backg
 .campuri:has(.data-rea){align-items:start}.data-rea{display:block;margin-top:6px;font-size:14px;line-height:1.35;font-weight:600;color:var(--atent)}.campuri>.trecere5{padding:0;color:var(--sters);font-size:14.5px;line-height:1.45}
 /* Documentele rămase după o copie restaurată */
 .ramase5{margin:0 20px 20px;padding:16px 18px;border-radius:14px;background:var(--card2)}.ramase5>p{margin:3px 0 8px;color:var(--sters)}.ramase5>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0}.ramase5>div>span{flex:1 1 110px}@media(max-width:860px){.ramase5{margin:0 18px 18px}.ramase5>div>span{flex-basis:100%}}
+.impartit .partea5{flex-basis:100%;font-size:15px!important}.atent.venit5{margin:0;flex-wrap:wrap;align-items:center}.venit5>div{flex:1;min-width:min(220px,100%)}.venit5 b,.venit5 div>span{display:block}.venit5 .bt.s{width:auto;height:auto;margin:0}

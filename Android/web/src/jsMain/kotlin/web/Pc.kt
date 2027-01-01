@@ -71,7 +71,7 @@ fun Fel.zona(titlu: String, text: String, buton: String, accept: String, clasa: 
 fun ataseaza(id: Int, f: File) = S.fa {
     val b = try { window.asDynamic().tincontPregateste(f).unsafeCast<Promise<Blob>>().await() } catch (_: Throwable) { throw EroareCuMesaj("Documentul nu poate fi deschis. Alege un PDF fără parolă sau o poză JPG ori PNG.") }
     if (b.size.toDouble() > 5_000_000) throw EroareCuMesaj("Documentul are peste 5 MB. Micșorează PDF-ul sau alege o poză a lui.")
-    S.trimiteDocument(id, b); S.spune("Factura e atașată")
+    S.trimiteDocument(id, b); S.spune(if (S.evidenta?.registru?.cu(id)?.cereFactura == true) "Factura e atașată" else "Documentul e atașat")
 }
 private val ZILE = listOf("Duminică", "Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă")
 fun ziuaSaptamanii(z: Zi) = ZILE[kotlin.js.Date(z.an, z.luna - 1, z.zi).getDay()]
@@ -82,6 +82,7 @@ val Evidenta.areReal get() = (S.azi.an - 1..S.azi.an).any { regim(it) == Regim.r
 fun taxeleCu(e: Evidenta, an: Int, inPlus: Bani): Bani? { val r = ReguliFiscale.pentru(an) ?: return null; if (e.regim(an) != Regim.real) return null
     return CalculTaxe.sistemReal((e.situatie(an).venitNet - inPlus).procent(e.cota), r, e.pierderi, e.persoana.copy(salarii = e.salarii(an))).total }
 
+private external fun encodeURIComponent(s: String): String
 /** Căutarea din orice ecran, cu Ctrl K. */
 object Cautare {
     var deschisa = false; private set
@@ -89,10 +90,27 @@ object Cautare {
     private var facturi: List<DocumentFactura>? = null; private var clienti: List<ParteFactura>? = null
     private class R(val simbol: String, val titlu: String, val detaliu: String, val suma: String, val ruta: String)
     fun deschide() { if (S.evidenta == null || S.previzualizare) return; deschisa = true; text = ""; ales = 0; deseneaza()
-        if (S.facturare?.gata != false) S.lucru.launch { val cont = S.cont?.id; try { if (S.facturare == null) S.iaFacturare(); if (S.facturare?.gata == true) { val f = DocumentFactura.lista(Server.brut("GET", "/facturi").text().await()).first; val c = clientii(); if (S.cont?.id == cont) { facturi = f; clienti = c; deseneaza() } } } catch (_: Throwable) { } } }
+        if (S.facturare?.gata != false) S.lucru.launch { ia(S.cont?.id, ++cerere) } }
+    private suspend fun ia(cont: String?, eu: Int) { fun ale() = eu == cerere && S.cont?.id == cont && deschisa
+        vin = true; toate = true
+        try {
+            if (S.facturare == null) S.iaFacturare(); if (S.facturare?.gata != true) return
+            val c = clientii(); if (!ale()) return
+            clienti = c; deseneaza()
+            // Serverul dă câte o sută. Se iau și cele mai vechi, cel mult ultima mie, iar ce a venit se caută deja.
+            val l = mutableListOf<DocumentFactura>(); var dupa: String? = null
+            do {
+                val (f, d) = DocumentFactura.lista(Server.brut("GET", "/facturi" + (dupa?.let { "?dupa=${encodeURIComponent(it)}" } ?: "")).text().await()); if (!ale()) return
+                l += f; dupa = d; if (l.size > facturi.orEmpty().size) { facturi = l.toList(); deseneaza() }
+            } while (dupa != null && f.isNotEmpty() && l.size < 1_000)
+            facturi = l; toate = dupa == null
+        } catch (_: Throwable) { if (ale()) toate = false } finally { if (eu == cerere) { vin = false; deseneaza() } }
+    }
+    /** Cât vin paginile mai vechi, și dacă au venit toate. */
+    private var vin = false; private var toate = true; private var cerere = 0
     fun inchide() { deschisa = false; deseneaza() }
     /** La ieșirea din cont nu rămâne nimic din facturile și clienții lui. */
-    fun uita() { deschisa = false; text = ""; ales = 0; facturi = null; clienti = null }
+    fun uita() { cerere++; vin = false; deschisa = false; text = ""; ales = 0; facturi = null; clienti = null }
     private fun gasite(): List<Pair<String, List<R>>> {
         val c = text.trim().simplificat; if (c.length < 2) return listOf("Mergi la" to ECRANE.take(6))
         fun are(vararg s: String) = s.any { c in it.simplificat }
@@ -100,8 +118,8 @@ object Cautare {
         fun scrise(b: Bani) = arrayOf(b.text, b.text.replace(".", ""))
         val e = S.evidenta ?: return emptyList()
         return listOf(
-            "Facturi" to facturi.orEmpty().filter { are(it.document, it.client, *scrise(Bani(it.total))) }.take(4).map { R("description", "${it.document}, ${it.client}", it.eticheta(S.azi) ?: it.numeTip, Bani(it.total).text, "doc/${it.id}") },
-            "Clienți" to clienti.orEmpty().filter { are(it.nume, it.cui) }.take(3).map { R("account_circle", it.nume, it.detaliu, "", "clientf/${it.id}") },
+            "Facturi" to facturi.orEmpty().filter { are(it.document, it.client, *scrise(Bani(it.total))) }.take(4).map { R("description", "${it.document}, ${it.client}", it.eticheta(S.azi) ?: it.numeTip, Bani(it.total).text, "doc/${it.id}") } + S.deIncasat.filter { !it.id.startsWith("tc-") && are(it.document, it.client, *scrise(it.rest)) }.take(4).map { R("description", "${it.document}, ${it.client}", "De încasat, din Oblio", it.rest.text, "factura/${it.id}") },
+            "Clienți" to clienti.orEmpty().filter { are(it.nume, it.cui, it.oras) }.take(3).map { R("account_circle", it.nume, it.detaliu, "", "clientf/${it.id}") },
             "Registru" to e.registru.operatiuni.asReversed().filter { are(it.explicatie, it.document, *scrise(it.suma)) }.take(4).map { R(if (it.fel.esteIncasare) "download" else "payments", it.explicatie, "${it.data.text}, ${it.document}", (if (it.fel.esteIncasare == (it.suma > Bani.zero)) "+" else "−") + it.suma.abs.text, "registru/${it.data.an * 12 + it.data.luna - 1}/${it.id}") },
             "Cum fac?" to CumFac.grupe.flatMap { it.subiecte }.filter { (e.areReal || !it.doarReal) && it.contine(text) }.take(3).map { R(it.simbolul, it.titlu, it.cand, "", "subiect/${it.id}") },
             "Mergi la" to ECRANE.filter { are(it.titlu, it.detaliu) }.take(4),
@@ -121,7 +139,7 @@ object Cautare {
         div("rezultate") {
             var i = 0
             for ((t, l) in g) { t("h2", null, t); for (r in l) { val k = i++; e("button", if (k == ales) "ales" else null, "type" to "button") { simbol(r.simbol); div { t("b", null, r.titlu); if (r.detaliu.isNotEmpty()) t("small", null, r.detaliu) }; if (r.suma.isNotEmpty()) t("b", "nr2", r.suma); apasa { mergi(r) } } } }
-            if (tot.isEmpty()) t("p", null, "Nimic găsit pentru „${text.trim()}”.")
+            if (tot.isEmpty()) t("p", null, if (vin) "Caut și în facturile mai vechi…" else "Nimic găsit pentru „${text.trim()}”. Încearcă alt nume sau altă sumă." + if (toate) "" else " Facturile mai vechi nu au venit toate; le găsești în Facturi.")
         }
     }
     fun asculta() = document.addEventListener("keydown", { x -> val k = x as KeyboardEvent; if ((k.ctrlKey || k.metaKey) && k.key.lowercase() == "k" && S.pornita && S.acces && document.querySelector("dialog[open]") == null) { k.preventDefault(); deschide() } })

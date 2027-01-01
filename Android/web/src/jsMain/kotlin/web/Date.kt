@@ -77,7 +77,11 @@ object S {
     var eroareCitire: String? = null
     var dialog: Dialog? = null
     var mesaj: String? = null
-    var firmaOblio: FirmaOblio? = null
+    var firmaOblio: FirmaOblio? = null; set(v) { field = v; if (v != null) firmaStiuta = true }
+    /** Am aflat dacă omul are Oblio legat. */ private var firmaStiuta = false
+    /** Cât lista facturilor nu a venit, zero netrimise înseamnă doar că nu știm. */
+    val facturiNestiute get() = !previzualizare && (proprii == null || !firmaStiuta || firmaOblio != null && facturi == null)
+    suspend fun aduFacturile() { if (proprii == null) { iaFacturare(); reiaProprii() }; if (!firmaStiuta) iaFirmaOblio(); if (firmaOblio != null && facturi == null) reiaFacturi() }
     var noiOblio: ImportOblio? = null
     /** Facturile din Oblio, așa cum au venit ultima oară; null până la prima citire. */
     var facturi: List<FacturaOblio>? = null
@@ -169,15 +173,27 @@ object S {
     private suspend fun curataCopiile() { if (!acces || eroareCitire != null) return
         val sterse = mutableListOf<Operatiune>(); for (o in evidenta?.copiiDeSters { it in documente }.orEmpty()) { try { sterge(o.id) } catch (x: Throwable) { console.error(x); break }; sterse += o }
         if (sterse.isNotEmpty()) eroare = textCopii(sterse) }
-    /** redeschide: din Verificare se corectează și o lună închisă, după ce omul a fost întrebat. */
+    /** redeschide: din Verificare se corectează și o lună închisă, după ce omul a fost întrebat. Atunci documentul trece la cea care rămâne, dacă ea nu are. */
     suspend fun sterge(id: Int, redeschide: Boolean = false) {
+        val la = if (redeschide) primesteDocumentul(id) else null; val b = la?.let { document(id) }
         schimba { if (redeschide) it.repara(Reparatie.Sterge(id)) else it.sterge(id) }
+        // Dacă mutarea nu merge, documentul rămâne în cont și se vede la Copie de siguranță.
+        if (la != null && b != null) trimiteDocument(la, b)
         if (id in documente) try { stergeDocument(id) } catch (_: Refuz) { }
+    }
+    /** Aceeași operațiune, rămasă în registru fără document, dacă cea ștearsă are unul. */
+    fun primesteDocumentul(sters: Int): Int? { val r = evidenta?.registru ?: return null; val o = r.cu(sters) ?: return null; if (sters !in documente) return null
+        return r.dublura(!o.fel.esteIncasare, o.document, o.explicatie, o.suma, o.data, sters, o.valuta?.takeIf { it.eBuna }?.let { it.suma to it.moneda })?.takeIf { it.fel != Dublura.Fel.altaSuma }?.operatiune?.id?.takeIf { it !in documente } }
+    /** Face importul și spune câte operațiuni au intrat și pe ce zile, cu cea mai nouă dintre ele; null dacă erau toate deja acolo. */
+    suspend fun adu(una: String, multe: String, f: (Evidenta) -> Evidenta): Pair<String, Operatiune>? {
+        var inainte = emptySet<Int>(); schimba { v -> inainte = v.registru.operatiuni.map { it.id }.toSet(); f(v) }
+        val noi = evidenta!!.registru.operatiuni.filter { it.id !in inainte }.ifEmpty { return null }
+        return "Am adăugat ${numarat(noi.size, una, multe)}, ${interval(noi.minOf { it.data }, noi.maxOf { it.data })}" to noi.maxWithOrNull(compareBy({ it.data }, { it.id }))!!
     }
     suspend fun stergeDocument(id: Int) { documente = documente - id; amprente = amprente - id; Server.brut("DELETE", "/documente/$id") }
 
     // Oblio
-    suspend fun iaFirmaOblio() { firmaOblio = Server.cere("GET", "/oblio")["firma"]?.let { it as? JsonObject }?.let { FirmaOblio(it.text("cif"), it.text("company")) } }
+    suspend fun iaFirmaOblio() { firmaOblio = Server.cere("GET", "/oblio")["firma"]?.let { it as? JsonObject }?.let { FirmaOblio(it.text("cif"), it.text("company")) }; firmaStiuta = true }
     suspend fun facturiOblio(an: Int): List<FacturaOblio> {
         val toate = mutableListOf<FacturaOblio>()
         while (true) {
@@ -189,7 +205,7 @@ object S {
             delay(700)
         }
     }
-    fun uitaOblio() { firmaOblio = null; noiOblio = null; facturi = null; netrimiseOblio = emptyList(); ultimaOblio = 0 }
+    fun uitaOblio() { firmaOblio = null; firmaStiuta = false; noiOblio = null; facturi = null; netrimiseOblio = emptyList(); ultimaOblio = 0 }
     suspend fun reiaFacturi() {
         val f = facturiOblio(azi.an)
         facturi = f; ultimaOblio = acum()

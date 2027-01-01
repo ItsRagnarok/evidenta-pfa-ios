@@ -65,12 +65,12 @@ class FacturaEcran(private val id: String) : Ecran() {
     }
     /** Câte încasări la fel, din aceeași zi, avea deja factura: a doua rată egală nu e o repetare. */
     private fun stiute(f: FacturaDeIncasat, z: Zi, s: Bani) = S.facturi.orEmpty().firstOrNull { it.id == f.id }?.laFel(z, s) ?: 0
-    private fun trece(f: FacturaDeIncasat, s: Bani, alta: Int?) { val z = data; val n = stiute(f, z, s); cuLuna(z, "Încasarea e într-o lună închisă", "Redeschide și trece-o") { inainte ->
+    private fun trece(f: FacturaDeIncasat, s: Bani, alta: Int?) { val z = data; val n = stiute(f, z, s); cuLuna(z, "Încasarea e într-o lună închisă", "Deschide luna și trece-o") { inainte ->
         S.schimba { inainte(it).let { x -> pusa.pune(x) { y -> y.incasareDinFactura(z, f.document, f.client.ifEmpty { "Client" }, s, mod, alta) } ?: x.modificaIncasare(pusa.id, z, f.document, f.client.ifEmpty { "Client" }, s, mod, true) } }
         S.marcheazaToate(listOf(IncasareOblio(f.serie, f.numar, z, s, mod, f.document)), n)
         pusa.gata(); if (S.eroare == null) { S.spune("Încasarea e în registru și în Oblio"); gataEcran("facturi") }
     } }
-    private fun leaga(f: FacturaDeIncasat, o: Operatiune) = cuLuna(o.data, "Încasarea e într-o lună închisă", "Redeschide și leag-o") { inainte ->
+    private fun leaga(f: FacturaDeIncasat, o: Operatiune) = cuLuna(o.data, "Încasarea e într-o lună închisă", "Deschide luna și leag-o") { inainte ->
         val n = stiute(f, o.data, o.suma); S.schimba { inainte(it).puneFactura(o.id, f.document, o.explicatie) }
         S.marcheazaToate(listOf(IncasareOblio(f.serie, f.numar, o.data, o.suma, o.mod, f.document)), n)
         if (S.eroare == null) { S.spune("Încasarea din ${o.data.text} are acum factura ${f.document}"); gataEcran("facturi") }
