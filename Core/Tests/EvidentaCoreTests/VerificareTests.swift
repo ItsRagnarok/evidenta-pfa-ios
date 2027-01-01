@@ -26,6 +26,13 @@ final class VerificareTests: XCTestCase {
         // Un fișier vechi, fără bifele de verificare, se citește; cel nou le ține minte.
         e.marcheazaVerificat("x"); let x = try JSONDecoder().decode(Evidenta.self, from: JSONEncoder().encode(e)); XCTAssertTrue(x.eVerificat("x"))
     }
+    /// „Sunt două plăți” rămâne valabil și după ce luna se deschide din nou: a doua nu se șterge singură.
+    func testDouaPlatiLaFel() throws {
+        let a = try p(Zi(2026, 10, 5), "D 400", "Exemplu Chirii SRL", 90_000), b = try p(Zi(2026, 10, 5), "D 400", "Exemplu Chirii SRL", 90_000); e.inchideLuna(an: 2026, luna: 10)
+        let l = e.verifica(azi: azi); XCTAssertEqual(l.map(\.cheie), ["copie-\(b)"]); XCTAssertEqual(l[0].butoane[1].text, "Sunt două plăți"); var spus = e; try spus.repara(l[0].butoane[1].ce)
+        XCTAssertTrue(spus.verifica(azi: azi).isEmpty); spus.redeschideLuna(an: 2026, luna: 10); XCTAssertTrue(spus.copiiDeSters { _ in false }.isEmpty); XCTAssertTrue(spus.copiiDeSters { $0 == b }.isEmpty)
+        XCTAssertTrue(e.copiiDeSters { _ in false }.isEmpty); e.redeschideLuna(an: 2026, luna: 10); XCTAssertEqual(e.copiiDeSters { _ in false }.map(\.id), [b]); XCTAssertEqual(e.copiiDeSters { $0 == b }.map(\.id), [a])
+    }
     func testDeVerificat() throws {
         let a = try p(Zi(2026, 12, 22), "C 300", "Exemplu Papetarie SRL", 12_100), s = try p(Zi(2026, 12, 21), "IE-1", "Exemplu Limited", 20_000, .ue, .software), n = try p(Zi(2026, 10, 22), "C 301", "Exemplu Papetarie SRL", 12_100)
         let c = bon("FACTURA nr. C 300", "Exemplu Papetarie SRL", "Data 22.12.2026", "Total de plată 121,50 lei")

@@ -61,8 +61,9 @@ extension Registru {
         return r.sorted { $0.1.id < $1.1.id }
     }
     /// Copiile care se șterg singure. Rămâne cea venită din bancă, altfel prima care are document, altfel prima. Nu se pierde niciun document și nu se umblă în lunile închise.
-    public func copiiDeSters(areDocument: (Int) -> Bool) -> [Operatiune] {
-        repetate.flatMap { x -> [Operatiune] in
+    public func copiiDeSters(areDocument: (Int) -> Bool) -> [Operatiune] { copii(areDocument, verificat: { _ in false }) }
+    fileprivate func copii(_ areDocument: (Int) -> Bool, verificat: (Int) -> Bool) -> [Operatiune] {
+        repetate.filter { x in !x.contains { verificat($0.id) } }.flatMap { x -> [Operatiune] in
             let ramane = x.first { $0.sursa != nil } ?? x.first { areDocument($0.id) } ?? x[0]
             if !areDocument(ramane.id), x.contains(where: { areDocument($0.id) }) { return [] }
             return x.filter { $0.id != ramane.id && $0.sursa == nil && sePoateSterge($0.id) }
@@ -74,4 +75,8 @@ extension Registru {
         let care = v.prefix(3).joined(separator: "; ") + (v.count > 3 ? " și altele" : "")
         return "Am șters \(numarat(l.count, "o copie", "copii")) din registru: \(care). A rămas câte una singură."
     }
+}
+extension Evidenta {
+    /// Copiile care se șterg singure, fără cele despre care omul a spus că nu sunt copii: altfel s-ar șterge când luna lor se deschide din nou.
+    public func copiiDeSters(areDocument: (Int) -> Bool) -> [Operatiune] { registru.copii(areDocument, verificat: { eVerificat("copie-\($0)") }) }
 }

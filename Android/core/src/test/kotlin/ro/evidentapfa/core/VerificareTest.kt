@@ -26,6 +26,13 @@ class VerificareTest {
         // Un fișier vechi, fără bifele de verificare, se citește; cel nou le ține minte.
         assertTrue(Evidenta.dinJson(e.marcheazaVerificat("x").json()).eVerificat("x"))
     }
+    /** „Sunt două plăți” rămâne valabil și după ce luna se deschide din nou: a doua nu se șterge singură. */
+    @Test fun douaPlatiLaFel() {
+        val a = p(Zi(2026, 10, 5), "D 400", "Exemplu Chirii SRL", 90_000); val b = p(Zi(2026, 10, 5), "D 400", "Exemplu Chirii SRL", 90_000); e = e.inchideLuna(2026, 10)
+        val l = e.verifica(azi); assertEquals(listOf("copie-$b"), l.map { it.cheie }); assertEquals("Sunt două plăți", l[0].butoane[1].text); val spus = e.repara(l[0].butoane[1].ce)
+        assertTrue(spus.verifica(azi).isEmpty()); assertTrue(spus.redeschideLuna(2026, 10).copiiDeSters { false }.isEmpty()); assertTrue(spus.redeschideLuna(2026, 10).copiiDeSters { it == b }.isEmpty())
+        assertEquals(listOf(b), e.redeschideLuna(2026, 10).copiiDeSters { false }.map { it.id }); assertEquals(listOf(a), e.redeschideLuna(2026, 10).copiiDeSters { it == b }.map { it.id }); assertTrue(e.copiiDeSters { false }.isEmpty())
+    }
     @Test fun deVerificat() {
         val a = p(Zi(2026, 12, 22), "C 300", "Exemplu Papetarie SRL", 12_100); val s = p(Zi(2026, 12, 21), "IE-1", "Exemplu Limited", 20_000, Origine.ue, Categorie.software); val n = p(Zi(2026, 10, 22), "C 301", "Exemplu Papetarie SRL", 12_100)
         val c = bon("FACTURA nr. C 300", "Exemplu Papetarie SRL", "Data 22.12.2026", "Total de plată 121,50 lei")

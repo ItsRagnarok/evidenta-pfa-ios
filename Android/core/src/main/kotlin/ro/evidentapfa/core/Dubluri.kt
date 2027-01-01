@@ -43,9 +43,12 @@ internal val Registru.perechiInZileDiferite: List<Pair<Operatiune, Operatiune>> 
     l.indices.drop(1).mapNotNull { i -> l.take(i).lastOrNull { acelasiNume(cheie(it.explicatie), cheie(l[i].explicatie)) }?.takeIf { a -> a.data != l[i].data && (a.sursa == null || l[i].sursa == null) }?.let { it to l[i] } }
 }.sortedBy { it.second.id }
 /** Copiile care se șterg singure. Rămâne cea venită din bancă, altfel prima care are document, altfel prima. Nu se pierde niciun document și nu se umblă în lunile închise. */
-fun Registru.copiiDeSters(areDocument: (Int) -> Boolean): List<Operatiune> = repetate.flatMap { x ->
+fun Registru.copiiDeSters(areDocument: (Int) -> Boolean): List<Operatiune> = repetate.copiiDeSters(this, areDocument)
+/** La fel, dar fără cele despre care omul a spus că nu sunt copii: altfel s-ar șterge singure când luna lor se deschide din nou. */
+fun Evidenta.copiiDeSters(areDocument: (Int) -> Boolean): List<Operatiune> = registru.repetate.filter { x -> x.none { eVerificat("copie-${it.id}") } }.copiiDeSters(registru, areDocument)
+private fun List<List<Operatiune>>.copiiDeSters(r: Registru, areDocument: (Int) -> Boolean) = flatMap { x ->
     val ramane = x.firstOrNull { it.sursa != null } ?: x.firstOrNull { areDocument(it.id) } ?: x[0]
-    if (!areDocument(ramane.id) && x.any { areDocument(it.id) }) emptyList() else x.filter { it.id != ramane.id && it.sursa == null && sePoateSterge(it.id) }
+    if (!areDocument(ramane.id) && x.any { areDocument(it.id) }) emptyList() else x.filter { it.id != ramane.id && it.sursa == null && r.sePoateSterge(it.id) }
 }
 /** Ce a făcut aplicația singură, pe scurt. */
 fun textCopii(l: List<Operatiune>): String { val v = l.map { "${it.document}, ${it.explicatie}" }.distinct(); val n = l.size
