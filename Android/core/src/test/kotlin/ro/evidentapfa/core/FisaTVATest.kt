@@ -17,11 +17,13 @@ class FisaTVATest {
         val (a, b) = f.randuri; assertEquals(listOf("Exemplu Ltd", "F-1. Secțiunea 4 și 4.1", "între 107,10 și 129,57 lei"), listOf(a.titlu, a.detaliu, a.suma)); assertEquals(listOf(1), a.deAles); assertNull(a.tvaInBaza); assertEquals(1, a.deCorectat); assertNotNull(a.explicatie)
         assertEquals(listOf("Sample Inc", "US-2. Secțiunea 4", "18,48 lei"), listOf(b.titlu, b.detaliu, b.suma)); assertTrue(b.deAles.isEmpty()); assertNull(b.explicatie); assertEquals("Cursul BNR dinaintea zilei facturii, cum cere formularul.", b.casute[4].explicatie)
         assertEquals(listOf("semnatura", "cod", "tva"), f.cartele.map { it.cheie }); assertEquals(listOf("Copiază întrebarea pentru ANAF", "Copiază mesajul pentru furnizor"), f.cartele[2].mesaje.map { it.buton }); assertEquals("Trimite-l după ce ai codul special. Nu pune CUI-ul în loc.", f.cartele[2].mesaje[1].subButon)
-        assertEquals(e.intrebareANAF(2026, 12), f.cartele[2].mesaje[0].text); assertTrue(f.cartele[1].text.startsWith("Nu aștepta codul.")); assertEquals("700", f.cartele[1].formular); assertEquals("Ai deja cod? Pune-l în locul CUI-ului și bifează art. 317.", f.cartele[1].incheiere)
+        assertEquals(e.intrebareANAF(2026, 12), f.cartele[2].mesaje[0].text); assertTrue(f.cartele[1].text.startsWith("Nu aștepta codul.")); assertEquals("700", f.cartele[1].formular); assertEquals("Legea spune suma fără TVA-ul furnizorului. Un ghid ANAF spune cu el. Întreabă ANAF din SPV. Dacă nu răspunde până la termen, alege una și depune. O poți corecta după.", f.cartele[2].text)
         assertEquals("""
             D301, decembrie 2026
             De plătit între 125,58 și 148,05 lei, până pe 25 ianuarie 2027.
             Factura are deja TVA. Întreabă ANAF care sumă e bună.
+
+            Ce scrii în formular
 
             Exemplu Ltd, F-1. Secțiunea 4 și 4.1
             Scrii aceleași valori și în 4, și în 4.1. Plătești o singură dată.
@@ -49,8 +51,8 @@ class FisaTVATest {
 
             Cum depui
             1. Fă-o de pe calculator. Îți trebuie semnătură electronică.
-            2. Descarcă formularul și deschide-l în Adobe Reader. Pune luna decembrie 2026, CUI-ul fără RO, banca și IBAN-ul tău. Bifează că nu ești înregistrat în scopuri de TVA.
-            3. Copiază valorile de mai sus. Validează, semnează și trimite pe e-guvernare.ro. Păstrează recipisa.
+            2. Descarcă formularul și deschide-l în Adobe Reader. Pune luna decembrie 2026, CUI-ul fără RO, banca și IBAN-ul tău. Bifează că nu ești înregistrat în scopuri de TVA. Ai cod special de TVA? Pune-l în locul CUI-ului și bifează art. 317.
+            3. Copiază valorile din «Ce scrii în formular». Validează, semnează și trimite pe e-guvernare.ro. Păstrează recipisa.
             4. Plătește prin bancă. În contul de TVA al trezoreriei tale. IBAN-ul e pe anaf.ro, la Coduri IBAN.
 
             Formularul 301: https://exemplu.ro/formular/301
@@ -65,7 +67,23 @@ class FisaTVATest {
         val f = cuTVA().alegeTVA(listOf(1), false).fisaTVA(d301, Zi(2027, 1, 24))!!
         assertEquals("125,58 lei", f.suma); assertNull(f.atentie); assertEquals("Pentru decembrie 2026. Mai e o zi.", f.antet); assertEquals(false, f.randuri[0].tvaInBaza); assertEquals("107,10 lei", f.randuri[0].suma); assertEquals(listOf(1), f.randuri[0].deAles)
         val t = f.rezumat(::adresa); assertTrue("De plătit 125,58 lei, până pe 25 ianuarie 2027." in t); assertTrue("Valoare în valută: 100,00\nTip valută: EUR" in t); assertFalse("Toată factura" in t || "121,00" in t); assertTrue(f.cartele.any { it.cheie == "tva" })
-        assertEquals("Pentru decembrie 2026. Termenul e azi.", cuTVA().fisaTVA(d301, Zi(2027, 1, 25))!!.antet); assertEquals("Pentru decembrie 2026. Termenul a trecut.", cuTVA().fisaTVA(d301, Zi(2027, 1, 26))!!.antet)
+        assertEquals("Pentru decembrie 2026. Termenul e azi.", cuTVA().fisaTVA(d301, Zi(2027, 1, 25))!!.antet)
+    }
+    @Test fun dupaTermen() {
+        val dupa = Zi(2027, 1, 26); val a = cuTVA().fisaTVA(d301, dupa)!!; val b = cuTVA().fisaTVA(d390, dupa)!!
+        for (f in listOf(a, b)) assertEquals("Pentru decembrie 2026. Termenul a trecut. Depune cât mai repede.", f.antet); assertEquals("termenul a fost 25 ianuarie", a.termen); assertEquals("Termenul a fost 25 ianuarie", b.termen)
+        assertTrue("De plătit între 125,58 și 148,05 lei, termenul a fost 25 ianuarie 2027.\n" in a.rezumat(::adresa)); assertTrue("Nu plătești nimic. Termenul a fost 25 ianuarie 2027.\n" in b.rezumat(::adresa))
+    }
+    /** Factură din octombrie, plătită în decembrie: termenul a trecut, dar omul tot o găsește, prima. */
+    @Test fun termeneDeAratat() {
+        val zi = Zi(2026, 12, 30); var e = gol().plata(Zi(2026, 12, 28), "F-1", "Exemplu Ltd", Bani(61_710), Mod.banca, Categorie.software, origine = Origine.ue, dataFactura = Zi(2026, 10, 20)).first
+        fun chei(z: Zi = zi) = e.termeneDeAratat(z).map { it.cheie }
+        val viitoare = (e.termene(2025) + e.termene(2026)).filter { it.data >= zi }.sortedBy { it.data }.map { it.cheie }; val trecute = listOf("d301-2026-11-25", "d390-2026-11-25")
+        assertEquals(trecute + viitoare, chei()); assertEquals("inventar-2026-12-31", viitoare.first()); assertEquals("Pentru octombrie 2026. Termenul a trecut. Depune cât mai repede.", e.fisaTVA(e.termeneDeAratat(zi)[0], zi)!!.antet)
+        // 180 de zile, și peste An Nou. Celelalte termene trecute nu apar.
+        assertEquals(trecute, chei(Zi(2026, 11, 25).plus(180)).take(2)); assertTrue(chei(Zi(2026, 11, 25).plus(181)).none { it in trecute }); assertTrue(chei(Zi(2027, 1, 5)).none { it.startsWith("inventar-2026") })
+        // Ce e bifat și trecut pleacă; ce e bifat și urmează rămâne.
+        e = e.bifeaza(e.termeneDeAratat(zi)[0], true).let { x -> x.bifeaza(x.termene(2026).first { it.fel == Termen.Fel.inventar }, true) }; assertEquals(trecute.drop(1) + viitoare, chei())
     }
     /** Fără furnizori din UE și fără TVA pe factură rămân doar pașii și semnătura. */
     @Test fun doarCeTrebuie() {
@@ -76,10 +94,18 @@ class FisaTVATest {
         val e = cuTVA().plata(Zi(2026, 12, 22), "F-3", "EXEMPLU LTD", Bani(5_100), Mod.banca, Categorie.software, origine = Origine.ue, valuta = Valuta(Bani(1_000), "EUR", 51_000)).first; val f = e.fisaTVA(d390, azi)!!
         assertEquals(listOf(null, "Nu plătești nimic", "Depui până pe 25 ianuarie", "Spui la ANAF ce ai cumpărat din UE."), listOf(f.titluSuma, f.suma, f.termen, f.explicatie)); val r = f.randuri.single(); assertEquals(listOf("Exemplu Ltd", "2 facturi", "între 561 și 668 lei"), listOf(r.titlu, r.detaliu, r.suma)); assertEquals(listOf(1), r.deAles); assertNull(r.deCorectat)
         assertEquals(listOf("Tip operațiune" to "S", "Țara" to "de pe factură", "Codul de TVA al furnizorului" to "de pe factură", "Denumire" to "Exemplu Ltd", "Bază de impozitare" to "alege mai sus"), r.casute.map { it.nume to it.valoare }); assertEquals(listOf(true, false, false, true, false), r.casute.map { it.seCopiaza })
-        assertEquals(listOf("semnatura", "cod"), f.cartele.map { it.cheie }); assertEquals("Dacă nu aveai codul în decembrie, întreabă ANAF dacă depui D390.", f.cartele[1].text); assertNull(f.cartele[1].incheiere)
+        assertEquals(listOf("semnatura", "cod"), f.cartele.map { it.cheie }); assertEquals("Dacă nu aveai codul în decembrie, întreabă ANAF dacă depui D390.", f.cartele[1].text); assertEquals("Factura are deja TVA. Întrebarea pentru ANAF e gata în D301.", f.atentie); assertEquals(PasFormular("Copiază valorile din «Ce scrii în formular»", "Codul de pe factură începe cu două litere, de exemplu IE. Ele sunt țara, restul e codul."), f.pasi[2])
         val t = f.rezumat(::adresa); assertTrue(t.startsWith("D390, decembrie 2026\nNu plătești nimic. Depui până pe 25 ianuarie 2027.\n")); assertTrue("Toată factura:\nBază de impozitare: 668\nFără TVA-ul ei:\nBază de impozitare: 561" in t)
         // Alegerea făcută în D301 se vede și aici.
         e.alegeTVA(listOf(1), true).fisaTVA(d390, azi)!!.randuri.single().let { assertEquals("668 lei", it.suma); assertEquals("668", it.casute.last().valoare); assertEquals(true, it.tvaInBaza) }
+    }
+    /** Cartela portocalie numără doar facturile la care omul nu a ales încă. */
+    @Test fun cateFacturiNealese() {
+        val e = cuTVA().plata(Zi(2026, 12, 16), "US-3", "Sample Inc", Bani(61_710), Mod.banca, Categorie.software, origine = Origine.afaraUE, valuta = eur, tvaFactura = Bani(10_710)).first
+        fun a(x: Evidenta, t: Termen) = x.fisaTVA(t, azi)!!.atentie
+        assertEquals("2 facturi au deja TVA. Întreabă ANAF care sume sunt bune.", a(e, d301)); assertEquals("Factura are deja TVA. Întrebarea pentru ANAF e gata în D301.", a(e, d390))
+        val f = e.alegeTVA(listOf(1), true); assertEquals("Factura are deja TVA. Întreabă ANAF care sumă e bună.", a(f, d301)); assertNull(a(f, d390)); assertNull(a(f.alegeTVA(listOf(3), false), d301))
+        assertEquals("2 facturi au deja TVA. Întrebarea pentru ANAF e gata în D301.", TexteTVA.atentie(2, false)); assertEquals("20 de facturi au deja TVA. Întreabă ANAF care sume sunt bune.", TexteTVA.atentie(20, true))
     }
     @Test fun formularul700DupaForma() {
         for (f in Forma.entries) assertEquals(f == Forma.pfa || f == Forma.ii || f == Forma.`if`, "alege 070." in cuTVA(f).fisaTVA(d301, azi)!!.cartele[1].pasi[1].detaliu, f.nume)
@@ -95,6 +121,7 @@ class FisaTVATest {
         assertNull(n(Origine.romania)); assertEquals("Până pe 25 ianuarie depui D301 și D390. Ce scrii în formular găsești în Termene.", n(Origine.ue)); assertEquals("Până pe 25 ianuarie depui D301. Ce scrii în formular găsești în Termene.", n(Origine.afaraUE))
         assertEquals("La produse din străinătate regula e alta, deci nu intră în D301.", n(Origine.ue, Categorie.echipament)); assertEquals("Termenul pentru D301 a trecut pe 27 iulie 2026. Depune cât mai repede.", n(Origine.afaraUE, z = Zi(2026, 6, 30)))
         assertEquals("TVA pe factură, EUR", TexteTVA.campTVA("EUR")); assertEquals("TVA pe factură, lei", TexteTVA.campTVA(null)); assertEquals("TVA pe factură, lei", TexteTVA.campTVA("RON"))
+        assertEquals("Pe factură sunt 1.210,00 EUR.", TexteTVA.peFactura(Bani(121_000), "EUR")); assertEquals("TVA-ul de pe factură nu e scris corect.", TexteTVA.TVA_GRESIT)
         assertEquals("121,00 EUR × 5,1000, cursul BNR din 10 dec, înseamnă 617,10 lei. Dacă ai plătit cu un card în lei, scrie suma luată de bancă.", TexteTVA.conversie(Bani(12_100), "EUR", CursBNR(Zi(2026, 12, 10), 51_000, 1)))
         assertTrue("10.000,00 HUF × 1,3456 la 100, cursul BCE (aproximativ, BNR nu răspunde) din 10 dec, înseamnă 134,56 lei." in TexteTVA.conversie(Bani(1_000_000), "HUF", CursBNR(Zi(2026, 12, 10), 13_456, 100, false))); assertTrue("Nu am putut lua cursul BNR." in TexteTVA.conversie(Bani(100), "EUR", null))
     }
@@ -107,6 +134,11 @@ class FacturaStrainaTest {
     private fun veche(suma: Long = 61_710, v: Valuta? = eur) = Evidenta(nume = "Ana", profil = Profil(Forma.pfa, Regim.real)).plata(Zi(2026, 12, 10), "F-1", "Exemplu Ltd", Bani(suma), Mod.banca, Categorie.software, origine = Origine.ue, valuta = v).first.registru.operatiuni[0]
 
     @Test fun ziuaCursului() { assertEquals(zi, FacturaStraina.ziuaCursului(Zi(2026, 12, 10), Zi(2027, 1, 5))); assertEquals(Zi(2026, 11, 30), FacturaStraina.ziuaCursului(Zi(2026, 12, 10), Zi(2026, 12, 1))) }
+    @Test fun dataFacturiiLaCorectare() {
+        val ianuarie = Zi(2027, 1, 5); fun d(v: Operatiune?) = FacturaStraina.dataFacturii(v, ianuarie)
+        assertEquals(Zi(2026, 10, 20), d(veche().copy(dataFactura = Zi(2026, 10, 20)))); assertEquals(Zi(2026, 10, 20), d(veche(v = null).copy(dataFactura = Zi(2026, 10, 20))))
+        assertEquals(Zi(2026, 12, 10), d(veche())); assertEquals(ianuarie, d(veche(v = null))); assertEquals(ianuarie, d(null))
+    }
     @Test fun sumaSePotriveste() {
         assertEquals(FacturaStraina(eur, Bani(10_710)), f(61_710)); assertEquals(FacturaStraina(eur, Bani(10_934)), f(63_000))
         // Exact 10% se mai ține: 617,10 + 61,71.

@@ -136,6 +136,11 @@ public struct Evidenta: Codable, Sendable {
     public func termene(anVenit an: Int) -> [Termen] {
         Termene.pentru(profil, anVenit: an, achizitii: deDeclarat.map { AchizitieExterna(data: $0.ziuaTVA, dinUE: $0.origine == .ue) })
     }
+    /// Ce arată listele de termene și Acasă: întâi D301 și D390 trecute din ultimele 180 de zile, cât nu sunt bifate, apoi tot ce urmează.
+    public func termeneDeAratat(azi: Zi) -> [Termen] {
+        let toate = (termene(anVenit: azi.an - 1) + termene(anVenit: azi.an)).sorted { $0.data < $1.data }
+        return toate.filter { $0.data < azi && $0.pasiTVA != nil && azi.numar - $0.data.numar <= 180 && !esteGata($0) } + toate.filter { $0.data >= azi }
+    }
     /// Serviciile din străinătate, fără cele stornate.
     var deDeclarat: [Operatiune] { registru.operatiuni.filter { $0.intraInD301 && !registru.esteStornata($0.id) } }
 }

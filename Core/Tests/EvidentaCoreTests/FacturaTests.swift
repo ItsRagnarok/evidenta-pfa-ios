@@ -28,8 +28,11 @@ final class FacturaTests: XCTestCase {
         XCTAssertNil(tva(["VAT 21.00"]))
     }
     func testTotalulCuTVA() {
-        let l: [([String], Int64)] = [(["Total (incl. VAT) €121.00"], 12_100), (["Total 100,00", "MwSt 19,00", "Total inkl. MwSt 119,00 EUR"], 11_900), (["TOTAL (TVA inclus) 121,00"], 12_100), (["Total cu TVA 121,00"], 12_100), (["Total incl. VAT", "€121.00"], 12_100),
-            (["Subtotal incl. VAT 50.00", "Total 60.00"], 6_000), (["Total excl. VAT 100.00", "Total 121.00"], 12_100), (["Total VAT 21.00", "Total 121.00"], 12_100), (["Total incl. VAT 121.00", "Amount due 21.00"], 2_100)]
+        let l: [([String], Int64?)] = [(["Total (incl. VAT) €121.00"], 12_100), (["Total 100,00", "MwSt 19,00", "Total inkl. MwSt 119,00 EUR"], 11_900), (["TOTAL (TVA inclus) 121,00"], 12_100), (["Total cu TVA 121,00"], 12_100), (["Total €121.00 (incl. 21.00% VAT €21.00)"], 12_100), (["Total incl. VAT", "€121.00"], nil),
+            (["Subtotal incl. VAT 50.00", "Total 60.00"], 6_000), (["Total excl. VAT 100.00", "Total 121.00"], 12_100), (["Total VAT 21.00", "Total 121.00"], 12_100), (["Total incl. VAT 121.00", "Amount due 21.00"], 2_100),
+            // Un cap de tabel nu e total, iar „TOTAL TVA” e doar TVA-ul.
+            (["Denumire Cant Pret Total cu TVA", "Gazduire web 1 60,50", "Domeniu 1 60,50", "TOTAL 121,00 lei"], 12_100), (["Description Qty Total (incl. VAT)", "Hosting 1 €60.50", "Backup 1 €60.50", "Total €121.00"], 12_100),
+            (["TOTAL LEI 121,00", "TOTAL TVA INCLUS 21,00"], 12_100), (["TOTAL TVA INCLUS 21,00"], nil)]
         for (x, t) in l { XCTAssertEqual(BonCitit(linii: x).total?.valoare, t, "\(x)") }
     }
     func testFacturaSUA() {

@@ -3,14 +3,14 @@ package web
 import kotlinx.browser.window
 import ro.evidentapfa.core.*
 
-// D301 și D390 pe înțelesul omului: cât plătești, ce scrii în fiecare căsuță și cum depui.
+// D301 și D390: ecranul doar arată ce dă motorul (FisaTVA).
 
 private external fun encodeURIComponent(s: String): String
-/** PDF-ul de la ANAF, direct. Serverul găsește versiunea de acum. */
+/** Formularul de la ANAF, ca descărcare. Serverul găsește versiunea de acum. */
 fun formularANAF(n: String) = "${window.location.origin}/api/formular/$n"
-/** Legăturile din explicații spre tabelul unui formular duc direct la PDF. */
-val LinkGhid.spre get() = Regex("/Declaratii_R/(\\d{3})\\.html$").find(adresa)?.let { formularANAF(it.groupValues[1]) } ?: adresa
-private val GUVERNARE = LinkGhid("e-guvernare.ro", "https://www.e-guvernare.ro")
+private val LinkGhid.formular get() = Regex("/Declaratii_R/(\\d{3})\\.html$").find(adresa)?.groupValues?.get(1)
+/** Legăturile din explicații: titlu, adresă, simbol. Formularele se deschid doar pe calculator, deci pe telefon lipsesc. */
+fun legaturi(l: List<LinkGhid>) = l.mapNotNull { x -> val n = x.formular; if (n == null) Triple(x.titlu, x.adresa, "open_in_new") else if (pc) Triple("Descarcă formularul $n", formularANAF(n), "download") else null }
 
 /** Un rând care se deschide la apăsare. */
 fun Fel.plia(titlu: String, sub: String? = null, suma: String? = null, deschis: Boolean = false, simbol: String? = null, cheie: String? = null, f: Fel.() -> Unit) = e("details", "plia", "open" to if (deschis) "" else null, cheie = cheie) {
@@ -19,97 +19,46 @@ fun Fel.plia(titlu: String, sub: String? = null, suma: String? = null, deschis: 
 }
 
 class FormularTVA(private val t: Termen) {
-    private val e get() = S.evidenta!!
-    private val la = t.lunaDeclarata
-    private val ue = t.fel == Termen.Fel.d390
-    private val nr = if (ue) "390" else "301"
-    val pentru = "Pentru ${Zi.luni[la.second - 1]} ${la.first}"
-    private val pana = "până pe ${t.data.zi} ${Zi.luni[t.data.luna - 1]}"
     private var copiat: String? = null
-    /** Plățile la care omul a ales suma fără TVA-ul furnizorului. */
-    private var fara = emptySet<Int>()
-    private val d get() = e.declaratiaTVA(la.first, la.second)
+    val fisa get() = S.evidenta!!.fisaTVA(t, S.azi)!!
 
-    /** O factură în D301; în D390 tot ce ai luat de la un furnizor, la un loc. */
-    private class Grup(val randuri: List<RandTVA>) { val r = randuri.first(); val areTVA = randuri.any { it.faraTVA != null }; val cheie = "r${r.operatiune}"
-        fun baza(fara: Boolean) = randuri.totalDe { if (fara) it.faraTVA?.baza ?: it.baza else it.baza } }
-    private fun grupe(d: DeclaratieTVA) = if (ue) d.randuriUE.groupBy { it.furnizor.simplificat.trim() }.values.map(::Grup) else d.randuri.map { Grup(listOf(it)) }
-    private fun casute(g: Grup, f: Boolean) = if (!ue) g.r.casute(f).map { it.nume to it.valoare } else listOf("Tip" to "S", "Țara și codul de TVA" to DE_PE_FACTURA, "Denumire" to g.r.furnizor, "Bază impozabilă" to "${g.baza(f).valoare / 100}")
+    fun Fel.suma(x: FisaTVA) = e("section", "bloc oranj deplata") {
+        x.titluSuma?.let { t("b", null, it) }; t("b", "sumamare m34", x.suma); t("span", null, x.termen); t("p", null, x.explicatie); x.atentie?.let { t("p", "atentie", it) }
+    }
 
-    fun Fel.suma() { val d = d; val g = grupe(d); val (mic, mare) = g.totalDe { it.baza(true) } to g.totalDe { it.baza(false) }
-        e("section", "bloc oranj deplata") {
-            t("b", null, if (ue) "De declarat" else "De plătit"); t("b", "sumamare m34", if (!ue) d.textSuma else if (mic == mare) "${mare.lei} lei" else "între ${mic.lei} și ${mare.lei} lei"); t("span", null, pana)
-            t("p", null, if (ue) "Ce ai cumpărat din UE. Aici nu plătești nimic." else "TVA pentru ce ai cumpărat din străinătate.")
-        } }
-
-    fun Fel.valorile() = cart("Ce scrii în formular", "valori3") { val g = grupe(d)
-        for (x in g) { val f = x.r.operatiune in fara
-            plia(x.r.furnizor, if (ue) numarat(x.randuri.size, "O factură", "facturi") else "Secțiunea ${x.r.sectiuni}", if (ue) "${x.baza(f).lei} lei" else "${(if (f) x.r.faraTVA!!.tva else x.r.tva).text} lei", deschis = pc && g.size == 1, cheie = x.cheie) {
-                if (!ue && x.r.dinUE) t("p", null, "Aceleași valori în 4 și în 4.1. Plătești o singură dată.")
-                if (x.areTVA) { segmente(f, listOf(false to "Totalul facturii", true to "Fără TVA-ul ei"), "Suma din formular") { v -> fara = if (v) fara + x.r.operatiune else fara - x.r.operatiune }; if (ue) t("p", null, "Alege la fel ca în D301.") }
-                deCopiat(x, casute(x, f))
-                x.randuri.singleOrNull()?.takeIf { e.registru.sePoateModifica(it.operatiune) }?.let { bt("Corectează plata", "edit", "g", "adauga/${it.operatiune}") }
-            }
+    fun Fel.valorile(x: FisaTVA) = cart("Ce scrii în formular", "valori3") {
+        for (r in x.randuri) plia(r.titlu, r.detaliu, r.suma, deschis = x.randuri.size == 1, cheie = r.cheie) {
+            r.explicatie?.let { t("p", null, it) }
+            if (r.deAles.isNotEmpty()) { if (r.tvaInBaza == null) t("p", null, TexteTVA.ALEGE)
+                segmente(r.tvaInBaza, listOf(true to TexteTVA.TOATA_FACTURA, false to TexteTVA.FARA_TVA), "Suma din formular") { v -> if (v != r.tvaInBaza) S.fa { S.schimba { it.alegeTVA(r.deAles, v) } } } }
+            deCopiat(r)
+            r.deCorectat?.let { bt("Corectează plata", "edit", "g", "adauga/$it") }
         }
     }
-    private fun Fel.deCopiat(g: Grup, l: List<Pair<String, String>>) { fun ia(n: String, v: String) { copiaza(n, v); copiat = g.cheie + n }
-        if (!pc) for ((n, v) in l) { val ales = copiat == g.cheie + n
-            if (v == DE_PE_FACTURA) div("rt copie") { t("span", "text", n); t("span", "sters", v) }
-            else e("button", "rt copie" + if (ales) " ales4" else "", "type" to "button", "aria-label" to "Copiază $n, $v") { t("span", "text", n); t("b", "nr2", v); simbol(if (ales) "check" else "content_copy"); apasa { ia(n, v) } } }
-        else tabel("Valorile pentru ${g.r.furnizor}", listOf(Col("Căsuța din formular", 50), Col("Valoare", 36, true), Col("", 14, true))) { for ((n, v) in l) { val ales = copiat == g.cheie + n
-            if (v == DE_PE_FACTURA) rd(n) { nume(n); cd(v, "sters"); cel { } } else rd(n, if (ales) "ales" else null, { ia(n, v) }) { nume(n); cd(v, "g mare4"); cel("d") { ib(if (ales) "check" else "content_copy", "Copiază $n") { ia(n, v) } } } } }
+    private fun Fel.deCopiat(r: RandFisa) {
+        fun ales(c: Casuta) = copiat == r.cheie + c.nume
+        fun ia(c: Casuta) { copiaza(c.nume, c.valoare); copiat = r.cheie + c.nume }
+        if (pc) tabel("Valorile pentru ${r.titlu}", listOf(Col("Căsuța din formular", 50), Col("Valoare", 36, true), Col("", 14, true))) { for (c in r.casute) {
+            if (c.seCopiaza) rd(c.nume, if (ales(c)) "ales" else null, { ia(c) }) { nume(c.nume, c.explicatie); cd(c.valoare, "g mare4"); cel("d") { ib(if (ales(c)) "check" else "content_copy", "Copiază ${c.nume}") { ia(c) } } }
+            else rd(c.nume) { nume(c.nume, c.explicatie); cd(c.valoare, "sters"); cel { } }
+        } }
+        else for (c in r.casute) { fun Fel.text() = div("text") { +c.nume; c.explicatie?.let { t("small", null, it) } }
+            if (!c.seCopiaza) div("rt copie") { text(); t("span", "sters", c.valoare) }
+            else e("button", "rt copie" + if (ales(c)) " ales4" else "", "type" to "button", "aria-label" to "Copiază ${c.nume}, ${c.valoare}") { text(); t("b", "nr2", c.valoare); simbol(if (ales(c)) "check" else "content_copy"); apasa { ia(c) } } }
     }
 
-    /** Pe telefon omul își trimite totul pe calculator; pe calculator deschide direct formularul. */
-    fun Fel.pasii() { val p = t.pasi(e)
-        cart("Cum depui", "depui", dreapta = { et("${pasiFacuti(t.cheie, p.size)} din ${p.size}", "b") }) { pasiBifati(t.cheie, p)
-            div("butoane2") {
-                if (pc) { bt("Deschide formularul $nr", "open_in_new", "p", formularANAF(nr)); bt(GUVERNARE.titlu, "open_in_new", "s", GUVERNARE.adresa) }
-                else { bt("Trimite-mi pe email", "send", "p", "mailto:${encodeURIComponent(S.cont!!.email)}?subject=${encodeURIComponent("D$nr, ${pentru.lowercase()}")}&body=${encodeURIComponent(rezumat().replace("\n", "\r\n"))}")
-                    if (window.navigator.asDynamic().share != null) bt("Partajează", "share", "s") { val o: dynamic = js("({})"); o.title = "D$nr"; o.text = rezumat(); window.navigator.asDynamic().share(o).catch { _: dynamic -> } } }
-            } } }
+    /** Pe telefon omul își trimite totul pe calculator; pe calculator ia direct formularul. */
+    fun Fel.pasii(x: FisaTVA) = cart("Cum depui", "depui", dreapta = { et("${pasiFacuti(t.cheie, x.pasi.size)} din ${x.pasi.size}", "b") }) { pasiBifati(t.cheie, x.pasi.map { it.titlu }, x.pasi.map { it.detaliu })
+        div("butoane2") {
+            if (!pc) bt("Trimite-mi pe email", "send", "p", "mailto:${encodeURIComponent(S.cont!!.email)}?subject=${encodeURIComponent(x.subiect)}&body=${encodeURIComponent(x.rezumat(::formularANAF).replace("\n", "\r\n"))}")
+            else { bt("Descarcă formularul ${x.formular}", "download", "p", formularANAF(x.formular)); bt("e-guvernare.ro", "open_in_new", "s", TexteTVA.GUVERNARE); if (x.formular == "301") bt("Coduri IBAN", "open_in_new", "s", TexteTVA.CODURI_IBAN) }
+        } }
 
-    fun Fel.cazuri() { val d = d
-        if (d.randuriUE.isNotEmpty()) cart(null, "pliere") { plia("Nu ai cod special de TVA?", "Îl ceri cu formularul 700", simbol = "help_outline") {
-            t("p", null, "Îți trebuie la cumpărături din UE. Nu te face plătitor de TVA. E valabil din ziua în care îl ceri."); pasi(PASI_700)
-            div("butoane2") { bt("Deschide formularul 700", "open_in_new", "s", formularANAF("700")) } } }
-        val cu = d.randuri.filter { it.faraTVA != null }; if (!ue && cu.isNotEmpty()) cart(null, "pliere") { plia("Factura are deja TVA", "Întreabă ANAF ce sumă treci", simbol = "info") {
-            t.nota?.let { t("p", null, it) }
-            div("butoane2 plin2") {
-                bt("Copiază întrebarea pentru ANAF", "content_copy") { copiaza("Întrebarea", e.intrebareANAF(la.first, la.second)!!) }
-                for (r in cu) bt(if (cu.size == 1) "Copiază mesajul pentru furnizor" else "Copiază mesajul pentru ${r.furnizor}", "content_copy") { copiaza("Mesajul", e.mesajFurnizor(r)!!) }
-            }
-            if (cu.any { it.dinUE }) t("p", null, "În mesajul pentru furnizor scrii tu codul special de TVA.") } }
+    fun Fel.cazuri(x: FisaTVA) = cart(null, "pliere") {
+        for (c in x.cartele) plia(c.titlu, simbol = when (c.cheie) { "semnatura" -> "edit"; "cod" -> "help_outline"; else -> "info" }, cheie = c.cheie) {
+            t("p", null, c.text); if (c.pasi.isNotEmpty()) pasi2(c.pasi.map { Triple(it.titlu, it.detaliu, false) })
+            if (pc) c.formular?.let { div("butoane2") { bt("Descarcă formularul $it", "download", "s", formularANAF(it)) } }
+            if (c.mesaje.isNotEmpty()) div("butoane2 plin2") { for (m in c.mesaje) { bt(m.buton, "content_copy") { copiaza(mareLa(m.buton.removePrefix("Copiază ")), m.text) }; m.subButon?.let { t("small", "sters", it) } } }
+        }
     }
-
-    /** Tot ce îi trebuie omului pe calculator, ca text. */
-    fun rezumat(): String { val d = d; val g = grupe(d)
-        return (listOf("D$nr, ${pentru.lowercase()}", if (ue) "De depus $pana. Nu plătești nimic." else "De plătit ${d.textSuma}, $pana.", "", "Formularul, de deschis în Adobe Reader:", formularANAF(nr), "Se trimite pe:", GUVERNARE.adresa) +
-            g.flatMap { x -> listOf("", x.r.furnizor + if (ue) "" else ", secțiunea ${x.r.sectiuni}") + (if (x.areTVA) listOf("Cu totalul facturii:") else emptyList()) + casute(x, false).map { "${it.first}: ${it.second}" } +
-                (if (x.areTVA) listOf("Sau fără TVA-ul ei:") + casute(x, true).filter { it !in casute(x, false) }.map { "${it.first}: ${it.second}" } else emptyList()) }).joinToString("\n") }
-
-    private companion object {
-        const val DE_PE_FACTURA = "de pe factură"
-        // Surse: instrucțiunile formularului 700 din OPANAF 15/2026; Codul fiscal, art. 317.
-        val PASI_700 = listOf(
-            "Pe calculator, deschide formularul 700 în Adobe Reader.",
-            "Alege „Declarație de mențiuni”. Ești la Registrul Comerțului? La declarația depusă inițial alege 070.",
-            "La Secțiunea B, Subsecțiunea VI, bifează punctul 1 litera a), apoi căsuța 3 de la 1.23.1. Nu completa Subsecțiunea I.",
-            "Lasă gol codul de TVA. Semnează și trimite pe e-guvernare.ro.")
-    }
-}
-
-/**
- * TVA-ul pus de un furnizor din străinătate, citit din rândul „VAT” sau „Tax” al facturii, în moneda ei.
- * Doar când e clar: o singură sumă, de cel mult 27% din preț. Altfel îl scrie omul.
- */
-fun tvaDePeFactura(fragmente: List<Fragment>, total: Bani): Bani? {
-    val randuri = mutableListOf<MutableList<Fragment>>()
-    for (f in fragmente.sortedBy { it.y }) { val u = randuri.lastOrNull()?.last(); if (u != null && kotlin.math.abs(u.y - f.y) < maxOf(u.inaltime, f.inaltime) * .6) randuri.last() += f else randuri += mutableListOf(f) }
-    val eticheta = Regex("(^|[^A-Z])(VAT|TVA|GST|TAX|MWST|UST|IVA|BTW)([^A-Z]|$)"); val suma = Regex("\\d[\\d.,]*[.,]\\d{2}(?![\\d.,]|\\s*%)")
-    val altceva = listOf("EXCL", "INCL", "WITHOUT", "BEFORE", "FARA", "SUBTOTAL", "SUB-TOTAL", "REVERSE", "TAX INVOICE", "TAX ID", "VAT ID", "VAT NO", "NUMBER", "REGISTRATION")
-    val gasite = randuri.map { r -> r.sortedBy { it.x }.joinToString(" ") { it.text }.simplificat }.filter { l -> eticheta.containsMatchIn(l) && altceva.none { it in l } }
-        .mapNotNull { l -> suma.findAll(l).lastOrNull()?.let { Bani.citeste(it.value) }?.let { ("TOTAL" in l) to it } }
-        .filter { (_, t) -> t > Bani.zero && t < total && t.valoare * 100 <= (total - t).valoare * 27 + 100 }
-    return (gasite.filter { it.first }.ifEmpty { gasite }).map { it.second }.distinct().singleOrNull()
 }

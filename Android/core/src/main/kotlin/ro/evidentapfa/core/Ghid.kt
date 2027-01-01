@@ -125,13 +125,13 @@ object CumFac {
                 "Aplicația calculează singură partea fiecărui an și trece bunul în inventar."),
                 sursa = "Codul fiscal, art. 28; OUG 8/2026; HG 2139/2004", doarReal = true),
             Subiect(id = "strain", titlu = "Cumpăr din străinătate", cand = "La servicii și abonamente. Declari și plătești până pe 25 a lunii următoare.", pasi = listOf(
-                "Furnizor din UE: ceri codul special de TVA prin formularul 700, înainte de prima achiziție. Nu te face plătitor de TVA.",
+                "Furnizor din UE: cere codul special de TVA cu formularul 700, înainte să cumperi. Ai cumpărat deja? Depui D301 și fără el.",
                 "Dai codul furnizorului, ca să primești factura fără TVA.",
                 "Depui D301, plătești 21% TVA și depui D390.",
                 "Furnizor din afara UE, de exemplu SUA: depui doar D301, pe CUI, și plătești 21% TVA.",
                 "În aplicație alege „Furnizor din: UE” sau „Afara UE”. Termenele și sumele apar singure. La produse regula e alta, deci nu apar."),
                 atentie = "Contează unde e firma de pe factură, nu codul de TVA afișat. Un cod care începe cu EU aparține unei firme din afara UE.",
-                sursa = "ANAF, decontul special D301; Codul fiscal, art. 307 și 317", linkuri = listOf(formular("700"), formular("301"), formular("390"))),
+                sursa = "ANAF, formularul D301; Codul fiscal, art. 307 și 317", linkuri = listOf(formular("700"), formular("301"), formular("390"))),
         )),
         GrupaGhid(titlu = "O dată pe an", subiecte = listOf(
             Subiect(id = "final", titlu = "La final de an", cand = "Între 31 decembrie și 25 mai.", pasi = listOf(

@@ -146,6 +146,11 @@ data class Evidenta(
         }
     }
     fun termene(an: Int) = Termene.pentru(profil, an, deDeclarat.map { it.ziuaTVA to (it.origine == Origine.ue) })
+    /** Ce arată listele de termene și Acasă: întâi D301 și D390 trecute din ultimele 180 de zile, cât nu sunt bifate, apoi tot ce urmează. */
+    fun termeneDeAratat(azi: Zi): List<Termen> {
+        val toate = (termene(azi.an - 1) + termene(azi.an)).sortedBy { it.data }
+        return toate.filter { it.data < azi && it.pasiTVA != null && azi.numar - it.data.numar <= 180 && !esteGata(it) } + toate.filter { it.data >= azi }
+    }
     /** Serviciile din străinătate, fără cele stornate. */
     private val deDeclarat get() = registru.operatiuni.filter { it.intraInD301 && !registru.esteStornata(it.id) }
 

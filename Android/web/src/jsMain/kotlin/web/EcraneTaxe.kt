@@ -54,7 +54,7 @@ class TaxeEcran : Ecran() {
     // ---- pe telefon
     override fun Fel.continut() {
         val e = S.evidenta!!; val an = S.an; val s = e.situatie(an); val t = e.taxe(an); val r = ReguliFiscale.pentru(an)
-        fun Fel.termene() { rt("Termene", termeneViitoare(e).filter { it.fel != Termen.Fel.evidentaFiscala && !e.esteGata(it) }.minByOrNull { it.data.numar }?.let { "Urmează ${it.fel.titlu.replaceFirstChar { c -> c.lowercase() }}, ${scurta(it.data)}" } ?: "Totul e făcut", href = "termene", simbol = "event_available", fel = "o", sageata = true) }
+        fun Fel.termene() { rt("Termene", termeneViitoare(e).filter { it.fel != Termen.Fel.evidentaFiscala && !e.esteGata(it) }.minByOrNull { it.data.numar }?.let { "Urmează ${it.fel.titlu.let { n -> if (n[1].isDigit()) n else n.replaceFirstChar { c -> c.lowercase() } }}, ${scurta(it.data)}" } ?: "Totul e făcut", href = "termene", simbol = "event_available", fel = "o", sageata = true) }
         if (t == null || r == null) { cart { if (r == null) gol("percent", "Nu avem regulile pentru $an", "Apar aici după ce se publică.") else { gol("percent", "Lipsește norma pe $an", "Adaug-o din Setări."); div("mijloc") { bt("Scrie norma", "edit", "p", "activitate") } } }; cart { termene() }; return }
         val salarii = if (t.bazaCAS == r.salarii(24)) 24 else 12; val la100 = if (s.venitBrut > Bani.zero) kotlin.math.round(t.total.valoare * 100.0 / s.venitBrut.valoare).toInt() else 0; val cass = t.cass + t.diferentaCASS
         e("section", "taxe4") {
@@ -117,7 +117,7 @@ class TermeneEcran : Ecran() {
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val toate = termeneViitoare(e); val (gata, urmeaza) = toate.partition { e.esteGata(it) }
         class R(val cheie: String, val nume: String, val detaliu: String, val data: Zi, val ruta: String)
-        val l = (urmeaza.map { R(it.cheie, it.fel.titlu, it.fel.detaliu, it.data, "termen/${it.cheie}") } + S.netrimise.map { R("f${it.id}", "${it.document} în e-Factura", it.client, it.termen, if (it.id.startsWith("tc-")) "doc/${it.id.removePrefix("tc-")}" else "factura/${it.id}") }).sortedBy { it.data.numar }
+        val l = (urmeaza.map { R(it.cheie, it.fel.titlu, e.detaliuTVA(it) ?: it.fel.detaliu, it.data, "termen/${it.cheie}") } + S.netrimise.map { R("f${it.id}", "${it.document} în e-Factura", it.client, it.termen, if (it.id.startsWith("tc-")) "doc/${it.id.removePrefix("tc-")}" else "factura/${it.id}") }).sortedBy { it.data.numar }
         doua2("lat-mic", {
             cart { if (l.isEmpty()) gol("check_circle", "Totul e făcut", "Următoarele termene apar aici.") else tabel("Termenele tale", listOf(Col("Ce ai de făcut", 48), Col("Până pe", 19), Col("Mai sunt", 16), Col("", 17, true))) { for (x in l) { val z = x.data.numar - S.azi.numar; rd(x.cheie, if (z <= 3) "atent2" else null, { du(x.ruta) }) { nume(x.nume, x.detaliu, x.ruta); c(x.data.text, "nw"); cel { et(if (z < 0) "a trecut" else if (z == 0) "azi" else if (z == 1) "mâine" else zile(z), if (z <= 3) "o" else if (z <= 30) "a" else "n") }; cel("d") { e("a", "leg", "href" to "#/${x.ruta}") { +"Cum fac"; simbol("chevron_right", "s mic") } } } } } }
             if (gata.isNotEmpty()) cart("Făcute") { tabel("Termene făcute", listOf(Col("Termen", 60), Col("Până pe", 40, true))) { for (x in gata) rd(x.cheie, apasa = { du("termen/${x.cheie}") }) { nume(x.fel.titlu, null, "termen/${x.cheie}"); cd(x.data.text) } } }
@@ -137,7 +137,7 @@ class TermeneEcran : Ecran() {
     override fun Fel.continut() {
         val e = S.evidenta!!; val (gata, urmeaza) = termeneViitoare(e).partition { e.esteGata(it) }
         class R(val cheie: String, val nume: String, val detaliu: String, val data: Zi, val ruta: String)
-        val l = (urmeaza.map { R(it.cheie, it.fel.titlu, it.fel.detaliu, it.data, "termen/${it.cheie}") } + S.netrimise.map { R("f${it.id}", "${it.document} în e-Factura", it.client, it.termen, if (it.id.startsWith("tc-")) "doc/${it.id.removePrefix("tc-")}" else "factura/${it.id}") }).sortedBy { it.data.numar }
+        val l = (urmeaza.map { R(it.cheie, it.fel.titlu, e.detaliuTVA(it) ?: it.fel.detaliu, it.data, "termen/${it.cheie}") } + S.netrimise.map { R("f${it.id}", "${it.document} în e-Factura", it.client, it.termen, if (it.id.startsWith("tc-")) "doc/${it.id.removePrefix("tc-")}" else "factura/${it.id}") }).sortedBy { it.data.numar }
         val sfarsit = S.azi.let { val m = it.an * 12 + it.luna; Zi(m / 12, m % 12 + 1, Zi.zileInLuna(m / 12, m % 12 + 1)) }
         val (acum, rest) = l.partition { it.data.numar - S.azi.numar <= 3 }; val (luna, incolo) = rest.partition { it.data <= sfarsit }
         fun Fel.lista(t: String, x: List<R>) { if (x.isNotEmpty()) cart(t) { for (y in x) { val z = y.data.numar - S.azi.numar; rt(y.nume, y.detaliu, href = y.ruta, cheie = y.cheie, stanga = { ziPatrat(y.data, z <= 3) }, dreapta = { if (z <= 60) et(if (z < 0) "a trecut" else if (z == 0) "azi" else if (z == 1) "mâine" else zile(z), if (z <= 3) "o" else if (z <= 14) "a" else "n") else simbol("chevron_right", "s mic sters") }) } } }
@@ -158,11 +158,11 @@ class GhidTermen(private val cheie: String) : Ecran() {
     override val inapoi = "termene"
 
     // ---- pe calculator
-    override val sub get() = t?.let { val z = it.data.numar - S.azi.numar; (tva?.let { x -> "${x.pentru}. " } ?: "Până pe ${it.data.text}. ") + if (z < 0) "Termenul a trecut." else if (z == 0) "Termenul e azi." else if (z == 1) "Mai e o zi." else "Mai sunt ${zile(z)}." }
+    override val sub get() = t?.let { val z = it.data.numar - S.azi.numar; tva?.fisa?.antet ?: "Până pe ${it.data.text}. " + if (z < 0) "Termenul a trecut." else if (z == 0) "Termenul e azi." else if (z == 1) "Mai e o zi." else "Mai sunt ${zile(z)}." }
     override fun Fel.actiuniPc() { val x = t ?: return; val g = S.evidenta!!.esteGata(x); bt(if (g) "Făcut" else "Am făcut tot", "check", if (g) "s" else "p") { S.fa { S.schimba { it.bifeaza(x, !g) } } } }
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val t = t ?: run { cart { gol("event", "Termenul nu mai este în listă", "Vezi termenele care urmează în Termene.") }; return }; val p = t.pasi(e)
-        tva?.let { x -> with(x) { doua2("lat-mic2", { suma(); valorile() }, { pasii(); cazuri() }) }; return }
+        tva?.let { x -> val f = x.fisa; with(x) { doua2("lat-mic2", { suma(f); valorile(f) }, { pasii(f); cazuri(f) }) }; return }
         doua2("", { cart("Bifezi pe măsură ce faci", dreapta = { et("${pasiFacuti(t.cheie, p.size)} din ${p.size}", "b") }) { t("p", null, t.explicatie); pasiBifati(t.cheie, p) } }, { sumele(t, e); if (t.linkuri.isNotEmpty()) cart("Unde") { div("butoane2 plin2") { for (x in t.linkuri) e("a", "bt s", "href" to x.adresa, "target" to "_blank", "rel" to "noopener noreferrer") { simbol("open_in_new"); t("span", null, x.titlu) } } }; t.nota?.let { nota(it) } })
     }
 
@@ -172,7 +172,7 @@ class GhidTermen(private val cheie: String) : Ecran() {
     override fun Fel.jos() { val x = t ?: return; val g = S.evidenta!!.esteGata(x); bt(if (g) "Făcut" else "Am făcut tot", "check", if (g) "s lat" else "p lat") { S.fa { S.schimba { it.bifeaza(x, !g) } } } }
     override fun Fel.continut() {
         val e = S.evidenta!!; val t = t ?: run { cart { gol("event", "Termenul nu mai este în listă", "Vezi termenele care urmează în Termene.") }; return }; val p = t.pasi(e)
-        tva?.let { x -> with(x) { suma(); valorile(); pasii(); cazuri() }; return }
+        tva?.let { x -> val f = x.fisa; with(x) { suma(f); valorile(f); pasii(f); cazuri(f) }; return }
         t("p", "lamurire4", t.explicatie); cart("Bifezi pe rând", dreapta = { et("${pasiFacuti(t.cheie, p.size)} din ${p.size}", "b") }) { pasiBifati(t.cheie, p) }
         sumele(t, e); if (t.linkuri.isNotEmpty()) cart { for (x in t.linkuri) rt(x.titlu, href = x.adresa, simbol = "open_in_new", sageata = true) }; t.nota?.let { nota(it) }
     }
@@ -206,7 +206,7 @@ class CumFacEcran(private var ales: String? = null) : Ecran() {
             if (s != null) e("article", "cart raspuns", cheie = s.id) {
                 div("cap4") { e("span", "patrat plin3") { simbol(s.simbolul) }; div { t("h2", null, s.titlu); t("p", null, s.cand) } }; e("ol") { for (x in s.pasi) t("li", null, x) }
                 s.atentie?.let { div("atent") { simbol("warning"); t("span", null, it) } }
-                div("butoane2") { s.fapta?.let { (t, i, r) -> bt(t, i, "p", r) }; for (x in s.linkuri) e("a", "bt s", "href" to x.spre, "target" to "_blank", "rel" to "noopener noreferrer") { simbol("open_in_new"); t("span", null, x.titlu) } }
+                div("butoane2") { s.fapta?.let { (t, i, r) -> bt(t, i, "p", r) }; for ((n, h, i) in legaturi(s.linkuri)) bt(n, i, "s", h) }
                 t("small", null, "Sursa: ${s.sursa}.")
             }
         }
@@ -232,7 +232,7 @@ class SubiectEcran(id: String) : Ecran() {
         val s = s ?: return
         div("cap6") { e("span", "patrat plin3") { simbol(s.simbolul) }; t("h2", null, s.titlu); t("p", null, s.cand) }
         e("ol", "pasi4") { for (x in s.pasi) t("li", null, x) }; s.atentie?.let { div("atent") { simbol("warning"); t("span", null, it) } }
-        if (s.linkuri.isNotEmpty()) cart { for (x in s.linkuri) rt(x.titlu, href = x.spre, simbol = "open_in_new", sageata = true) }
+        legaturi(s.linkuri).let { l -> if (l.isNotEmpty()) cart { for ((n, h, i) in l) rt(n, href = h, simbol = i, sageata = true) } }
         nota("Sursa: ${s.sursa}.")
     }
 }
