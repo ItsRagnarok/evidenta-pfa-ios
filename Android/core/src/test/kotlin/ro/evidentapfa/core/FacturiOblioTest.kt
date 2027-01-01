@@ -61,6 +61,16 @@ class FacturiOblioTest {
         val i = IncasareOblio("AM", "0014", Zi(2026, 12, 20), lei(5200), Mod.banca, "")
         assertEquals(listOf("sePoate", "dejaMarcata", "lipsa", "platita"), listOf(inainte, dupa, emptyList(), citeste(f(14, "x", "5200", c("2026-12-19", "1")))).map { i.verifica(it).name })
     }
+    /** Două rate egale în aceeași zi: cât factura are una singură, cealaltă e de trecut pe ea, nu de încasat încă o dată. */
+    @Test fun douaRateEgale() {
+        val z = Zi(2026, 12, 20); fun Evidenta.rata(sursa: String? = null) = incasare(z, "AM 0014", "X", lei(100), Mod.banca, sursa = sursa).first
+        fun cu(n: Int, e: Evidenta) = deIncasat(citeste(f(14, "X", "300", List(n) { """{"issueDate":"2026-12-20","type":"Ordin de plata","number":"1","value":100}""" }.joinToString(",", "[", "]"))), e)[0]
+        val e = gol.rata().rata()
+        assertEquals(listOf(lei(100), lei(100), null), (0..2).map { cu(it, e).dinRegistru?.suma }); assertEquals(listOf(lei(200), lei(100), lei(100)), (0..2).map { cu(it, e).deLuat })
+        assertEquals(2, e.registru.incasariLaFel("AM 0014", z, lei(100))); assertNull(cu(1, e.storneaza(1, Zi(2026, 12, 21), "x")).dinRegistru)
+        // Cea adusă din Oblio e pe factură; cea scrisă de mână, la fel, încă nu.
+        assertNotNull(cu(1, gol.rata("oblio:14:x").rata()).dinRegistru)
+    }
     @Test fun facturaNoua() {
         val n = FacturaNoua(ClientFactura(" Studio Nord ", "RO12345674", nou = true), "Design, decembrie", Bani(500_050), Zi(2026, 12, 30), Zi(2027, 1, 14), "AM", "k1")
         assertNull(n.lipsa)

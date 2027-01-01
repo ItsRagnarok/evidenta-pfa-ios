@@ -46,6 +46,9 @@ extension Registru {
     /// Fără stornări și fără cele stornate.
     var vii: [Operatiune] { let s = Set(operatiuni.compactMap(\.storneaza)); return operatiuni.filter { $0.storneaza == nil && !s.contains($0.id) } }
 
+    /// Câte încasări egale, din aceeași zi, are registrul pentru o factură. Cât factura are mai puține, una încă nu e trecută pe ea.
+    public func incasariLaFel(_ document: String, _ data: Zi, _ suma: Bani) -> Int { vii.filter { $0.fel.esteIncasare && $0.document == document && $0.data == data && $0.suma == suma }.count }
+
     /// Cea mai apropiată operațiune cu același număr; `fara` e cea care se modifică acum, iar `valuta`, suma și moneda de pe o factură din străinătate.
     public func dublura(plata: Bool, document: String, nume: String, suma: Bani, data: Zi, fara id: Int? = nil, valuta: (suma: Bani, moneda: String)? = nil) -> Dublura? {
         let d = Self.cheie(document), n = Self.cheie(nume); if !d.contains(where: \.isNumber) { return nil }

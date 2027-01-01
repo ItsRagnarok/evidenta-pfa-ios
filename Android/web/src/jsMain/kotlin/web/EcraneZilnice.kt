@@ -439,25 +439,29 @@ class AdaugaEcran(private val id: Int, /** S-a ajuns aici din Verificare, deci a
         if (veche != null) { if (d?.fel != Dublura.Fel.identica || listOf(veche.id, o!!.id).any { e.eVerificat("copie-$it") }) scrie(false) else S.dialog = Dialog(d.titlu, d.textLaModificare, inchide = "Înapoi", drumuri = listOf(d.butonDoua to { scrie(false, doua = true) })); return }
         when (d?.fel) {
             // Banii au venit sau au plecat deja prin extras: primesc factura, nu se mai pun o dată.
-            Dublura.Fel.dinExtras -> S.dialog = Dialog(d.titlu, d.text, inchide = "Înapoi", drumuri = listOf(Dublura.BUTON_PUNE to { puneFactura(o!!) }, "Arată-mi-o" to { gataEcran(fisa(o!!)) }, d.butonAlta to { scrie(maiAdaug, altaDecat = o!!.id) }))
+            Dublura.Fel.dinExtras -> eDinExtras(d, maiAdaug)
             Dublura.Fel.identica, Dublura.Fel.altaZi -> { val alta = d.fel == Dublura.Fel.altaZi
                 // Ziua din bancă e cea bună, oricare ar fi cea de pe document. Dacă pe el scrie doar data facturii, nici atunci nu se știe că e ziua plății.
                 val doarFactura = o!!.sursa != null || plata && dataDeVerificat == data
                 // Pe aceeași zi nu e nimic de mutat: numele scris e altul.
                 val muta = if (alta && o.data != data && o.sursa == null) d.butonMuta(data) to { mutaPe(o) } else null
                 val pune = if (plata && fisier != null && o.id !in S.documente && (doarFactura || o.data == data)) Dublura.BUTON_PUNE to { puneDocumentul(o) } else null
-                val arata = "Arată-mi-o" to { gataEcran(fisa(o)) }; val eAlta = if (alta) d.butonAlta to { scrie(maiAdaug, true) } else null
+                val arata = "Arată-mi-o" to { gataEcran(fisa(o)) }
+                // A doua rată a aceleiași facturi poate fi venită deja prin extras: se întreabă și de ea.
+                val eAlta = if (alta) d.butonAlta to { val b = dinExtras(e); if (b != null) eDinExtras(b, maiAdaug, true) else scrie(maiAdaug, true) } else null
                 S.dialog = Dialog(d.titlu, d.text, inchide = "Înapoi", drumuri = if (doarFactura) listOfNotNull(pune, arata, muta, eAlta) else listOfNotNull(pune, muta, arata, eAlta)) }
             else -> scrie(maiAdaug)
         }
     }
+    /** [alta]: omul a spus deja că nu e cea cu același număr. */
+    private fun eDinExtras(d: Dublura, maiAdaug: Boolean, alta: Boolean = false) { val o = d.operatiune; S.dialog = Dialog(d.titlu, d.text, inchide = "Înapoi", drumuri = listOf(Dublura.BUTON_PUNE to { puneFactura(o, alta) }, "Arată-mi-o" to { gataEcran(fisa(o)) }, d.butonAlta to { scrie(maiAdaug, alta, altaDecat = o.id) })) }
     /** Operațiunea adusă din extras ia numărul, numele și documentul. Ziua și suma din bancă rămân. Categoria se schimbă doar dacă omul a ales acum alta. */
-    private fun puneFactura(o: Operatiune) = cuLuna(o.data, if (plata) "Plata e într-o lună închisă" else "Încasarea e într-o lună închisă", "Deschide luna și pune factura") { inainte ->
+    private fun puneFactura(o: Operatiune, altaPlata: Boolean = false) = cuLuna(o.data, if (plata) "Plata e într-o lună închisă" else "Încasarea e într-o lună închisă", "Deschide luna și pune factura") { inainte ->
         if (strain && tva.isNotBlank() && Bani.citeste(tva) == null) throw EroareCuMesaj(TexteTVA.TVA_GRESIT); if (dinAfara) cursulFacturii(true)
         val f301 = if (dinAfara) factura(o.suma) else null; val tva301 = f301?.tvaFactura.takeIf { strain }; val zf = if (strain) ziuaFacturii else null; val or = if (plata) origine else Origine.romania; val alta = plata && (categorieAleasa || o.categorie == null || o.categorie == Categorie.altele)
         S.schimba { v -> val x = inainte(v)
-            if (alta) x.modificaPlata(o.id, o.data, document.trim(), explicatie.trim(), o.suma, o.mod, categorie, if (categorie.cereProcent) procent else 100, autoExclusiv, or, luni, f301?.valuta, tva301, zf)
-            else x.puneFactura(o.id, document.trim(), explicatie.trim(), or, f301?.valuta, tva301, zf) }
+            (if (alta) x.modificaPlata(o.id, o.data, document.trim(), explicatie.trim(), o.suma, o.mod, categorie, if (categorie.cereProcent) procent else 100, autoExclusiv, or, luni, f301?.valuta, tva301, zf)
+            else x.puneFactura(o.id, document.trim(), explicatie.trim(), or, f301?.valuta, tva301, zf)).let { if (altaPlata) it.altaPlata(o.id) else it } }
         if (trimite(o.id) && plata) folosita()
         if (S.eroare == null) S.spune("Factura e pusă la ${if (plata) "plata" else "încasarea"} din ${o.data.text}")
         gataEcran(fisa(o))

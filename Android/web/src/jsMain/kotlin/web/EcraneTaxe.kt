@@ -49,7 +49,7 @@ class TaxeEcran : Ecran() {
                 fun Fel.r(n: String, b: Bani, tare: Boolean = false, minus: Boolean = false) = rd(n, if (tare) "tare2" else null) { nume(n); cd((if (minus && b > Bani.zero) "−" else "") + b.text, if (tare) "g" else "") }
                 if (real) { r("Venit încasat", s.venitBrut); r("Cheltuieli scăzute", s.cheltuieliDeductibile, minus = true); r("Venit net", s.venitNet, true); if (e.cota < 100) r("Partea ta, ${e.cota}%", e.venitNetPropriu(an), true) } else r("Norma anului", e.norme[an] ?: Bani.zero, true)
                 if (t.pierdereFolosita > Bani.zero) r("Pierdere din anii trecuți", t.pierdereFolosita, minus = true); if (real) { r("CAS", t.cas, minus = true); r("CASS", t.cass, minus = true) }
-                r("Venit impozabil", t.venitImpozabil, true); r("Impozit, 10%", t.impozit, true); if (s.platiNescazute > Bani.zero) r("Plăți care nu se scad", s.platiNescazute)
+                r("Venit impozabil", t.venitImpozabil, true); r("Impozit, 10%", t.impozit, true); if (real && s.platiNescazute > Bani.zero) r("Plăți care nu se scad", s.platiNescazute)
             } }
     }
     private fun Fel.praguriTva(e: Evidenta, an: Int, s: SituatieAnuala) =
@@ -104,7 +104,7 @@ class DeclaratieEcran(private val an: Int) : Ecran() {
 
     private fun Fel.copii(nume: String, l: List<Pair<String, Bani>>) = cart(nume, dreapta = { l.firstOrNull { it.first == copiat }?.let { et("Copiat: ${it.second.lei}", "v") } }) { if (!pc) { for ((n, b) in l) { val ia = { copiaza(n, "${b.rotunjitLaLeu.valoare / 100}"); copiat = n }; e("button", "rt copie" + if (n == copiat) " ales4" else "", "type" to "button", "aria-label" to "Copiază $n, ${b.lei} lei") { t("span", "text", n); t("b", "nr2", b.lei); simbol(if (n == copiat) "check" else "content_copy"); apasa(ia) } } } else tabel(nume, listOf(Col("Rândul din formular", 58), Col("Valoare, lei", 27, true), Col("", 15, true))) { for ((n, b) in l) { val ia = { copiaza(n, "${b.rotunjitLaLeu.valoare / 100}"); copiat = n }; rd(n, if (n == copiat) "ales" else null, ia) { nume(n); cd(b.lei, "g mare4"); cel("d") { ib(if (n == copiat) "check" else "content_copy", "Copiază $n") { ia() } } } } } }
     private fun Fel.deCopiat(e: Evidenta, s: SituatieAnuala, t: RezultatTaxe) { val real = e.regim(an) == Regim.real
-            if (real) copii("Venit din activitate", listOf("Venit brut" to s.venitBrut, "Cheltuieli deductibile" to s.cheltuieliDeductibile, (if (s.venitNet < Bani.zero) "Pierdere" else "Venit net") to s.venitNet.abs))
+            if (real) copii("Venit din activitate", listOf("Venit brut" to s.venitBrut, "Cheltuieli deductibile" to s.cheltuieliDeductibile, (if (s.venitNet < Bani.zero) "Pierdere" else "Venit net") to s.venitNet.abs) + if (e.cota < 100) listOf("Partea ta, ${e.cota}%" to e.venitNetPropriu(an).abs) else emptyList())
             copii("Contribuții și impozit", listOfNotNull("Bază CAS" to t.bazaCAS, "CAS" to t.cas, "Bază CASS" to t.bazaCASS, "CASS" to t.cass, if (t.diferentaCASS > Bani.zero) "Diferență CASS" to t.diferentaCASS else null, if (t.pierdereFolosita > Bani.zero) "Pierdere reportată" to t.pierdereFolosita else null, (if (real) "Venit impozabil" else "Normă ajustată") to t.venitImpozabil, "Impozit" to t.impozit))
     }
 

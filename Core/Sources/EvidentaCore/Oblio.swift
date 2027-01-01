@@ -36,6 +36,10 @@ public struct FacturaOblio: Decodable, Sendable {
     /// Cât a rămas de plată; `nil` dacă Oblio nu a trimis suma sau încasările.
     var rest: Bani? { guard let total, let incasari else { return nil }; return total - incasari.compactMap(\.valoare).reduce(.zero, +) }
     func areIncasare(_ d: Zi, _ s: Bani) -> Bool { (incasari ?? []).contains { $0.data == d && $0.valoare == s } }
+    /// Câte încasări egale are factura în ziua dată.
+    public func laFel(_ d: Zi, _ s: Bani) -> Int { (incasari ?? []).filter { $0.data == d && $0.valoare == s }.count }
+    /// Mai încape suma aceasta pe ea?
+    public func incape(_ s: Bani) -> Bool { rest.map { $0 >= s } ?? false }
     public var document: String { [serie, numar].filter { !$0.isEmpty }.joined(separator: " ") }
 
     enum CodingKeys: String, CodingKey { case id, seriesName, number, currency, canceled, draft, client, collects, issueDate, type, einvoiceStatus, dueDate, total, link }

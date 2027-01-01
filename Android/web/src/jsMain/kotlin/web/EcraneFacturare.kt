@@ -294,7 +294,7 @@ class DocumentEcran(private val id: String) : Ecran() {
     private var pornit = false
     private var date: Pair<DocumentFactura, DetaliiFactura>? = null
     private var raspuns = ""; private var catre = ""; private var data = S.azi; private var suma = ""; private var lei = ""; private var mod = Mod.banca; private var chitanta = true; private var cheie = cheieNoua()
-    private fun pune(j: String) { val x = DetaliiFactura.dinJson(j); date = x; catre = x.first.trimisa?.catre ?: x.second.continut.client.email; suma = Bani(x.first.rest).text; lei = ""; cheie = cheieNoua(); data = S.facturare?.ziua(S.azi) ?: S.azi }
+    private fun pune(j: String) { val x = DetaliiFactura.dinJson(j); date = x; pusaPe?.let { (z, s, cate) -> if (x.second.laFel(z, s) > cate) { pusa.gata(); pusaPe = null } }; catre = x.first.trimisa?.catre ?: x.second.continut.client.email; suma = Bani(x.first.rest).text; lei = ""; cheie = cheieNoua(); data = S.facturare?.ziua(S.azi) ?: S.azi }
     private suspend fun ia() { if (S.facturare == null) S.iaFacturare(); pune(text("GET", "/facturi/$id")); vegheaza() }
     private var veghe: Job? = null
     /** Cât ANAF verifică factura, ecranul se împrospătează singur, de câteva ori. */
@@ -404,9 +404,7 @@ class DocumentEcran(private val id: String) : Ecran() {
         dinExtras(f.client, b, Zi.iso(f.emisa), mod, { o -> leaga(f, o, s) }) { alta -> trece(f, s, b, inLei, alta) }
     } }
     private val pusa = Pusa()
-    private fun cate(x: DetaliiFactura, z: Zi, s: Bani) = x.incasari.count { it.data == z.iso && it.suma == s.valoare }
-    /** Serverul ia aceeași zi, sumă și document drept aceeași plată trimisă din nou. A doua rată egală are deci alt document. */
-    private fun documentul(f: DocumentFactura, x: DetaliiFactura, z: Zi, s: Bani): String { val l = x.incasari.filter { it.data == z.iso && it.suma == s.valoare }.map { it.document }; return generateSequence(1) { it + 1 }.map { if (it == 1) f.document else "${f.document}, plata $it" }.first { it !in l } }
+    /** Plata ei și câte la fel avea factura atunci: dacă are mai multe, a ajuns, iar următoarea e altă plată. */ private var pusaPe: Triple<Zi, Bani, Int>? = null
     private suspend fun peFactura(z: Zi, s: Bani, m: Mod, document: String) { text("POST", "/facturi/$id/incasare", buildJsonObject { put("data", z.iso); put("suma", s.valoare); put("tip", if (m == Mod.numerar) "Alta incasare numerar" else "Ordin de plata"); put("document", document) }.toString()) }
     /** Lista de plăți de pe ecran poate fi veche: alt telefon a trecut între timp aceeași plată. */
     private suspend fun proaspata(f: DocumentFactura): DetaliiFactura { val j = text("GET", "/facturi/$id"); val (n, d) = DetaliiFactura.dinJson(j); if (n.rest != f.rest || n.stare == "stornata") { pune(j); throw EroareCuMesaj("Factura s-a schimbat între timp. Uită-te la plățile ei și încearcă din nou.") }; return d }
@@ -417,21 +415,24 @@ class DocumentEcran(private val id: String) : Ecran() {
     private fun trece(f: DocumentFactura, s: Bani, b: Bani, inLei: Boolean, alta: Int?) { val z = data; val m = mod; val c = m == Mod.numerar && inLei && chitanta; val r0 = S.evidenta!!.registru
         val inchisePana = generateSequence(z.an * 12 + z.luna - 1) { it + 1 }.takeWhile { r0.esteInchisa(it / 12, it % 12 + 1) }.lastOrNull()
         cuLuna(z, "Încasarea e într-o lună închisă", "Deschide luna și trece-o") { inainte ->
-            val d = proaspata(f); val n = cate(d, z, s); val doc = documentul(f, d, z, s)
-            S.schimba { inainte(it).let { x -> pusa.pune(x) { y -> y.incasareDinFactura(z, f.document, f.client, b, m, alta) } ?: x.modificaIncasare(pusa.id, z, f.document, f.client, b, m, true) } }
-            suspend fun scoate() { S.sterge(pusa.id); if (inchisePana != null) S.schimba { it.inchideLuna(inchisePana / 12, inchisePana % 12 + 1) } }
+            val d = proaspata(f); val n = d.laFel(z, s); val doc = d.documentLiber(f.document, z, s); val r = S.evidenta!!.registru
+            // O încasare la fel, care nu a mai ajuns pe factură data trecută, e chiar aceasta: nu se pune încă una, iar la un refuz rămâne.
+            val deja = !pusa.eIn(r) && r.incasariLaFel(f.document, z, b) > n
+            if (!deja) pusaPe = Triple(z, s, n)
+            if (!deja) S.schimba { inainte(it).let { x -> pusa.pune(x) { y -> y.incasareDinFactura(z, f.document, f.client, b, m, alta) } ?: x.modificaIncasare(pusa.id, z, f.document, f.client, b, m, true) } }
+            suspend fun scoate() { if (deja) return; S.sterge(pusa.id); pusa.gata(); if (inchisePana != null) S.schimba { it.inchideLuna(inchisePana / 12, inchisePana % 12 + 1) } }
             try { if (c) text("POST", "/facturi/$id/chitanta", buildJsonObject { put("suma", s.valoare); put("emisa", z.iso); put("cheie", cheie) }.toString()) else peFactura(z, s, m, doc) }
             catch (e: Throwable) { if (e is Refuz && !e.nesigur) { if (e.cod != 401) scoate(); throw e }; if (!e.nesigur) throw e
                 delay(900)
                 val x = try { DetaliiFactura.dinJson(text("GET", "/facturi/$id")).second } catch (_: EroareCuMesaj) { null } catch (_: Refuz) { null }
                 if (x == null) throw EroareCuMesaj("Încasarea e în registru, dar internetul a căzut înainte să aflu dacă s-a trecut și pe factură. Deschide factura din nou când ai internet.")
-                if (cate(x, z, s) <= n) { scoate(); throw e } }
+                if (x.laFel(z, s) <= n) { scoate(); throw e } }
             pusa.gata(); dupaPlata(if (c) "Chitanța e gata, iar încasarea e în registru" else "Încasarea e în registru")
         } }
     /** Banii au venit deja prin extras: încasarea de acolo ia numărul facturii, iar plata se trece pe factură. */
     private fun leaga(f: DocumentFactura, o: Operatiune, s: Bani) = cuLuna(o.data, "Încasarea e într-o lună închisă", "Deschide luna și leag-o") { inainte ->
         val d = proaspata(f); S.schimba { inainte(it).puneFactura(o.id, f.document, o.explicatie) }
-        try { peFactura(o.data, s, o.mod, documentul(f, d, o.data, s)) } catch (e: Throwable) { if (e is Refuz && e.cod == 401 || e is CancellationException) throw e; throw EroareCuMesaj("Încasarea din registru are acum numărul facturii, dar plata nu s-a trecut pe factură. ${e.mesaj}") }
+        try { peFactura(o.data, s, o.mod, d.documentLiber(f.document, o.data, s)) } catch (e: Throwable) { if (e is Refuz && e.cod == 401 || e is CancellationException) throw e; throw EroareCuMesaj("Încasarea din registru are acum numărul facturii, dar plata nu s-a trecut pe factură. ${e.mesaj}") }
         dupaPlata("Încasarea din ${o.data.text} are acum factura ${f.document}")
     }
     /** Totul e deja salvat: dacă reîncărcarea nu merge, nu se cere nimic din nou. */
