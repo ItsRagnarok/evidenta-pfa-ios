@@ -54,9 +54,9 @@ fun Fel.cauta2(text: String, v: String, schimba: (String) -> Unit) = e("label", 
 /** Pași numerotați; cei făcuți au bifă. */
 fun Fel.pasi2(l: List<Triple<String, String?, Boolean>>) = e("ol", "pasi2") { l.forEachIndexed { i, (t, d, gata) -> e("li", if (gata) "gata" else null) { e("span", "cerc") { if (gata) simbol("check") else +"${i + 1}" }; div { t("b", null, t); if (d != null) t("small", null, d) } } } }
 /** Pași care se bifează. Bifele stau în evidență, lângă termen, deci se văd și pe alt calculator. */
-fun Fel.pasiBifati(cheie: String, l: List<String>) { val e = S.evidenta!!
+fun Fel.pasiBifati(cheie: String, l: List<String>, /** Rândul mic de sub fiecare; atunci pasul e scris îngroșat. */ detalii: List<String>? = null) { val e = S.evidenta!!
     e("ol", "pasi2 bife") { l.forEachIndexed { i, x -> val k = "$cheie#$i"; val gata = e.pasGata(k); e("li", if (gata) "gata" else null) { e("label") {
-        e("input", null, "type" to "checkbox", "disabled" to if (S.lucreaza) "" else null) { nod.bifat = gata; la("change") { ev -> val v = (ev.target as HTMLInputElement).checked; S.fa { S.schimba { it.bifeazaPas(k, v) } } } }; t("span", null, x)
+        e("input", null, "type" to "checkbox", "disabled" to if (S.lucreaza) "" else null) { nod.bifat = gata; la("change") { ev -> val v = (ev.target as HTMLInputElement).checked; S.fa { S.schimba { it.bifeazaPas(k, v) } } } }; if (detalii == null) t("span", null, x) else e("span") { t("b", null, x); t("small", null, detalii[i]) }
     } } } } }
 fun pasiFacuti(cheie: String, n: Int) = (0 until n).count { S.evidenta!!.pasGata("$cheie#$it") }
 /** Un document desenat pe pagină: PDF sau poză. marcheaza: textele citite din el, puse pe galben. */

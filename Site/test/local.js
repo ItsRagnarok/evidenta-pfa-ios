@@ -36,7 +36,7 @@ globalThis.fetch = async (a, o) => {
   const u = String(a.url ?? a);
   if (u.startsWith("https://www.googleapis.com/oauth2/v3/certs")) return Response.json({ keys: [jwk] });
   if (u.startsWith("https://curs.bnr.ro/")) { const an = new Date().getFullYear(); return new Response(`<DataSet><Cube date="${an}-01-05"><Rate currency="EUR">5.0912</Rate></Cube><Cube date="${an}-12-17"><Rate currency="EUR">5.0000</Rate></Cube><Cube date="${an}-12-18"><Rate currency="EUR">5.1000</Rate><Rate currency="USD">4.4000</Rate></Cube></DataSet>`); }
-  { const n = u.match(/^https:\/\/static\.anaf\.ro\/static\/10\/Anaf\/Declaratii_R\/(\d{3})\.html$/)?.[1]; if (n) return new Response(`<a href="AplicatiiDec/D${n}_Instr.pdf">instrucțiuni</a> <a href="AplicatiiDec/D${n}_proba.pdf">soft A</a>`); }
+  { const n = u.match(/^https:\/\/static\.anaf\.ro\/static\/10\/Anaf\/Declaratii_R\/(\d{3})\.html$/)?.[1]; if (n) return new Response(`<a href="AplicatiiDec/D${n}_Instr.pdf">instrucțiuni</a> <a href="AplicatiiDec/D${n}_proba.pdf">soft A</a>`); if (u.startsWith("https://static.anaf.ro/") && u.endsWith("_proba.pdf")) return new Response("%PDF-1.7 proba"); }
   const deLaAnaf = anafFals.raspunde(u, o); if (deLaAnaf) return deLaAnaf;
   if (u.startsWith("https://webservicesp.anaf.ro/")) {
     const cui = JSON.parse(o.body)[0].cui, nume = { 12345674: "MARIN ANA PERSOANĂ FIZICĂ AUTORIZATĂ", 10000008: "EXEMPLU SRL" }[cui];
