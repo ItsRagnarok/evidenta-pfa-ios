@@ -30,11 +30,20 @@ import kotlin.coroutines.resumeWithException
 
 /** Un document gata de atașat: PDF neschimbat sau imagine transformată în JPEG. */
 object Atasament {
-    private fun necitibil(): Nothing = throw EroareCuMesaj("Documentul nu poate fi deschis. Alege un PDF fără parolă sau o poză, de cel mult 30 MB.")
-    fun pregateste(c: Context, d: ByteArray): ByteArray = try {
-        if (d.estePDF) { if (cuPDF(c, d) { it.pageCount } < 1) necitibil(); d }
-        else imagine(d).let { b -> ByteArrayOutputStream().also { b.scaledLa(2_200).compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray() }
-    } catch (_: Exception) { necitibil() }
+    private fun necitibil(): Nothing = throw EroareCuMesaj("Documentul nu poate fi deschis. Alege un PDF fără parolă sau o poză.")
+    /** Cât primește contul pentru un document. */
+    const val MAXIM = 5_000_000
+    fun pregateste(c: Context, d: ByteArray): ByteArray {
+        if (d.estePDF && d.size > MAXIM) throw EroareCuMesaj("Documentul are peste 5 MB. Micșorează PDF-ul sau alege o poză a lui.")
+        return try {
+            if (d.estePDF) { if (cuPDF(c, d) { it.pageCount } < 1) necitibil(); d }
+            else imagine(d).let { b -> micsorata(b) }
+        } catch (_: Exception) { necitibil() }
+    }
+    /** Poza se comprimă până încape în cont, la nevoie din ce în ce mai tare. */
+    internal fun micsorata(b: Bitmap, maxim: Int = MAXIM): ByteArray { var r = ByteArray(0)
+        for ((latura, calitate) in listOf(2_200 to 80, 2_200 to 60, 1_600 to 60, 1_200 to 50)) { r = ByteArrayOutputStream().also { b.scaledLa(latura).compress(Bitmap.CompressFormat.JPEG, calitate, it) }.toByteArray(); if (r.size <= maxim) break }
+        return r }
 
     private fun Bitmap.scaledLa(m: Int): Bitmap { val k = m.toFloat() / maxOf(width, height); return if (k >= 1) this else Bitmap.createScaledBitmap(this, (width * k).toInt().coerceAtLeast(1), (height * k).toInt().coerceAtLeast(1), true) }
     /** ImageDecoder întoarce poza în poziția în care a fost făcută. */
@@ -75,8 +84,8 @@ object CititorBon {
 /** Fișierele pe care utilizatorul le trimite, salvează sau printează. */
 object Export {
     private fun fisier(c: Context, nume: String) = File(File(c.cacheDir, "exporturi").apply { mkdirs() }, nume)
-    /** PDF-urile, exporturile și pozele făcute pe drum. Se șterg la fiecare pornire și la ieșirea din cont. */
-    fun curata(c: Context) { for (d in listOf("exporturi", "camera")) File(c.cacheDir, d).deleteRecursively(); c.cacheDir.listFiles { f -> f.name.startsWith("citit") && f.extension == "pdf" }?.forEach { it.delete() } }
+    /** PDF-urile, exporturile și pozele făcute pe drum, inclusiv cele păstrate de scanerul Google. Se șterg la fiecare pornire și la ieșirea din cont. */
+    fun curata(c: Context) { for (d in listOf("exporturi", "camera", "mlkit_docscan_ui_client")) File(c.cacheDir, d).deleteRecursively(); c.cacheDir.listFiles { f -> f.name.startsWith("citit") && f.extension == "pdf" }?.forEach { it.delete() } }
     fun csv(c: Context, e: Evidenta, an: Int, luna: Int) = fisier(c, "registru-%d-%02d.csv".format(an, luna)).apply { writeText("\uFEFF" + e.registru.csv(an, luna)) }
     fun copie(c: Context, e: Evidenta, azi: Zi) = fisier(c, "evidenta-${azi.iso}.json").apply { writeText(e.json()) }
 

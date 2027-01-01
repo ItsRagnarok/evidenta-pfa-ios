@@ -143,7 +143,7 @@ private fun pescurt(o: Operatiune) = when (val f = o.fel) {
     Foaie(inchide) {
         Patrat(Icons.Outlined.Lock, s = 54.dp); H2("Închizi luna ${Zi.luni[l - 1]}?", "Nu mai poți schimba nimic în ea sau în lunile dinainte, doar stornezi. Nu se redeschide.")
         Column(verticalArrangement = Arrangement.spacedBy(13.dp)) { @Composable fun v(bun: Boolean, t: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(if (bun) Icons.Outlined.CheckCircle else Icons.Outlined.Warning, null, Modifier.size(24.dp), if (bun) cul.verde else cul.atent); T(t, Modifier.weight(1f)) }
-            v(fara == 0, if (fara == 0) "Fiecare plată are factură" else if (fara == 1) "O plată nu are factură" else "$fara plăți nu au factură"); v(net == 0, if (net == 0) "Toate facturile sunt în SPV" else if (net == 1) "O factură nu e trimisă în SPV" else "$net facturi nu sunt trimise în SPV"); v(ban, if (ban) "Extrasul bancar e adus" else "Nu ai adus extrasul bancar pe luna asta") }
+            v(fara == 0, if (fara == 0) "Fiecare plată are factură" else if (fara == 1) "O plată nu are factură" else "${cate(fara, "plăți")} nu au factură"); v(net == 0, if (net == 0) "Toate facturile sunt în SPV" else if (net == 1) "O factură nu e trimisă în SPV" else "${cate(net, "facturi")} nu sunt trimise în SPV"); v(ban, if (ban) "Extrasul bancar e adus" else "Nu ai adus extrasul bancar pe luna asta") }
         Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(10.dp)) { Buton("Mai aștept", m = Modifier.weight(1f), apasa = inchide); Buton("Închide luna", fel = 'p', m = Modifier.weight(1f), apasa = da) }
     }
 }

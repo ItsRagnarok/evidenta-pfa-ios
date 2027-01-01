@@ -74,7 +74,12 @@ import java.time.ZoneId
     fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
     fun intra() = fa { d.cont.intra(email, cod, d.evidenta != null); d.cont.sincronizeaza(d) }
     suspend fun trimite() { d.cont.trimiteCod(email); cod = ""; trimis = true }
-    altCont?.let { f -> Confirma("Intri cu alt cont?", "Pe telefon sunt datele contului ${d.cont.proprietar}. Ca să nu se amestece, ele se șterg de pe acest telefon și rămân în contul lor. Ce nu apucase să se salveze în cont se pierde.", "Șterge și continuă", renunta = { altCont = null }) { fa { d.golesteTelefonul(context); d.cont.uita(); f() } } }
+    altCont?.let { f -> Foaie({ altCont = null }) {
+        H2("Intri cu alt cont?", "Pe telefon sunt datele contului ${d.cont.proprietar}. Ca să nu se amestece, ele se șterg de pe acest telefon și rămân în contul lor.")
+        if (d.cont.nesalvat) Atentie("Se pierd dacă intri cu alt cont. Intră întâi cu ${d.cont.proprietar} ca să se salveze sau descarcă o copie.", "Pe telefon ai schimbări care nu au ajuns în cont.")
+        d.evidenta?.let { e -> ButonLat("Descarcă o copie", Icons.Outlined.Download) { erori.incearca { Export.trimite(context, Export.copie(context, e, d.azi)) } } }
+        ButonLat("Renunță", fel = 'p') { altCont = null }; ButonLat("Șterge și continuă", fel = 'r') { altCont = null; fa { d.golesteTelefonul(context); d.cont.uita(); f() } }
+    } }
     // A intrat, dar registrul de pe telefon e al altui cont: nu pleacă nicăieri până nu alege omul.
     d.cont.deAles?.let { a -> AlCuiERegistrul(a, d.cont.proprietar.orEmpty(), d.evidenta, lucreaza, { pastreaza -> fa { d.cont.alegeRegistrul(pastreaza) { d.golesteTelefonul(context) }; d.cont.sincronizeaza(d) } }) { trimis = false; cod = ""; fa { d.cont.renuntaLaIntrare() } }; return }
     BackHandler(trimis && !lucreaza) { trimis = false }
@@ -121,6 +126,7 @@ const val CONFIDENTIALITATE = "https://tincont.electrofield.ro/confidentialitate
     Usa({ Marca(); Lozinca("O secundă.", m = Modifier.padding(bottom = 16.dp)) }, jos = {
         if (a.acelasiEmail) ButonUsa("Da, pune-l în contul acesta", activ = !lucreaza, lucreaza = lucreaza) { alege(true) }
         ButonUsa(if (a.acelasiEmail) "Nu, începe gol" else "Șterge-l de pe telefon și continuă", if (a.acelasiEmail) 's' else 'p', !lucreaza) { sigur = true }
+        if (e != null) { val c = LocalContext.current; val erori = rememberErori(); Buton("Descarcă o copie a registrului", Icons.Outlined.Download, 'g', Modifier.fillMaxWidth(), inalt = 48.dp) { erori.incearca { Export.trimite(c, Export.copie(c, e, Zi.azi())) } } }
         Buton("Intru cu altă adresă", fel = 'g', m = Modifier.fillMaxWidth(), activ = !lucreaza, apasa = renunta)
     }) {
         TitluUsa(if (a.acelasiEmail) "Păstrezi registrul de pe telefon?" else "Registrul e al altui cont")
@@ -131,10 +137,11 @@ const val CONFIDENTIALITATE = "https://tincont.electrofield.ro/confidentialitate
 /** Evidența s-a schimbat pe două telefoane fără internet: alege omul, nu aplicația. */
 @Composable fun ConflictDialog() {
     val d = LocalDepozit.current
-    val x = d.cont.conflict ?: return
+    // Scopul stă deasupra ieșirii: altfel, când dialogul se închide, s-ar opri și sincronizarea pornită de alegere.
     val c = rememberCoroutineScope()
     var lucreaza by remember { mutableStateOf(false) }
-    fun alege(t: Boolean) { lucreaza = true; c.launch { d.cont.alege(d, t); lucreaza = false } }
+    val x = d.cont.conflict ?: return
+    fun alege(t: Boolean) { lucreaza = true; c.launch { try { d.cont.alege(d, t) } finally { lucreaza = false } } }
     @Composable fun variant(t: String, e: Evidenta?, i: androidx.compose.ui.graphics.vector.ImageVector) = Rand(t, operatiuni(e?.registru?.operatiuni?.size ?: 0) + (e?.registru?.operatiuni?.maxOfOrNull { it.data }?.let { ", ultima din ${it.text}" } ?: ""), ico = { Patrat(i, s = 40.dp) })
     androidx.compose.ui.window.Dialog({}) { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cul.card).verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(14.dp)) { H2("Ai două variante ale evidenței", "Rămâne una singură. Dacă ai adăugat ceva doar în cealaltă, adaugi din nou după aceea.")
         Cart { variant("Pe telefon", d.evidenta, Icons.Outlined.PhoneAndroid); variant("În cont", x, Icons.Outlined.Cloud) }
@@ -147,7 +154,18 @@ fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.sys
 @Composable private fun Planuri(anual: Boolean, alege: (Boolean) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
     for ((t, sub, a) in listOf(Triple("Un an", "20,83 lei pe lună", true), Triple("O lună", "Fără obligații", false))) Optiune(t, sub, anual == a, dr = { NumarMare(Abonare.pret(a).removeSuffix(" lei"), " lei", 22, spus = Abonare.pret(a)) }) { alege(a) }
 }
-@Composable private fun Iesire(lucreaza: Boolean, fa: (suspend () -> Unit) -> Unit) { val d = LocalDepozit.current; val c = LocalContext.current; Buton("Ieși din cont", Icons.AutoMirrored.Outlined.Logout, 'g', Modifier.fillMaxWidth(), !lucreaza, inalt = 48.dp) { fa { d.iesiDinCont(c) } }; T(d.cont.stare?.email.orEmpty(), Modifier.fillMaxWidth(), 13.5, c = cul.stins, aliniat = TextAlign.Center) }
+/** Ieșirea din cont, din orice ecran. Dacă pe telefon e ceva ce nu a ajuns în cont, se oprește, spune ce se pierde și oferă o copie. */
+@Composable internal fun rememberIesire(fa: (suspend () -> Unit) -> Unit): () -> Unit {
+    val d = LocalDepozit.current; val c = LocalContext.current; val erori = rememberErori(); var ramase by remember { mutableStateOf<String?>(null) }
+    fun iesi(pierde: Boolean) = fa { try { d.iesiDinCont(c, pierde) } catch (x: Depozit.Nesalvate) { ramase = x.message } }
+    ramase?.let { m -> Foaie({ ramase = null }) {
+        H2("Nu tot e salvat în cont", m)
+        d.evidenta?.let { e -> ButonLat("Descarcă o copie", Icons.Outlined.Download) { erori.incearca { Export.trimite(c, Export.copie(c, e, d.azi)) } }; Nota("Copia are registrul și setările, fără documentele atașate. O poți aduce înapoi din Setări.") }
+        ButonLat("Rămân în cont", fel = 'p') { ramase = null }; ButonLat("Ieși și pierde schimbările", Icons.AutoMirrored.Outlined.Logout, 'r') { ramase = null; iesi(true) }
+    } }
+    return { iesi(false) }
+}
+@Composable private fun Iesire(lucreaza: Boolean, fa: (suspend () -> Unit) -> Unit) { val d = LocalDepozit.current; val iesi = rememberIesire(fa); Buton("Ieși din cont", Icons.AutoMirrored.Outlined.Logout, 'g', Modifier.fillMaxWidth(), !lucreaza, inalt = 48.dp, apasa = iesi); T(d.cont.stare?.email.orEmpty(), Modifier.fillMaxWidth(), 13.5, c = cul.stins, aliniat = TextAlign.Center) }
 
 /** Contul nou alege abonamentul și pune cardul. Azi plătește 0 lei, iar după 24 de ore se ia suma aleasă. */
 @Composable fun CardIntai() {
@@ -189,7 +207,7 @@ fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.sys
     var lucreaza by remember { mutableStateOf(false) }
     fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
     fun verifica() = fa { d.cont.improspateaza(); if (!d.cont.acces) throw EroareCuMesaj("Plata nu a ajuns încă. Încearcă peste câteva secunde.") }
-    Usa({ Icon(Icons.Outlined.Lock, null, Modifier.padding(top = 36.dp).size(50.dp), Cerneala); T("Contul este închis", Modifier.padding(vertical = 16.dp).semantics { heading() }, 40, 850, Cerneala, 1.06, -.045); T(Abonare.motiv(st, s.anual) + " Datele tale sunt toate păstrate.", Modifier.padding(bottom = 16.dp), 17, c = Cerneala) }, Portocaliu, jos = {
+    Usa({ Icon(Icons.Outlined.Lock, null, Modifier.padding(top = 36.dp).size(50.dp), Cerneala); T("Contul este închis", Modifier.padding(vertical = 16.dp).semantics { heading() }, 40, 850, Cerneala, 1.06, -.045); T(Abonare.motiv(st, s.anual) + if (d.cont.nesalvat) " Datele din cont sunt păstrate, dar ultimele schimbări sunt doar pe telefonul acesta." else " Datele tale sunt toate păstrate.", Modifier.padding(bottom = 16.dp), 17, c = Cerneala) }, Portocaliu, jos = {
         d.evidenta?.let { e -> Buton("Descarcă o copie a datelor", Icons.Outlined.Download, 'g', Modifier.fillMaxWidth(), inalt = 48.dp) { erori.incearca { Export.trimite(context, Export.copie(context, e, d.azi)) } }; Buton("Șterge contul", Icons.Outlined.Delete, 'g', Modifier.fillMaxWidth(), inalt = 48.dp, apasa = sterge) }
         Iesire(lucreaza, ::fa)
     }) {
@@ -249,7 +267,7 @@ fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.sys
     }
 }
 fun ziua(s: Long) = Zi.din(Instant.ofEpochSecond(s).atZone(ZoneId.systemDefault()).toLocalDate()).text
-fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 1000).coerceAtLeast(0) / 60; return if (m >= 2 * 1440) "încă ${(m + 720) / 1440} zile" else if (m >= 120) "încă ${m / 60} ore" else "încă $m minute" }
+fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 1000).coerceAtLeast(0) / 60; return if (m >= 2 * 1440) "încă ${cate(((m + 720) / 1440).toInt(), "zile")}" else if (m >= 120) "încă ${cate((m / 60).toInt(), "ore")}" else "încă ${cate(m.toInt(), "minute")}" }
 
 /** Primii pași: ce activitate ai, ce formă, cum ești impozitat și ce altceva mai ești. */
 @Composable fun Pornire() {
@@ -274,19 +292,21 @@ fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 100
     fun alegeForma(f: Forma) { forma = f; if (!f.poateNorma) regim = Regim.real }
     val prag = ReguliFiscale.pentru(d.an)?.salarii(6) ?: Bani.lei(24_300)
     // Cine completează de mână pornește direct de la formă; cel găsit la ANAF o are deja aleasă.
-    val p = if (deMana && pas == 0) 1 else pas; val g = gasita
+    // Datele găsite nu supraviețuiesc refacerii ecranului: fără ele se caută din nou, ca să nu se salveze o evidență fără nume.
+    val g = gasita; val p = if (deMana && pas == 0) 1 else if (!deMana && g == null) 0 else pas
     val inapoi: (() -> Unit)? = if (p == 2) ({ pas = 1 }) else if (p == 1 && (d.cont.pornit)) ({ pas = 0; deMana = false }) else null
     BackHandler(inapoi != null && !lucreaza) { inapoi?.invoke() }
     @Composable fun Trepte() = Row(Modifier.padding(0.dp, 14.dp, 0.dp, 24.dp).semantics { contentDescription = "Pasul ${p + 1} din 3" }, Arrangement.spacedBy(6.dp)) { repeat(3) { Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (it <= p) Portocaliu else Color(0x40FFFFFF))) } }
     @Composable fun Josul(t: String, activ: Boolean, f: () -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { if (inapoi != null) ButonUsa("Înapoi", 's', !lucreaza, m = Modifier, f = inapoi); ButonUsa(t, activ = activ, lucreaza = lucreaza, m = Modifier.weight(1f), f = f) }
-    @Composable fun Pleaca() { if (d.cont.stare != null) Buton("Ieși din cont", fel = 'g', m = Modifier.fillMaxWidth(), activ = !lucreaza, inalt = 48.dp, marime = 14.5) { fa { d.iesiDinCont(context) } } }
+    val iesi = rememberIesire(::fa)
+    @Composable fun Pleaca() { if (d.cont.stare != null) Buton("Ieși din cont", fel = 'g', m = Modifier.fillMaxWidth(), activ = !lucreaza, inalt = 48.dp, marime = 14.5, apasa = iesi) }
     when (p) {
         0 -> Usa({ Trepte(); Lozinca("Scrii CUI-ul,\nrestul vine singur.", 34, Modifier.padding(bottom = 16.dp)) }, jos = {
             if (g?.potrivit == true) ButonUsa("Da, e activitatea mea", activ = !lucreaza) { deMana = false; pas = 1 }
             if (g == null || g.potrivit) Buton("Completez singur", fel = 'g', m = Modifier.fillMaxWidth(), activ = !lucreaza, inalt = 48.dp) { nume = g?.nume ?: nume; deMana = true; pas = 1 }
             Pleaca()
         }) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) { CampText("CUI", cui, CIFRE, m = Modifier.weight(1f), inalt = 58.dp, marime = 23, gros = 800) { cui = it.take(14); gasita = null }; Buton("Caută", Icons.Outlined.Search, if (g == null) 'p' else 's', activ = cui.count { it.isDigit() } >= 2, lucreaza = lucreaza, inalt = 58.dp) { fa { gasita = d.cont.cautaFirma(cui).also { it.forma?.let(::alegeForma) } } } }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) { CampText("CUI", cui, CIFRE, m = Modifier.weight(1f), inalt = 58.dp, marime = 23, gros = 800) { cui = it.take(14); gasita = null }; Buton("Caută", Icons.Outlined.Search, if (g == null) 'p' else 's', activ = cui.count { it.isDigit() } >= 2, lucreaza = lucreaza, inalt = 58.dp) { fa { pas = 0; gasita = d.cont.cautaFirma(cui).also { it.forma?.let(::alegeForma) } } } }
             if (g == null) T("Luăm de la ANAF numele, forma și adresa. Tu nu mai scrii nimic.", marime = 15, c = cul.stins)
             else {
                 Cart { Column(Modifier.fillMaxWidth().background(if (g.potrivit) cul.pal else cul.card2).padding(18.dp, 16.dp)) { T(g.nume, Modifier.semantics { heading() }, 21, 800, strans = -.03, rand = 1.2); T(if (g.potrivit) "Găsită la ANAF" else "Nu e pentru acest CUI", marime = 14.5) }; for ((k, v) in g.randuri) if (k != "CUI") Pereche(k, v) }

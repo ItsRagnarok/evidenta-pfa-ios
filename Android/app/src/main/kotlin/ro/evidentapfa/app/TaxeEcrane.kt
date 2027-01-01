@@ -33,7 +33,9 @@ fun leiIntregi(n: Int) = if (n == 1) "un leu" else if (n % 100 in 1..19) "$n lei
     val an = d.an; val s = e.situatie(an); val t = e.taxe(an); val r = ReguliFiscale.pentru(an); val real = e.profil.regim == Regim.real
     var inPlus by rememberSaveable { mutableStateOf("") }
     Ecran("Taxe", act = { Segmente(an, listOf(d.azi.an - 1, d.azi.an).map { it to "$it" }, Modifier.width(150.dp)) { d.an = it } }) {
-        if (t == null || r == null) { item { if (r == null) Gol(Icons.Outlined.Percent, "Nu avem regulile pentru $an", "Actualizează aplicația când apar.") else Gol(Icons.Outlined.Percent, "Lipsește norma pe $an", "Fără ea nu putem socoti taxele.") }; if (r != null) item { ButonLat("Scrie norma", Icons.Outlined.Edit, 'p') { nav.du("activitate") } }; return@Ecran }
+        val urm = d.termeneViitoare(e).firstOrNull { !e.esteGata(it) }
+        @Composable fun Termene() = Rand("Termene", urm?.let { val z = it.data.numar - d.azi.numar; "Următorul e ${if (z == 0) "azi" else if (z == 1) "mâine" else "peste ${zile(z)}"}: ${it.fel.scurt}" } ?: "Totul e făcut", ico = { Patrat(Icons.Outlined.CalendarMonth, if (urm != null && urm.data.numar - d.azi.numar <= 3) 1 else 0) }, sageata = true) { nav.du("termene") }
+        if (t == null || r == null) { item { if (r == null) Gol(Icons.Outlined.Percent, "Nu avem regulile pentru $an", "Actualizează aplicația când apar.") else Gol(Icons.Outlined.Percent, "Lipsește norma pe $an", "Fără ea nu putem socoti taxele.") }; if (r != null) item { ButonLat("Scrie norma", Icons.Outlined.Edit, 'p') { nav.du("activitate") } }; cart { Termene() }; return@Ecran }
         val salarii = if (t.bazaCAS == r.salarii(24)) 24 else 12; val la100 = if (s.venitBrut > Bani.zero) Math.round(t.total.valoare * 100.0 / s.venitBrut.valoare).toInt() else 0
         item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Portocaliu)) {
             Column(Modifier.padding(20.dp, 18.dp, 20.dp, 16.dp).semantics(mergeDescendants = true) { }) { T("Taxe estimate pe $an", gros = 700, c = Cerneala); SumaMare(t.total, 50, Cerneala, Modifier.padding(vertical = 8.dp)); T("De plătit până pe ${Zi(an + 1, 5, 25).mutatInZiLucratoare.text}", marime = 15, c = Cerneala) }
@@ -45,10 +47,9 @@ fun leiIntregi(n: Int) = if (n == 1) "un leu" else if (n % 100 in 1..19) "$n lei
             }
         } }
         if (la100 in 1..99) item { androidx.compose.material3.Text(androidx.compose.ui.text.buildAnnotatedString { append("Pune deoparte "); pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)); append(leiIntregi(la100)); pop(); append(" din fiecare 100 încasați.") }, Modifier.padding(horizontal = 6.dp)) }
-        val urm = d.termeneViitoare(e).firstOrNull { !e.esteGata(it) }
         cart {
             Rand("Declarația unică", "Valorile de copiat, pas cu pas", ico = { Patrat(Icons.Outlined.Description) }, sageata = true) { nav.du("declaratie/$an") }
-            Rand("Termene", urm?.let { val z = it.data.numar - d.azi.numar; "Următorul e ${if (z == 0) "azi" else if (z == 1) "mâine" else "peste ${zile(z)}"}: ${it.fel.scurt}" } ?: "Totul e făcut", ico = { Patrat(Icons.Outlined.CalendarMonth, if (urm != null && urm.data.numar - d.azi.numar <= 3) 1 else 0) }, sageata = true) { nav.du("termene") }
+            Termene()
         }
         if (t.diferentaCASS > Bani.zero) cart { Rand("Ai avut și salariu în $an?", "De la ${r.salarii(6).lei} lei brut pe an nu plătești diferența până la CASS minimă, de ${t.diferentaCASS.text} lei.", ico = { Patrat(Icons.Outlined.Work) }, sageata = true) { nav.du("situatie") } }
         else if (t.bazaCASS < r.salarii(6) && e.salarii(an) >= r.salarii(6)) item { Nota("Nu datorezi completarea la CASS minimă: ai avut salarii de circa ${e.salarii(an).lei} lei.") }

@@ -25,7 +25,8 @@ class OblioDemo {
     private val emise = mutableListOf<String>()
     private val incasate = mutableMapOf<String, String>()
     var pica = false
-    val client = ClientOblio { q ->
+    val client = ClientOblio { raspunde(it) }
+    fun raspunde(q: CerereOblio): Raspuns { return run {
         val u = q.url; val post = q.corp
         if (post != null && !u.endsWith("/token")) cereri += "${q.metoda} ${u.substringAfter("/api/")} ${java.net.URLDecoder.decode(post, "UTF-8")}"
         fun f(id: Int, client: String, c: String) = """{"id":"$id","draft":"0","canceled":"0","seriesName":"MD","number":"00$id","currency":"RON","issueDate":"2026-12-${if (id == 53) 18 else 10}","dueDate":"2026-12-${if (id == 53) 20 else 27}","total":"${mapOf(51 to "2450.5", 52 to "800", 48 to "6500", 53 to "3000", 54 to "1500")[id]}","link":"https://www.oblio.eu/f/$id","einvoiceStatus":{"text":"","sent":${id != 53},"code":0},"client":{"name":"$client"},"collects":[$c]}"""
@@ -45,7 +46,7 @@ class OblioDemo {
             u.endsWith("/collect") -> { incasate["53"] = c("2026-12-21", "3000", "Ordin de plata"); Raspuns(200, """{"data":{}}""") }
             else -> Raspuns(200, """{"status":200,"data":[${(listOf(f(51, "Librăria Cedru SRL", c("2026-12-18", "2450.5", "Ordin de plata")), f(52, "Pensiunea Mălin", c("2026-12-20", "800", "Chitanta")), f(48, "Studio Nord SRL", c("2026-12-22", "6500", "Ordin de plata")), f(53, "Atelier Brad SRL", incasate["53"].orEmpty())) + emise).filter { "number=" !in u || "\"number\":\"${u.substringAfter("number=").substringBefore("&")}\"" in it }.joinToString(",")}]}""")
         }
-    }
+    } }
 }
 object DemoExtras {
     const val text = "Data tranzacției;Beneficiar;Descriere;Debit;Credit;Referință\n22.12.2026;Studio Nord SRL;Factura MD-0048;;6.500,00;R1\n18.12.2026;;Comision administrare cont;15,00;;R2\n16.12.2026;Orange Romania;Factura telefon;64,90;;R3\n14.12.2026;Atelier Lemn SRL;Rafturi birou;420,00;;R4\n"

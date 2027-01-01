@@ -57,7 +57,7 @@ import java.io.ByteArrayOutputStream
             if (f.anaf.disponibil) Comutator("Trimite singură în SPV", f.anaf.legat && f.trimiteSPV, if (f.anaf.legat) "Pleacă imediat după emitere" else "După ce conectezi SPV", f.anaf.legat && !l.merge) { pune(f.copy(trimiteSPV = it)) }
             Comutator("Țin și stocul", f.stoc, "Scade la fiecare factură, se întoarce la storno", !l.merge) { pune(f.copy(stoc = it)) }
         }
-        if (oblio != null) cart { Rand("Adu clienții din Oblio", "Numele, CUI-ul și adresa lor", ico = { Patrat(Icons.Outlined.Download) }, activ = !l.merge) { l.fa { val t = d.oblio.autentifica(oblio.email, oblio.cheie); var n = 0; for (b in d.oblio.clienti(t, oblio.firma.cif).chunked(500)) n += Json.parseToJsonElement(d.cont.api("POST", "/facturare/import", MutareOblio.clienti(b))).jsonObject.getValue("aduse").jsonPrimitive.int; clienti = d.clientii().size; context.spune(if (n == 1) "Un client adus din Oblio" else "$n clienți aduși din Oblio") } } }
+        if (oblio != null) cart { Rand("Adu clienții din Oblio", "Numele, CUI-ul și adresa lor", ico = { Patrat(Icons.Outlined.Download) }, activ = !l.merge) { l.fa { val t = d.oblio.autentifica(oblio.email, oblio.cheie); var n = 0; for (b in d.oblio.clienti(t, oblio.firma.cif).chunked(500)) n += Json.parseToJsonElement(d.cont.api("POST", "/facturare/import", MutareOblio.clienti(b))).jsonObject.getValue("aduse").jsonPrimitive.int; clienti = d.clientii().size; context.spune(if (n == 1) "Un client adus din Oblio" else "${cate(n, "clienți")} aduși din Oblio") } } }
     }
 }
 
@@ -161,7 +161,7 @@ fun siglaJpeg(b: ByteArray): ByteArray {
 }
 @Composable fun ProdusEcran(nav: NavHostController, id: String) {
     val d = LocalDepozit.current; val l = rememberLucru(); val intreaba = remember { mutableStateOf<Intrebare?>(null) }
-    var p by remember { mutableStateOf(ProdusFacturare()) }; var initial by remember { mutableStateOf(p) }; var pret by remember { mutableStateOf("") }; var miscari by remember { mutableStateOf(emptyList<MiscareStoc>()) }
+    var p by remember { mutableStateOf(ProdusFacturare()) }; var initial by remember { mutableStateOf(p) }; var pret by remember { mutableStateOf("") }; var miscari by remember { mutableStateOf(emptyList<MiscareStoc>()) }; var toate by remember { mutableStateOf(false) }
     /** Mișcarea în curs: true a intrat, false a ieșit. */ var misca by remember { mutableStateOf<Boolean?>(null) }; var cant by remember { mutableStateOf("") }; var cost by remember { mutableStateOf("") }; var zi by remember { mutableStateOf(d.azi) }; var cheie by remember { mutableStateOf(cheieNoua()) }
     suspend fun ia() { if (d.facturare == null) d.iaFacturare(); if (id == "nou") { p = p.copy(um = d.facturare!!.um); initial = p; return }; p = ProdusFacturare.lista(d.cont.api("GET", "/facturare/produse")).firstOrNull { it.id == id } ?: throw EroareCuMesaj("Produsul nu mai există."); initial = p; pret = pretScris(p.pret); if (d.facturare!!.stoc) miscari = MiscareStoc.lista(d.cont.api("GET", "/facturare/miscari/$id")) }
     LaunchedEffect(Unit) { l.citeste { ia() } }
@@ -180,7 +180,7 @@ fun siglaJpeg(b: ByteArray): ByteArray {
             b(Icons.Outlined.Remove, "A ieșit", Color(0x26FFFFFF), Color.White) { misca = false }; b(Icons.Outlined.Add, "A intrat", Color.White, Cobalt) { misca = true } } }
         cart { Campuri { CampText("Nume", p.nume) { p = p.copy(nume = it) }; Doua({ m -> CampBani("Preț, lei", pret, m) { pret = it } }) { m -> CampUnitate(p.um, m) { p = p.copy(um = it) } }; CampText("Cod", p.cod, sugestie = "dacă ai") { p = p.copy(cod = it) } }; if (cuStoc) Comutator("Are stoc", p.stoc, "Scade la fiecare factură") { p = p.copy(stoc = it) } }
         if (cuStoc && p.stoc && !initial.stoc) item { Nota("După ce salvezi, treci aici câte bucăți ai.") }
-        if (miscari.isNotEmpty() && cuStoc) cart("Mișcări") { for (m in miscari.take(30)) Pereche((Zi.iso(m.zi)?.let { scurta(it, d.azi) } ?: m.zi) + ", " + (m.document ?: m.pret?.let { "intrare, ${Bani(it).text} bucata" } ?: if (m.cant > 0) "intrare" else "ieșire"), (if (m.cant > 0) "+" else "−") + Cantitate.text(kotlin.math.abs(m.cant))) }
+        if (miscari.isNotEmpty() && cuStoc) cart("Mișcări") { for (m in if (toate) miscari else miscari.take(30)) Pereche((Zi.iso(m.zi)?.let { scurta(it, d.azi) } ?: m.zi) + ", " + (m.document ?: m.pret?.let { "intrare, ${Bani(it).text} bucata" } ?: if (m.cant > 0) "intrare" else "ieșire"), (if (m.cant > 0) "+" else "−") + Cantitate.text(kotlin.math.abs(m.cant))); if (!toate && miscari.size > 30) RandAdauga("Arată toate mișcările") { toate = true } }
     }
 }
 private fun cheia(cui: String, nume: String) = cui.uppercase().removePrefix("RO").trim().ifEmpty { nume.simplificat }
@@ -194,7 +194,7 @@ private val List<DocumentFactura>.dePlata get() = Bani(filter { it.moneda == "RO
         item { CampCauta("Nume, CUI sau oraș", cauta) { cauta = it } }
         val c = cauta.trim().simplificat; val v = x.filter { c in it.nume.simplificat || c in it.cui.simplificat || c in it.oras.simplificat }.map { it to facturi?.alLui(it) }.sortedByDescending { it.second?.dePlata?.valoare ?: 0 }
         if (v.isEmpty()) item { Gol(Icons.Outlined.SearchOff, "Nimic găsit", "Încearcă alt nume.") } else cart { for ((y, f) in v) { val n = f?.count { it.tip == "factura" }; val r = f?.dePlata
-            Rand(y.nume, listOf(y.oras, if (n == null) "" else if (n == 0) "nicio factură" else if (n == 1) "o factură" else "$n facturi").filter { it.isNotEmpty() }.joinToString(", "), ico = { Litera(y.nume, 44.dp, cul.pal, cul.text) }, dr = if (r == null) null else ({ Column(horizontalAlignment = Alignment.End) { Val(r.text); T(if (r > Bani.zero) "de plată" else "la zi", marime = 13, c = cul.stins) } })) { nav.du("clientf/${y.id}") } } }
+            Rand(y.nume, listOf(y.oras, if (n == null) "" else if (n == 0) "nicio factură" else if (n == 1) "o factură" else cate(n, "facturi")).filter { it.isNotEmpty() }.joinToString(", "), ico = { Litera(y.nume, 44.dp, cul.pal, cul.text) }, dr = if (r == null) null else ({ Column(horizontalAlignment = Alignment.End) { Val(r.text); T(if (r > Bani.zero) "de plată" else "la zi", marime = 13, c = cul.stins) } })) { nav.du("clientf/${y.id}") } } }
         item { Nota("Cei facturați se țin minte singuri.") }
     }
 }
@@ -212,6 +212,6 @@ private val List<DocumentFactura>.dePlata get() = Bani(filter { it.moneda == "RO
         cart { Campuri {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) { CampText("CUI", p.cui, m = Modifier.weight(1f), sugestie = "gol la persoane") { p = p.copy(cui = it.trim()) }; Buton("De la ANAF", Icons.Outlined.Download, inalt = 50.dp, marime = 15, margini = 14.dp, activ = cifValid(p.cui) && !l.merge) { l.fa { val a = d.laAnaf(p.cui).cuJudetBun(); p = p.copy(nume = a.nume, regCom = a.regCom, adresa = a.adresa, oras = a.oras, judet = a.judet, tara = "RO") } } }
             CampParte(p, f, "nume") { p = it }; CampText("Registrul Comerțului", p.regCom) { p = p.copy(regCom = it) } } }
-        if (!facturi.isNullOrEmpty()) cart("Facturile lui") { for (x in facturi!!.take(6)) Rand(x.document, x.eticheta(d.azi) ?: "De încasat", Bani(x.total).text.replace("-", "−")) { nav.du("doc/${x.id}") } }
+        if (!facturi.isNullOrEmpty()) cart("Facturile lui") { for (x in facturi!!.take(6)) Rand(x.document, x.etichetaCorecta(d.azi) ?: "De încasat", Bani(x.total).text.replace("-", "−")) { nav.du("doc/${x.id}") } }
     }
 }

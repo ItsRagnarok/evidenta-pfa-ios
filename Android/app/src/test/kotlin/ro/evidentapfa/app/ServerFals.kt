@@ -5,18 +5,37 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /** Un server mic, cu răspunsuri fictive alese de test. Ține minte ce a primit și poate pica la comandă. */
 class ServerFals {
-    class Cerere(val ruta: String, val query: String, val corp: String, val cont: String?, val cheie: String?)
+    class Cerere(val ruta: String, val query: String, val brut: ByteArray, val cont: String?, val cheie: String?) { val corp by lazy { brut.decodeToString() } }
     val cereri = CopyOnWriteArrayList<Cerere>()
     val raspunsuri = java.util.concurrent.ConcurrentHashMap<String, (Cerere) -> Pair<Int, Any>>()
     private val s = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0).apply { executor = java.util.concurrent.Executors.newCachedThreadPool(); createContext("/") { x ->
-        val c = Cerere("${x.requestMethod} ${x.requestURI.path}", x.requestURI.query.orEmpty(), x.requestBody.readBytes().decodeToString(), x.requestHeaders.getFirst("X-Cont"), x.requestHeaders.getFirst("Authorization")); cereri += c
+        val c = Cerere("${x.requestMethod} ${x.requestURI.path}", x.requestURI.query.orEmpty(), x.requestBody.readBytes(), x.requestHeaders.getFirst("X-Cont"), x.requestHeaders.getFirst("Authorization")); cereri += c
         val (cod, b) = try { (raspunsuri["${c.ruta}?${c.query}"] ?: raspunsuri[c.ruta])?.invoke(c) ?: (404 to """{"eroare":"Nu există ${c.ruta}"}""") } catch (e: Exception) { 500 to """{"eroare":"${e.message}"}""" }
+        if (cod == 0) { x.close(); return@createContext }   // răspunsul se pierde pe drum
         val o = b as? ByteArray ?: b.toString().encodeToByteArray(); x.sendResponseHeaders(cod, if (o.isEmpty()) -1 else o.size.toLong()); x.responseBody.use { if (o.isNotEmpty()) it.write(o) }
     }; start() }
     val adresa = "http://127.0.0.1:${s.address.port}"
     fun da(ruta: String, corp: Any) { raspunsuri[ruta] = { 200 to corp } }
     fun pica(ruta: String, cod: Int, mesaj: String) { raspunsuri[ruta] = { cod to """{"eroare":"$mesaj"}""" } }
     fun opreste() = s.stop(0)
+}
+
+/** Partea serverului care ține evidența și documentele unui cont, cu revizii, ca serverul adevărat. */
+class ContFals(private val s: ServerFals, val id: String = "cont-a", var acces: Boolean = true) {
+    @Volatile var revizie = 0; @Volatile var date: String? = null; val documente = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>()
+    /** Rulează după ce serverul a salvat, înainte să răspundă; întoarce codul răspunsului. */ @Volatile var dupaSalvare: () -> Int = { 200 }
+    fun cont() = """{"id":"$id","email":"ana@exemplu.ro","accesPana":${if (acces) Macheta.acum + 9_999 else 1},"proba":false,"abonament":${acces},"seOpreste":false,"stare":"${if (acces) "activ" else "picata"}","revizie":$revizie}"""
+    private fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+    fun document(n: Int) { s.raspunsuri["PUT /documente/$n"] = { c -> documente[n] = c.brut; 200 to "{}" }; s.raspunsuri["GET /documente/$n"] = { documente[n]?.let { 200 to it } ?: (404 to "{}") }
+        s.raspunsuri["DELETE /documente/$n"] = { c -> if (c.query == "baza=$revizie") { documente -= n; 200 to "{}" } else 409 to """{"eroare":"Evidența s-a schimbat între timp."}""" } }
+    init {
+        s.raspunsuri["POST /intra"] = { 200 to """{"token":"cheie","cont":${cont()}}""" }; s.raspunsuri["GET /cont"] = { 200 to cont() }; s.da("POST /iesire", "{}")
+        s.raspunsuri["GET /evidenta"] = { 200 to org.json.JSONObject().put("revizie", revizie).put("date", date ?: org.json.JSONObject.NULL).toString() }
+        s.raspunsuri["PUT /evidenta"] = { c -> val j = org.json.JSONObject(c.corp); if (j.getInt("baza") != revizie) 409 to """{"eroare":"Alt dispozitiv a salvat.","revizie":$revizie}""" else { date = j.getString("date"); val r = ++revizie; dupaSalvare() to """{"revizie":$r}""" } }
+        s.raspunsuri["GET /documente"] = { 200 to """{"documente":[${documente.entries.joinToString(",") { (n, b) -> """{"id":$n,"amprenta":"${sha(b)}"}""" }}]}""" }
+        for (n in 1..60) document(n)
+    }
+    val evidenta get() = date?.let(Evidenta::dinJson)
 }
 
 /** Datele din macheta aprobată: aceeași activitate fictivă, aceleași sume pe cât se poate. */

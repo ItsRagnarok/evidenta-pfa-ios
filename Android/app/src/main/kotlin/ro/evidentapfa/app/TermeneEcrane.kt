@@ -84,7 +84,9 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
         Buton(if (gata) "Făcut. Apasă ca să anulezi" else "Am făcut tot", Icons.Outlined.Check, if (gata) 's' else 'p', Modifier.weight(1f)) { erori.incearca { d.modifica { it.bifeaza(t, !gata) } } }
     }) {
         item { T(t.explicatie, Modifier.padding(horizontal = 6.dp)) }
-        cart("Bifezi pe rând", act = { Et("${e.pasiFacuti(t.cheie, p.size)} din ${p.size}", 'b') }) { PasiBifati(t.cheie, p, erori) }
+        fun pasi() = cart("Bifezi pe rând", act = { Et("${e.pasiFacuti(t.cheie, p.size)} din ${p.size}", 'b') }) { PasiBifati(t.cheie, p, erori) }
+        // La acestea pașii vorbesc despre PDF-ul „de mai sus”, deci el stă deasupra lor.
+        val susPDF = t.fel == Termen.Fel.inventar || t.fel == Termen.Fel.evidentaFiscala; if (!susPDF) pasi()
         when (t.fel) {
             Termen.Fel.d212 -> e.taxe(an)?.let { x -> cart("Sumele tale, estimate") {
                 Pereche("Sănătate (CASS)", (x.cass + x.diferentaCASS).text); Pereche("Pensie (CAS)", x.cas.text); Pereche("Impozit pe venit", x.impozit.text); RandTotal("De plătit", "${x.total.text} lei")
@@ -104,6 +106,7 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
             }
             Termen.Fel.d204 -> cart("Sumele tale") { Pereche("Venitul net al întreprinderii", e.situatie(an).venitNet.text); RandTotal("Partea ta, ${e.cota}%", e.venitNetPropriu(an).text) }
         }
+        if (susPDF) pasi()
         if (t.linkuri.isNotEmpty()) cart { Linkuri(t.linkuri, erori) }
         t.nota?.let { item { Nota(it) } }
     }
@@ -126,7 +129,7 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
     /** Ce poate face omul din aplicație, imediat după ce a citit. */
     val actiune: Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>? = when (id) {
         "efactura", "factura" -> Triple(if (id == "efactura" && d.netrimise.isNotEmpty()) "Vezi facturile netrimise" else "Vezi facturile", Icons.Outlined.Description) { nav.laFacturi(d, "emise") }
-        "lunar" -> Triple("Deschide registrul", Icons.AutoMirrored.Outlined.List) { nav.fila("registru") }
+        "lunar" -> Triple("Deschide registrul", Icons.AutoMirrored.Outlined.List) { nav.sari("registru") }
         "cheltuieli", "mixt", "echipament", "numerar" -> Triple("Adaugă o plată", Icons.Outlined.Add) { nav.du(if (d.cont.acces) "adauga/0?fel=plata" else "abonament") }
         else -> null
     }
@@ -170,7 +173,7 @@ private fun Termen.peScurt(e: Evidenta) = when (fel) {
         }
         cart("Bunuri folosite în activitate") {
             // Cele de peste 5.000 lei, trecute la Echipament, vin din registru și nu se scriu aici.
-            for (m in e.mijloaceFixe.filter { m -> m.pusInFunctiune.an <= an && m.operatiune?.let { !e.registru.esteStornata(it) } != false }) { val n = ((an - m.pusInFunctiune.an) * 12 + 12 - m.pusInFunctiune.luna).coerceIn(0, m.luni); Rand(m.denumire, "${ziLunga(m.pusInFunctiune, d.azi)}, scăzut $n din ${m.luni} luni", m.valoare.text) }
+            for (m in e.mijloaceFixe.filter { m -> m.pusInFunctiune.an <= an && m.operatiune?.let { !e.registru.esteStornata(it) } != false }) { val n = ((an - m.pusInFunctiune.an) * 12 + 12 - m.pusInFunctiune.luna).coerceIn(0, m.luni); Rand(m.denumire, "${ziLunga(m.pusInFunctiune, d.azi)}, scăzut $n din ${cate(m.luni, "luni")}", m.valoare.text) }
             bunuri.forEachIndexed { k, (n, v) -> Rand(n.ifBlank { "Bun nou" }, null, v.ifBlank { "0,00" }, sageata = true) { bun = k } }
             RandAdauga("Adaugă un bun") { bunuri += "" to ""; bun = bunuri.lastIndex }
         }

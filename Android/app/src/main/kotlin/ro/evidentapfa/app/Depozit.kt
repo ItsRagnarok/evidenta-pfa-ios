@@ -78,6 +78,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         val z = Zi.azi()
         if (dosar == null || azi == z) return
         if (an == azi.an) an = z.an
+        if (lunaRegistru == azi.an * 12 + azi.luna - 1) lunaRegistru = z.an * 12 + z.luna - 1
         azi = z
     }
 
@@ -155,14 +156,21 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     suspend fun facturiOblio(c: ContOblio, an: Int): List<FacturaOblio> { val g = golit; return oblio.facturi(oblio.autentifica(c.email, c.cheie), c.firma.cif, Zi(an - 2, 1, 1), azi).also { if (g != golit) throw Cont.RaspunsTarziu() } }
 
     /** Scoate telefonul din cont, după ce tot ce e nou a ajuns acolo. */
-    suspend fun iesiDinCont(c: Context) {
+    class Nesalvate(m: String) : EroareCuMesaj(m)
+    /** Ce e doar pe telefon și s-ar pierde la ieșire, spus pe înțelesul omului; null dacă totul e în cont. */
+    private val ceSePierde: String? get() { if (!cont.nesalvat) return null; val mari = cont.documenteRefuzate.keys.mapNotNull { evidenta?.registru?.cu(it)?.let { o -> "${o.document} (${o.explicatie})" } }
+        return "Pe telefon ai schimbări care nu au ajuns în cont. " + (if (mari.isNotEmpty()) "Contul nu a primit documentele de la: ${mari.joinToString()}. " else if (!cont.acces) "Contul nu e activ, deci nu se pot salva acolo. " else "Verifică internetul și încearcă din nou. ") + "Dacă ieși acum, se șterg de pe telefon și nu se mai pot recupera." }
+    /** [pierde]: omul a văzut ce nu e în cont și a ales să iasă oricum. */
+    suspend fun iesiDinCont(c: Context, pierde: Boolean = false) {
         if (cont.previzualizare) throw EroareCuMesaj("Asta e doar o previzualizare. Apasă Ieși, sus.")
         cont.sincronizeaza(this)
-        if (cont.nesalvat && !cont.documenteOprite && cont.acces) throw EroareCuMesaj("Modificările nu au ajuns în cont. Verifică internetul și încearcă din nou.")
+        // Se verifică după sincronizare. Dacă sesiunea tocmai a expirat, registrul rămâne pe telefon până la următoarea intrare.
+        if (cont.nesalvat && !cont.conectat) throw EroareCuMesaj("Sesiunea a expirat, iar pe telefon ai schimbări care nu au ajuns în cont. Intră din nou ca să se salveze.")
         if (cont.documenteOprite && evidenta?.registru?.operatiuni.orEmpty().any { document(it.id) != null }) throw EroareCuMesaj("Documentele atașate sunt doar pe acest telefon, deci nu te scot din cont ca să nu le pierzi.")
+        if (!pierde) ceSePierde?.let { throw Nesalvate(it) }
         cont.iesi { golesteTelefonul(c) }; IntrareGoogle.uita(c)
     }
-    suspend fun stergeTot(c: Context?) { cont.stergeCont { golesteTelefonul(c) }; c?.let { IntrareGoogle.uita(it) } }
+    suspend fun stergeTot(c: Context?) = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { cont.stergeCont { golesteTelefonul(c) }; c?.let { IntrareGoogle.uita(it) }; Unit }
 
     /** Golește telefonul. Dacă ceva nu se poate șterge, se oprește și registrul rămâne. */
     fun golesteTelefonul(context: Context?) {

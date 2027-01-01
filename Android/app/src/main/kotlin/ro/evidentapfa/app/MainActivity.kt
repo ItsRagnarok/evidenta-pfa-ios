@@ -190,9 +190,11 @@ fun NavHostController.du(ruta: String) { if (gata) navigate(ruta) }
 fun NavHostController.inapoi() { if (gata) popBackStack() }
 /** Trece la unul din ecranele din bara de jos. Fiecare își ține minte locul. */
 fun NavHostController.fila(ruta: String) = navigate(ruta) { popUpTo(graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
+/** Sare dintr-o legătură la un ecran din bara de jos. Ecranul de unde pleacă se închide, iar cel cerut se deschide curat, nu unde rămăsese. */
+fun NavHostController.sari(ruta: String) { popBackStack(graph.findStartDestination().id, false); clearBackStack(ruta); fila(ruta) }
 /** Detaliile unei operațiuni, în Registru, la luna ei. */
-fun NavHostController.laOperatiune(d: Depozit, o: Operatiune) { d.arata(o); fila("registru") }
-fun NavHostController.laFacturi(d: Depozit, fila: String) { d.filaFacturi = fila; fila("facturi") }
+fun NavHostController.laOperatiune(d: Depozit, o: Operatiune) { d.arata(o); sari("registru") }
+fun NavHostController.laFacturi(d: Depozit, fila: String) { d.filaFacturi = fila; sari("facturi") }
 
 @Composable private fun BaraDeJos(ruta: String?, plus: () -> Unit, alege: (String) -> Unit) = Column(Modifier.fillMaxWidth().background(cul.card)) {
     HorizontalDivider(color = cul.linie)
@@ -226,7 +228,7 @@ fun NavHostController.laFacturi(d: Depozit, fila: String) { d.filaFacturi = fila
     LaunchedEffect(d.primit, laFile) { if (d.primit != null && laFile) { plus = false; nav.navigate("adauga/0?fel=plata") } }
     LaunchedEffect(d.ecranCerut, laFile) { d.ecranCerut?.let { e -> if (laFile) nav.navigate(e); if (laFile || ruta == e) d.ecranCerut = null } }
     if (plus) Plus({ plus = false }) { r -> plus = false; nav.navigate(if (d.cont.acces) r else "abonament") }
-    Scaffold(containerColor = cul.fond, contentColor = cul.text, contentWindowInsets = WindowInsets(0), bottomBar = { if (cuBara) BaraDeJos(ruta, { plus = true }) { r -> if (r == "facturi" && ruta == "facturare") nav.popBackStack("facturi", false).let { if (!it) nav.fila(r) } else nav.fila(r) } }) { p ->
+    Scaffold(containerColor = cul.fond, contentColor = cul.text, contentWindowInsets = WindowInsets(0), bottomBar = { if (cuBara) BaraDeJos(ruta, { plus = true }) { r -> if (ruta != "facturare") nav.fila(r) else if (r != "facturi" || !nav.popBackStack("facturi", false)) nav.sari(r) } }) { p ->
         NavHost(nav, "acasa", Modifier.padding(p).consumeWindowInsets(p)) {
             fun id(e: androidx.navigation.NavBackStackEntry, k: String = "id") = e.arguments?.getString(k).orEmpty()
             composable("acasa") { Acasa(nav) }

@@ -76,7 +76,7 @@ internal class Culege(val scaneaza: () -> Unit, val fisier: () -> Unit, val poza
     val poza = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), ::dinUri)
     var fisierCamera by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> fisierCamera?.let { File(it) }?.let { x -> if (ok) erori.incearca { acum(Atasament.pregateste(c, x.readBytes())) }; x.delete() } }
-    val scaner = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r -> dinUri(GmsDocumentScanningResult.fromActivityResultIntent(r.data)?.pages?.firstOrNull()?.imageUri) }
+    val scaner = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r -> var scanat: Uri? = null; dinUri(GmsDocumentScanningResult.fromActivityResultIntent(r.data)?.pages?.firstOrNull()?.imageUri?.also { scanat = it }); scanat?.takeIf { it.scheme == "file" }?.path?.let { File(it).delete() } }
     fun fotografiaza() {
         val x = File(File(c.cacheDir, "camera").apply { mkdirs() }, "bon.jpg"); fisierCamera = x.path
         erori.incearca { try { camera.launch(FileProvider.getUriForFile(c, "${c.packageName}.fisiere", x)) } catch (_: android.content.ActivityNotFoundException) { throw EroareCuMesaj("Telefonul nu are o aplicație de cameră.") } }
@@ -193,6 +193,7 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
                 nou = i; r
             }
         }) return
+        d.lunaRegistru = f.data.an * 12 + f.data.luna - 1   // registrul se deschide unde se vede ce s-a salvat
         val x = f.poza
         if (f.plata && x != null) try { d.salveazaDocument(x, nou) } catch (_: Exception) { f.poza = null; f.suma = ""; erori.text = "Plata a fost salvată în registru, dar documentul nu. Păstrează originalul."; return }
         val pr = f.primita
@@ -234,7 +235,7 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
             }
             if (f.plata && f.categorie.cereProcent) Pas("Pentru activitate: ${f.procent}%", f.procent, 0..100, 5) { f.procent = it }
             if (f.plata && f.categorie == Categorie.auto) Comutator("Doar pentru activitate, cu foi de parcurs", f.autoExclusiv) { f.autoExclusiv = it }
-            if (f.plata && f.categorie == Categorie.echipament && f.bani >= Praguri.mijlocFix) Pas("Amortizare: ${f.luni} luni", f.luni, 12..240, 12) { f.luni = it }
+            if (f.plata && f.categorie == Categorie.echipament && f.bani >= Praguri.mijlocFix) Pas("Amortizare: ${cate(f.luni, "luni")}", f.luni, 12..240, 12) { f.luni = it }
             if (!f.plata) Comutator("Este venit din activitate", f.esteVenit, "Oprește pentru bani puși de tine") { f.esteVenit = it }
         }
         item { Segmente(f.mod, listOf(Mod.banca to "Bancă", Mod.numerar to "Numerar")) { f.mod = it } }

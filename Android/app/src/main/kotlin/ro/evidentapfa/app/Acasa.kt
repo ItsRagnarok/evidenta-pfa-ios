@@ -64,7 +64,7 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
             T(e.textIncasari(d.an), Modifier.padding(4.dp, 12.dp, 4.dp, 0.dp), 13.5, c = PeCerneala)
         }
         Column(Modifier.padding(16.dp, 16.dp, 16.dp, 28.dp), Arrangement.spacedBy(14.dp)) {
-            if (e.profil.regim == Regim.norma) { if (t != null) Cart { Rand("Taxe pe an, estimate", null, "${t.total.text} lei", ico = { Patrat(Icons.Outlined.Percent) }) { nav.fila("taxe") } } else Cart { Rand("Adaugă norma pe ${d.an}", "Fără ea nu putem socoti taxele", ico = { Patrat(Icons.Outlined.Percent, 1) }, sageata = true) { nav.du("activitate") } } }
+            if (e.profil.regim == Regim.norma) { if (t != null) Cart { Rand("Taxe pe an, estimate", null, "${t.total.text} lei", ico = { Patrat(Icons.Outlined.Percent) }) { nav.sari("taxe") } } else Cart { Rand("Adaugă norma pe ${d.an}", "Fără ea nu putem socoti taxele", ico = { Patrat(Icons.Outlined.Percent, 1) }, sageata = true) { nav.du("activitate") } } }
             Anunturi(nav)
             DeFacut(nav, e)
             Datori(nav)
@@ -106,10 +106,10 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
     val brut = e.situatie(azi.an).venitBrut; val tva = brut >= Praguri.tva.procent(80); val net = d.netrimise
     val n = listOf(net.isNotEmpty(), tva, fara.isNotEmpty(), luna != null).count { it }; if (n == 0) return
     Cart("De făcut", act = { Et("$n", 'o') }) {
-        net.firstOrNull()?.let { f -> Rand(if (net.size == 1) "Trimite ${f.document} în SPV" else "Trimite ${net.size} facturi în SPV", (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", ico = { Patrat(Icons.AutoMirrored.Outlined.Send, 1) }, sageata = true) { if (net.size == 1) nav.du(rutaFacturii(f.id)) else nav.laFacturi(d, "emise") } }
+        net.firstOrNull()?.let { f -> Rand(if (net.size == 1) "Trimite ${f.document} în SPV" else "Trimite ${cate(net.size, "facturi")} în SPV", (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", ico = { Patrat(Icons.AutoMirrored.Outlined.Send, 1) }, sageata = true) { if (net.size == 1) nav.du(rutaFacturii(f.id)) else nav.laFacturi(d, "emise") } }
         if (tva) Rand(if (brut >= Praguri.tva) "Ai trecut de plafonul de TVA" else "Te apropii de plafonul de TVA", "${brut.lei} din ${Praguri.tva.lei} lei", ico = { Patrat(Icons.Outlined.Speed, if (brut >= Praguri.tva) 1 else 0) }, sageata = true) { nav.du("subiect/tva") }
         if (fara.isNotEmpty()) Rand(if (fara.size == 1) "O plată fără factură" else "Plăți fără factură: ${fara.size}", if (fara.size == 1) "${fara[0].explicatie}, ${fara[0].suma.text} lei" else "Fără factură nu sunt cheltuială", ico = { Patrat(Icons.AutoMirrored.Outlined.NoteAdd) }, sageata = true) { if (fara.size == 1) nav.laOperatiune(d, fara[0]) else nav.laFacturi(d, "plati") }
-        luna?.let { (a, l) -> Rand("Închide luna ${Zi.luni[l - 1]}", "După ce ai verificat-o", ico = { Patrat(Icons.Outlined.Lock) }, sageata = true) { d.lunaRegistru = a * 12 + l - 1; nav.fila("registru") } }
+        luna?.let { (a, l) -> Rand("Închide luna ${Zi.luni[l - 1]}", "După ce ai verificat-o", ico = { Patrat(Icons.Outlined.Lock) }, sageata = true) { d.lunaRegistru = a * 12 + l - 1; nav.sari("registru") } }
     }
 }
 
@@ -120,7 +120,7 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
         if (toate.isEmpty()) T("Toate facturile sunt plătite.", Modifier.padding(18.dp, 16.dp), c = cul.stins)
         for (x in l.take(4)) { val z = x.intarziere(d.azi); Rand(x.client, x.document + if (z > 0) "" else x.scadenta?.let { ", până pe ${scurta(it, d.azi)}" } ?: "", x.rest.text + if (x.inLei) "" else " ${x.moneda}", sub2 = if (z > 0) ({ Et("Întârzie ${zile(z)}", 'o') }) else null) { nav.du(rutaFacturii(x.id)) } }
         if (toate.size > l.size) Rand("Plătite deja, de marcat: ${toate.size - l.size}", "Banii sunt în registru, factura nu știe încă", sageata = true) { nav.laFacturi(d, "emise") }
-        if (toate.isNotEmpty()) RandTotal(if (l.size > 4) "De încasat, din ${l.size} facturi" else "De încasat", "${FacturaDeIncasat.totalLei(toate).text}")
+        if (toate.isNotEmpty()) RandTotal(if (l.size > 4) "De încasat, din ${cate(l.size, "facturi")}" else "De încasat", "${FacturaDeIncasat.totalLei(toate).text}")
     }
 }
 
@@ -131,12 +131,12 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
     @Composable fun leg(c: Color, t: String) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(c)); T(t, marime = 13, c = cul.stins) }
     Cart("Lună de lună", act = { leg(cul.grafic, "încasat"); leg(cul.serie2, "cheltuit") }, linie = false) { Column {
         Row(Modifier.fillMaxWidth().padding(14.dp, 6.dp, 14.dp, if (k == null) 16.dp else 8.dp)) { for (i in 0..11) { val acum = d.an == d.azi.an && i == d.azi.luna - 1
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (i == k) cul.card2 else Color.Transparent).selectable(i == k) { if (i == k) { d.lunaRegistru = d.an * 12 + i; nav.fila("registru") } else luna = i }.semantics { contentDescription = "${Zi.luni[i]}: ${Bani(v[i]).text} lei încasat, ${Bani(p[i]).text} lei cheltuit" }, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (i == k) cul.card2 else Color.Transparent).selectable(i == k) { if (i == k) { d.lunaRegistru = d.an * 12 + i; nav.sari("registru") } else luna = i }.semantics { contentDescription = "${Zi.luni[i]}: ${Bani(v[i]).text} lei încasat, ${Bani(p[i]).text} lei cheltuit" }, Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
                 @Composable fun bara(x: Long, l: Dp, c: Color) = Box(Modifier.width(l).height(if (x <= 0) 0.dp else maxOf(2.dp, 96.dp * (x.toFloat() / m))).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(c))
                 Row(Modifier.height(100.dp).padding(top = 4.dp), Arrangement.spacedBy(2.dp), Alignment.Bottom) { bara(v[i], 11.dp, cul.grafic); bara(p[i], 6.dp, cul.serie2) }
                 T(Zi.luni[i].take(1).uppercase(), Modifier.clearAndSetSemantics { }, 12.5, if (acum) 800 else 600, if (acum) cul.text else cul.stins)
             } } }
-        if (k != null) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { d.lunaRegistru = d.an * 12 + k; nav.fila("registru") }.padding(18.dp, 8.dp, 18.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) { T("${mareLa(Zi.luni[k])}: ${Bani(v[k]).text} încasat, ${Bani(p[k]).text} cheltuit", Modifier.weight(1f), 14, 650); Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), cul.stins) }
+        if (k != null) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { d.lunaRegistru = d.an * 12 + k; nav.sari("registru") }.padding(18.dp, 8.dp, 18.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) { T("${mareLa(Zi.luni[k])}: ${Bani(v[k]).text} încasat, ${Bani(p[k]).text} cheltuit", Modifier.weight(1f), 14, 650); Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp), cul.stins) }
     } }
 }
 @Composable private fun Praguri(e: Evidenta) { val d = LocalDepozit.current; val brut = e.situatie(d.an).venitBrut; val p = brut.valoare.toDouble() / Praguri.tva.valoare

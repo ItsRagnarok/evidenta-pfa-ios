@@ -34,7 +34,11 @@ import kotlinx.coroutines.withContext
 import ro.evidentapfa.core.*
 import java.util.UUID
 
-fun zile(n: Int) = if (n == 1) "o zi" else if (n % 100 in 1..19) "$n zile" else "$n de zile"
+fun zile(n: Int) = if (n == 1) "o zi" else cate(n, "zile")
+/** „3 facturi”, dar „25 de facturi”. */
+fun cate(n: Int, ce: String) = if (n % 100 in 1..19 || n == 0) "$n $ce" else "$n de $ce"
+/** Eticheta facturii, cu „de” unde trebuie: „Întârzie 25 de zile”. */
+fun DocumentFactura.etichetaCorecta(azi: Zi) = eticheta(azi)?.replace(Regex("(\\d+) zile")) { cate(it.groupValues[1].toInt(), "zile") }
 fun scurta(z: Zi, azi: Zi) = "${z.zi} ${z.lunaScurta}" + if (z.an == azi.an || kotlin.math.abs(z.numar - azi.numar) < 200) "" else " ${z.an}"
 private fun LazyListScope.faraOblio(nav: NavHostController) {
     item { Gol(Icons.Outlined.Description, "Leagă întâi Oblio", "Facturile se emit și se păstrează în contul tău Oblio. Îl legi o singură dată.") }
@@ -56,9 +60,11 @@ class Lucru(val erori: Erori, private val scop: CoroutineScope) {
     val d = LocalDepozit.current; val l = rememberLucru(); val e = d.evidenta ?: return; val context = LocalContext.current
     val oblio = remember { runCatching { d.contOblio() }.getOrNull() != null }
     var filtru by rememberSaveable { mutableStateOf("") }; val tip = if (filtru == "proforma" || filtru == "chitanta") filtru else "factura"
-    suspend fun ia() { if (d.cont.areFacturare) { d.iaFacturare(); d.reiaProprii(); if (d.facturare?.gata == true) d.iaEmise(tip) } else d.facturare = Facturare(); if (oblio) d.reiaFacturi(); d.iaPrimite() }
-    LaunchedEffect(Unit) { l.citeste { ia() } }
-    LaunchedEffect(tip) { if (d.facturare?.gata == true && d.emise[tip] == null) l.citeste { d.iaEmise(tip) } }
+    // Întâi ale noastre. Oblio la urmă și, la fiecare intrare, doar dacă nu avem încă facturile: dacă nu răspunde, restul merge.
+    suspend fun ia(tot: Boolean) { if (d.cont.areFacturare) { d.iaFacturare(); d.reiaProprii(); if (d.facturare?.gata == true) d.iaEmise(tip) } else d.facturare = Facturare(); d.iaPrimite(); if (oblio && (tot || d.facturi == null)) d.reiaFacturi() }
+    LaunchedEffect(Unit) { l.citeste { ia(false) } }
+    // Lista de alt fel se vede imediat, dar se și împrospătează: între timp poate a ieșit o chitanță sau o proformă.
+    var tipLuat by remember { mutableStateOf(tip) }; LaunchedEffect(tip) { if (tip != tipLuat) { tipLuat = tip; if (d.facturare?.gata == true) l.citeste { d.iaEmise(tip) } } }
     val f = d.facturare; val gata = f?.gata == true; val fila = if (d.filaFacturi == "primite" && f != null && !f.anaf.disponibil) "emise" else d.filaFacturi
     var pentru by rememberSaveable { mutableIntStateOf(0) }
     val culege = rememberCulege(l.erori) { b -> d.evidenta?.registru?.cu(pentru)?.let { d.ataseaza(context, it, b) } }
@@ -66,21 +72,21 @@ class Lucru(val erori: Erori, private val scop: CoroutineScope) {
     val noi = d.primite.orEmpty().count { it.stare == "noua" && it.seCheltuie && it.inRegistru(e.registru) == null }
     Ecran("Facturi", act = {
         if (fila == "emise") { if (gata) IB(Icons.Outlined.Settings, "Clienți, produse și setări") { nav.du("facturare") }; if (gata || oblio) Buton("Nouă", Icons.Outlined.Add, 'p', inalt = 44.dp, marime = 15, margini = 14.dp) { nav.du(nouTip()) } }
-        else if (fila == "primite") { if (f?.anaf?.legat == true) IB(Icons.Outlined.Refresh, "Caută acum în SPV", !l.merge) { l.fa { val y = FacturaPrimita.lista(d.cont.api("POST", "/primite")); d.iaPrimite(); context.spune(if (y.noi == 0) "Nimic nou" else if (y.noi == 1) "A venit o factură" else "Au venit ${y.noi} facturi") } } }
+        else if (fila == "primite") { if (f?.anaf?.legat == true) IB(Icons.Outlined.Refresh, "Caută acum în SPV", !l.merge) { l.fa { val y = FacturaPrimita.lista(d.cont.api("POST", "/primite")); d.iaPrimite(); context.spune(if (y.noi == 0) "Nimic nou" else if (y.noi == 1) "A venit o factură" else "Au venit ${cate(y.noi, "facturi")}") } } }
         else IB(Icons.Outlined.AccountBalance, "Extras bancar") { nav.du(if (d.cont.acces) "extras" else "abonament") }
     }) {
         item("file") { Segmente(fila, listOfNotNull("emise" to "Emise", if (f?.anaf?.disponibil != false) "primite" to if (noi > 0) "Primite, $noi" else "Primite" else null, "plati" to "Plăți")) { d.filaFacturi = it } }
         val lipsesc = f == null || oblio && !gata && d.facturi == null
-        if (lipsesc || fila != "emise" && d.primite == null) { if (l.incarca || l.merge) item { Roata() } else { item { Gol(Icons.Outlined.ErrorOutline, "Facturile nu au venit", "Verifică internetul și încearcă din nou.") }; item { ButonLat("Încearcă din nou", Icons.Outlined.Refresh) { l.citeste { ia() } } } } }
+        if (lipsesc || fila != "emise" && d.primite == null) { if (l.incarca || l.merge) item { Roata() } else { item { Gol(Icons.Outlined.ErrorOutline, "Facturile nu au venit", "Verifică internetul și încearcă din nou.") }; item { ButonLat("Încearcă din nou", Icons.Outlined.Refresh) { l.citeste { ia(true) } } } } }
         else if (fila == "primite") primitele(nav, d, e)
         else if (fila == "plati") platile(nav, d, e, { o -> pentru = o.id; culege.scaneaza() })
         else emisele(nav, d, f!!, oblio, filtru, tip, l) { filtru = it }
-        if (!lipsesc) item { ButonLat(if (l.incarca) "Se actualizează…" else "Actualizează", Icons.Outlined.Refresh, 'g', !l.incarca && !l.merge) { l.citeste { ia() } } }
+        if (!lipsesc) item { ButonLat(if (l.incarca) "Se actualizează…" else "Actualizează", Icons.Outlined.Refresh, 'g', !l.incarca && !l.merge) { l.citeste { ia(true) } } }
     }
 }
 
 @Composable private fun EtSpv(x: DocumentFactura) { if (x.stareAnaf != null) Et(when (x.anaf) { "ok" -> "Validată"; "nok" -> "Respinsă de ANAF"; "detrimis" -> "Pleacă în SPV"; else -> "În lucru la ANAF" }, when (x.anaf) { "ok" -> 'v'; "nok" -> 'o'; else -> 'b' }) else if (x.spv == true) Et("Trimisă în SPV", 'v') else if (x.spv == false && x.stare != "stornata") Et("Netrimisă în SPV", 'a') }
-@Composable private fun EtPlata(x: DocumentFactura, azi: Zi) = when (x.stare) { "platita" -> Et("Încasată", 'b'); "partial" -> Et("Încasată parțial", 'b'); "stornata" -> Et("Stornată"); "facturata" -> Et("Are factură", 'b'); "intarziata" -> Et(x.eticheta(azi) ?: "Întârziată", 'o'); else -> if (x.tip == "storno") Et("Storno") else if (x.tip == "factura") Et(x.scadenta?.let(Zi::iso)?.let { "Până pe ${scurta(it, azi)}" } ?: "De încasat") else Unit }
+@Composable private fun EtPlata(x: DocumentFactura, azi: Zi) = when (x.stare) { "platita" -> Et("Încasată", 'b'); "partial" -> Et("Încasată parțial", 'b'); "stornata" -> Et("Stornată"); "facturata" -> Et("Are factură", 'b'); "intarziata" -> Et(x.etichetaCorecta(azi) ?: "Întârziată", 'o'); else -> if (x.tip == "storno") Et("Storno") else if (x.tip == "factura") Et(x.scadenta?.let(Zi::iso)?.let { "Până pe ${scurta(it, azi)}" } ?: "De încasat") else Unit }
 
 private fun LazyListScope.emisele(nav: NavHostController, d: Depozit, f: Facturare, oblio: Boolean, filtru: String, tip: String, l: Lucru, alege: (String) -> Unit) {
     if (!f.gata && !oblio) {
@@ -92,8 +98,8 @@ private fun LazyListScope.emisele(nav: NavHostController, d: Depozit, f: Factura
     }
     val x = d.deIncasat; val tarzii = x.filter { it.dinRegistru == null && it.intarziere(d.azi) > 0 }
     item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).height(IntrinsicSize.Min)) {
-        Bloc("De încasat", FacturaDeIncasat.totalLei(x), 32, if (x.isEmpty()) "Toate sunt plătite" else if (x.size == 1) "O factură" else "${x.size} facturi", Cobalt, Color.White, Modifier.weight(if (tarzii.isEmpty()) 60f else 63f).fillMaxHeight().clickable(f.gata) { alege("deincasat") }, 0.dp, 7.dp)
-        Bloc("Întârziate", FacturaDeIncasat.totalLei(tarzii), 22, if (tarzii.isEmpty()) "Nicio factură" else if (tarzii.size == 1) zile(tarzii[0].intarziere(d.azi)) else "${tarzii.size} facturi", if (tarzii.isEmpty()) Pal else Portocaliu, Cerneala, Modifier.weight(if (tarzii.isEmpty()) 40f else 37f).fillMaxHeight().clickable(f.gata) { alege("intarziate") }, 0.dp, 14.dp)
+        Bloc("De încasat", FacturaDeIncasat.totalLei(x), 32, if (x.isEmpty()) "Toate sunt plătite" else if (x.size == 1) "O factură" else cate(x.size, "facturi"), Cobalt, Color.White, Modifier.weight(if (tarzii.isEmpty()) 60f else 63f).fillMaxHeight().clickable(f.gata) { alege("deincasat") }, 0.dp, 7.dp)
+        Bloc("Întârziate", FacturaDeIncasat.totalLei(tarzii), 22, if (tarzii.isEmpty()) "Nicio factură" else if (tarzii.size == 1) zile(tarzii[0].intarziere(d.azi)) else cate(tarzii.size, "facturi"), if (tarzii.isEmpty()) Pal else Portocaliu, Cerneala, Modifier.weight(if (tarzii.isEmpty()) 40f else 37f).fillMaxHeight().clickable(f.gata) { alege("intarziate") }, 0.dp, 14.dp)
     } }
     if (f.gata) {
         item { Filtre(filtru, listOf("" to "Toate", "deincasat" to "De încasat", "netrimise" to "Netrimise", "incasate" to "Încasate", "intarziate" to "Întârziate", "proforma" to "Proforme", "chitanta" to "Chitanțe"), alege) }
@@ -180,7 +186,7 @@ private fun LazyListScope.platile(nav: NavHostController, d: Depozit, e: Evident
         ButonLat("Trece încasarea", Icons.Outlined.Check, 'p', lucreaza = l.merge) { l.fa {
             val s = Bani.citeste(suma)?.takeIf { it > Bani.zero } ?: throw EroareCuMesaj("Scrie suma primită.")
             if (s > f.rest) throw EroareCuMesaj("Suma e mai mare decât restul de plată, ${f.rest.text} lei.")
-            d.modifica { it.incasare(data, f.document, f.client.ifEmpty { "Client" }, s, mod).first }; platita = false
+            d.modifica { it.incasare(data, f.document, f.client.ifEmpty { "Client" }, s, mod).first }; d.lunaRegistru = data.an * 12 + data.luna - 1; platita = false
             val m = withContext(NonCancellable) { d.marcheaza(listOf(IncasareOblio(f.serie, f.numar, data, s, mod, f.document))) }
             if (m == null) gata = true else ramas = m
         } }

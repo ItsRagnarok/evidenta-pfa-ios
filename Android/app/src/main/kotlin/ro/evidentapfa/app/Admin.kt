@@ -83,6 +83,7 @@ private fun JSONObject.poate(k: String) = optString(k).ifEmpty { null }
     var perioada by rememberSaveable { mutableStateOf("30") }
     var laClienti by rememberSaveable { mutableStateOf(false) }
     var exemplu by rememberSaveable { mutableStateOf(false) }
+    val iesi = rememberIesire { f -> lucru.launch { erori.incearca { f() } } }
     var date by remember { mutableStateOf<JSONObject?>(null) }
     var conturi by remember { mutableStateOf(emptyList<JSONObject>()) }
     var lucreaza by remember { mutableStateOf(false) }
@@ -104,6 +105,7 @@ private fun JSONObject.poate(k: String) = optString(k).ifEmpty { null }
                 for ((i, r) in x.lista("cifre").chunked(2).withIndex()) item { Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) { for ((k, c) in r.withIndex()) Cifra(c, i == 0 && k == 0, Modifier.weight(1f).fillMaxHeight()) } }
                 if (x.has("perioade")) item { Segmente(perioada, x.lista("perioade").map { it.getString("cheie") to it.getString("nume") }) { perioada = it } }
                 for (g in x.lista("grafice")) item(g.getString("cheie")) { Grafic(g) }
+                val l = x.lista("intamplari"); if (l.isNotEmpty()) cart("Ultimele întâmplări") { for (y in l) { val id = y.poate("id"); Rand(y.getString("nume"), y.getString("cand"), dr = { Et(y.getString("ce"), y.getString("fel").first()) }, apasa = id?.let { { nav.du("client/$it") } }) } }
             } else {
                 item { CampCauta("Caută după email", cauta) { cauta = it } }
                 item { Filtre(stare, x.lista("filtre").filter { it.getInt("n") > 0 || it.getString("cheie") == stare || it.getString("cheie").isEmpty() }.map { it.getString("cheie") to "${it.getString("nume")} ${it.getInt("n")}" }) { stare = it } }
@@ -114,7 +116,7 @@ private fun JSONObject.poate(k: String) = optString(k).ifEmpty { null }
         }
         if (incepe != null) cart("Contul tău") {
             Rand("Fac și evidența mea", "Contul de administrator nu plătește", ico = { Patrat(Icons.Outlined.EditNote) }, sageata = true, apasa = incepe)
-            Rand("Ieși din cont", d.cont.stare?.email, ico = { Patrat(Icons.AutoMirrored.Outlined.Logout, 2) }, sageata = true) { lucru.launch { erori.incearca { d.iesiDinCont(context) } } }
+            Rand("Ieși din cont", d.cont.stare?.email, ico = { Patrat(Icons.AutoMirrored.Outlined.Logout, 2) }, sageata = true) { iesi() }
         }
     }
 }

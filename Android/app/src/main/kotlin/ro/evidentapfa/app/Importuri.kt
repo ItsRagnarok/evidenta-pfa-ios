@@ -152,9 +152,9 @@ private fun Categorie.pescurt(b: Bani) = when (this) { Categorie.telefon, Catego
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     val f = d.deIncasat.filter { it.inLei && it.dinRegistru == null && it.rest >= p.linie.suma && propuneri.none { x -> x.id != p.id && x.factura?.id == it.id } }
-                    for (y in f) Varianta(Icons.Outlined.Description, "Plata facturii ${y.document}", "${y.client}, ${y.rest.text} lei de plată", p.esteVenit && p.factura?.id == y.id) { pune(p.copy(esteVenit = true, factura = y)) }
-                    Varianta(Icons.Outlined.Download, "Venit din activitate", if (f.isEmpty()) "Se impozitează" else "Fără factură legată", p.esteVenit && p.factura == null) { pune(p.copy(esteVenit = true, factura = null)) }
-                    Varianta(Icons.Outlined.AccountCircle, "Bani puși de tine", "Împrumut sau bani proprii, nu se impozitează", !p.esteVenit) { pune(p.copy(esteVenit = false, factura = null)) }
+                    for (y in f) Varianta(Icons.Outlined.Description, "Plata facturii ${y.document}", "${y.client}, ${y.rest.text} lei de plată", p.esteVenit && p.factura?.id == y.id) { pune(p.copy(esteVenit = true, factura = y)); alese = alese + p.id }
+                    Varianta(Icons.Outlined.Download, "Venit din activitate", if (f.isEmpty()) "Se impozitează" else "Fără factură legată", p.esteVenit && p.factura == null) { pune(p.copy(esteVenit = true, factura = null)); alese = alese + p.id }
+                    Varianta(Icons.Outlined.AccountCircle, "Bani puși de tine", "Împrumut sau bani proprii, nu se impozitează", !p.esteVenit) { pune(p.copy(esteVenit = false, factura = null)); alese = alese + p.id }
                 }
             }
         }

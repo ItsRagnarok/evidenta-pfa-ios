@@ -294,7 +294,9 @@ private fun Modifier.panaLaMargine() = layout { m, c -> val p = 16.dp.roundToPx(
     var abiaAtins by remember { mutableStateOf(false) }
     BasicTextField(v, { n ->
         if (abiaAtins && n.text == v.text) { abiaAtins = false; v = n.copy(selection = TextRange(0, n.text.length)) }
-        else { abiaAtins = false; val t = n.text.filter { it.isDigit() || it in ",." }; v = if (t == n.text) n else v; schimba(v.text) }
+        else { abiaAtins = false; val numar = tastatura.keyboardType == KeyboardType.Number; val t = n.text.filter { it.isDigit() || !numar && it in ",." }
+            // La un număr lipit („RO12345674”) rămân cifrele; o sumă nu se schimbă niciodată pe tăcute.
+            v = if (t == n.text) n else if (numar && t.isNotEmpty()) TextFieldValue(t, TextRange(t.length)) else v; schimba(v.text) }
     }, m.onFocusChanged { f = it.isFocused; if (it.isFocused) { abiaAtins = v.text.isNotEmpty(); v = v.copy(selection = TextRange(0, v.text.length)) } else abiaAtins = false },
         singleLine = true, textStyle = stil, keyboardOptions = tastatura, cursorBrush = SolidColor(cul.prim), decorationBox = { rama(v.text.isEmpty(), f, it) })
 }
