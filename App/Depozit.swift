@@ -162,7 +162,7 @@ final class Depozit {
         facturi = f; ultimaVerificare = Date()
         netrimiseOblio = FacturaNetrimisa.gaseste(f, azi: azi)
         guard let e = evidenta else { return }
-        let i = ImportOblio(f, registru: e.registru, an: azi.an, azi: azi)
+        let i = ImportOblio(f, registru: e.registru, ani: ImportOblio.aniDeAnuntat(azi), azi: azi)
         noiOblio = i.propuneri.contains { $0.stare == .noua } ? i : nil
     }
     func reiaFacturi() async throws {
@@ -173,6 +173,25 @@ final class Depozit {
         guard s == cont.sesiune else { throw CancellationError() }
         primesteFacturi(f)
     }
+    /// Clienții și produsele din Oblio, puse în lista de facturare. Ce există deja nu se rescrie.
+    func aduDinOblio(odata: Bool = false) async throws -> (clienti: Int, produse: Int) {
+        guard let c = try contOblio() else { return (0, 0) }
+        let o = ClientOblio.curent, s = cont.sesiune, t = try await o.autentifica(email: c.email, cheie: c.cheie)
+        let l = try await o.clienti(token: t, cif: c.firma.cif), p = try await o.produse(token: t, cif: c.firma.cif)
+        guard s == cont.sesiune else { throw CancellationError() }
+        var n = (clienti: 0, produse: 0)
+        for b in MutareOblio.bucati(l, p, odata: odata) { let r: MutareOblio.Aduse = try await cont.api("POST", "/facturare/import", corp: b); n.clienti += r.clienti; n.produse += r.produse }
+        facturare?.oblioAdus = true
+        return n
+    }
+    /// Prima oară vin singure, fără să deranjeze dacă nu merge; rămâne butonul din Setările facturilor.
+    func aduOdataDinOblio() async {
+        if facturare == nil { try? await iaFacturare() }
+        guard facturare?.gata == true, facturare?.oblioAdus == false, cont.acces, !cont.previzualizare, !aduceDinOblio, (try? contOblio()) != nil else { return }
+        aduceDinOblio = true; defer { aduceDinOblio = false }
+        _ = try? await aduDinOblio(odata: true)
+    }
+    @ObservationIgnored private var aduceDinOblio = false
     /// Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe.
     func marcheaza(_ toate: [IncasareOblio]) async -> String? {
         guard !toate.isEmpty else { return nil }
@@ -203,6 +222,7 @@ final class Depozit {
         guard (try? contOblio()) != nil else { return }
         ultimaVerificare = Date()
         do { try await reiaFacturi() } catch { ultimaVerificare = nil }
+        await aduOdataDinOblio()
     }
     func oblioVazut() { noiOblio = nil }
     /// Documentul care lipsește, pus la o operațiune care există deja.

@@ -117,6 +117,16 @@ struct ClientOblio: Sendable {
         }
         return toti.filter { !$0.nume.isEmpty }
     }
+    func produse(token: String, cif: String) async throws -> [ProdusOblio] {
+        var toate: [ProdusOblio] = []
+        while toate.count < 5_000 {
+            let r: RaspunsOblio<[ProdusOblio]> = try await cere(get("nomenclature/products", [("cif", cif), ("offset", String(toate.count))], token))
+            toate += r.data
+            if r.data.count < 250 { break }
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        return toate.filter(\.bun)
+    }
     func emite(token: String, cif: String, _ f: FacturaNoua) async throws -> FacturaEmisa {
         let r: RaspunsOblio<FacturaEmisa> = try await cere(trimitere("POST", "docs/invoice", try JSONEncoder().encode(f.cerere(cif: cif)), "application/json", token))
         return r.data
@@ -196,6 +206,8 @@ extension ClientOblio {
             j = #"{"status":200,"data":[{"cif":"12345674","company":"Ana Marin PFA"}]}"#
         } else if u.contains("/nomenclature/series") {
             j = #"{"data":[{"type":"Factura","name":"MD","next":"0055","default":true}]}"#
+        } else if u.contains("/nomenclature/products") {
+            j = #"{"data":[{"name":"Montare mobilă","code":"M1","measuringUnit":"ora","price":"119.00","currency":"RON"}]}"#
         } else if u.contains("/nomenclature/clients") {
             j = #"{"data":[{"cif":"RO12345674","name":"Studio Nord SRL","city":"Cluj-Napoca"}]}"#
         } else if u.hasSuffix("/docs/invoice") {

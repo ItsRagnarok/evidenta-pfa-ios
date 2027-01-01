@@ -80,7 +80,12 @@ data class ImportOblio(
     val noi get() = propuneri.filter { it.stare == PropunereImport.Stare.noua }
 
     companion object {
-        fun din(facturi: List<FacturaOblio>, registru: Registru, an: Int, azi: Zi): ImportOblio {
+        fun din(facturi: List<FacturaOblio>, registru: Registru, an: Int, azi: Zi) = din(facturi, registru, an..an, azi)
+        /** Anii pe care îi poate alege omul la import: cel de acum și doi înapoi. */
+        fun ani(azi: Zi) = azi.an - 2..azi.an
+        /** Ce se anunță singur pe Acasă. Până la termenul Declarației unice, anul dinainte e încă în lucru. */
+        fun aniDeAnuntat(azi: Zi) = (if (azi <= Zi(azi.an, 5, 25)) azi.an - 1 else azi.an)..azi.an
+        fun din(facturi: List<FacturaOblio>, registru: Registru, ani: IntRange, azi: Zi): ImportOblio {
             val active = facturi.filter { it.activa }
             val p = mutableListOf<PropunereImport>()
             var neincasate = 0
@@ -96,7 +101,7 @@ data class ImportOblio(
                 }
                 for ((i, cheie) in incasari.zip(chei)) {
                     if (i.data == null || i.valoare == null || i.valoare == Bani.zero) { necitite++; continue }
-                    if (i.data.an != an || i.data > azi) continue
+                    if (i.data.an !in ani || i.data > azi) continue
                     p += PropunereImport(cheie, i.data, f.document.ifEmpty { "Oblio ${f.id}" }, f.client.ifEmpty { "Client" }, i.valoare, mod(i.tip), i.tip, stare(cheie, chei, f, i.data, i.valoare, registru), f.moneda)
                 }
             }

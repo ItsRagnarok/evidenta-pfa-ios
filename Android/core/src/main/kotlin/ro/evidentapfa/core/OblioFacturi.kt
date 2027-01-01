@@ -112,6 +112,11 @@ object RaspunsuriOblio {
         .map { SerieOblio(it.text("name"), it.text("next"), it.text("default") in setOf("1", "true")) }.sortedByDescending { it.implicita }
     fun clienti(json: String) = radacina(json).getValue("data").jsonArray.map { it.jsonObject }.filter { it.text("name").isNotBlank() }
         .map { ClientFactura(it.text("name"), it.text("cif"), it.text("rc"), it.text("state"), it.text("city"), it.text("address"), it.text("country"), it.text("email"), it.text("phone")) }
+    /** Serviciile au prețul pe ele, iar marfa îl are la fiecare gestiune. Prețul în altă monedă rămâne de completat. */
+    fun produse(json: String) = radacina(json).getValue("data").jsonArray.map { it.jsonObject }.filter { it.text("name").isNotBlank() }.map { o ->
+        val p = if (o.text("price").isNotEmpty()) o else o["stock"]?.let { it as? JsonArray }?.firstOrNull()?.let { it as? JsonObject } ?: o
+        ProdusFacturare(nume = o.text("name"), um = o.text("measuringUnit").ifBlank { "buc" }, cod = o.text("code"), pret = if (p.text("currency") in FacturaOblio.LEI) p.text("price").toDoubleOrNull()?.takeIf { it > 0 && it < 1e9 }?.let { kotlin.math.round(it * 100).toLong() } ?: 0 else 0)
+    }
     fun emisa(json: String) = radacina(json).getValue("data").jsonObject.let { FacturaEmisa(it.text("seriesName"), it.text("number").also { n -> require(n.isNotEmpty()) { "fără număr" } }, FacturaOblio.linkBun(it.text("link"))) }
     fun spv(json: String) = radacina(json).getValue("data").jsonObject.let { StareSPV(it.text("code") in setOf("0", "1"), it.text("text")) }
     /** Motivul scris de Oblio când refuză o cerere. */

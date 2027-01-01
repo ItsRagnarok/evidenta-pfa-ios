@@ -156,7 +156,9 @@ final class Capturi: XCTestCase {
         e.prinde(); e.typeText("test@exemplu.ro"); let c = a.secureTextFields["oblio-cheie"]; c.prinde(); c.typeText("gresit")
         a.buttons["Conectează"].tap(); apare(a.alerts.buttons["OK"], 5); a.alerts.buttons["OK"].tap()
         c.prinde(); c.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "cheie"); a.buttons["Conectează"].tap()
-        let k = a.buttons["Caută încasările din 2026"]; apare(k, 5); k.tap()
+        let k = a.buttons["Caută toate încasările"]; apare(k, 5); captura("OblioAni"); k.tap(); apare(a.buttons["importa"], 5)
+        // Anul se schimbă fără altă căutare.
+        a.segmentedControls.buttons["2025"].tap(); apare(el(a, "Nicio încasare găsită pentru 2025"), 5); a.segmentedControls.buttons["2026"].tap()
         apare(a.buttons["importa"], 5); XCTAssertEqual(a.buttons["importa"].label, "Importă 2 încasări"); XCTAssertTrue(el(a, "3.250,50").exists, "totalul de importat"); captura("OblioImport")
         a.buttons["importa"].tap(); apare(buton(a, "Pensiunea Mălin"), 5); captura("Registru-dupa-oblio")
     }

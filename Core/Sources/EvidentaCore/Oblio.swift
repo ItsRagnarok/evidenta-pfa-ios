@@ -27,6 +27,8 @@ public struct FacturaOblio: Decodable, Sendable {
     public let link: String?
     /// Pentru capul facturii, în aplicație.
     public var sumaTotala: Bani { total ?? .zero }
+    /// Cele din care se face lista de neîncasate: de anul acesta și din ultimii doi ani.
+    public static func recente(_ l: [FacturaOblio], azi: Zi) -> [FacturaOblio] { l.filter { ($0.emisa?.an ?? azi.an) >= azi.an - 2 } }
     public var valuta: String { Self.lei.contains(moneda) ? "lei" : moneda }
     static let lei: Set<String> = ["RON", "LEI", ""]
     /// Deschidem doar adrese de la Oblio.
@@ -105,7 +107,12 @@ public struct ImportOblio: Equatable, Sendable {
     /// Oblio nu a trimis lista de încasări pentru nicio factură.
     public var faraDetalii = false
 
-    public init(_ facturi: [FacturaOblio], registru: Registru, an: Int, azi: Zi) {
+    public init(_ facturi: [FacturaOblio], registru: Registru, an: Int, azi: Zi) { self.init(facturi, registru: registru, ani: an...an, azi: azi) }
+    /// Anii pe care îi poate alege omul la import: cel de acum și doi înapoi.
+    public static func ani(_ azi: Zi) -> ClosedRange<Int> { azi.an - 2...azi.an }
+    /// Ce se anunță singur pe Acasă. Până la termenul Declarației unice, anul dinainte e încă în lucru.
+    public static func aniDeAnuntat(_ azi: Zi) -> ClosedRange<Int> { (azi <= Zi(azi.an, 5, 25) ? azi.an - 1 : azi.an)...azi.an }
+    public init(_ facturi: [FacturaOblio], registru: Registru, ani: ClosedRange<Int>, azi: Zi) {
         let active = facturi.filter(\.activa)
         faraDetalii = !active.isEmpty && active.allSatisfy { $0.incasari == nil }
         var vazute = Set<String>()
@@ -119,7 +126,7 @@ public struct ImportOblio: Equatable, Sendable {
             }
             for (i, cheie) in zip(incasari, chei) {
                 guard let data = i.data, let suma = i.valoare, suma != .zero else { necitite += 1; continue }
-                guard data.an == an, data <= azi else { continue }
+                guard ani.contains(data.an), data <= azi else { continue }
                 let document = [f.serie, f.numar].filter { !$0.isEmpty }.joined(separator: " ")
                 propuneri.append(PropunereImport(
                     id: cheie, data: data, document: document.isEmpty ? "Oblio \(f.id)" : document,

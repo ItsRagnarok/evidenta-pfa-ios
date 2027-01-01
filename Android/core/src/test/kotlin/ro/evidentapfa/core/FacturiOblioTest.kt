@@ -16,6 +16,16 @@ class FacturiOblioTest {
     private fun deIncasat(x: List<FacturaOblio>, e: Evidenta = gol) = FacturaDeIncasat.gaseste(x, e.registru)
     private fun l(d: Zi, s: Long, p: String, t: String = "") = LinieExtras(d, Bani(s), "RON", p, t, "R${d.zi}")
 
+    @Test fun produseleDinOblio() {
+        val p = RaspunsuriOblio.produse("""{"data":[{"name":"Montare","code":"M1","measuringUnit":"ora","price":"119.00","currency":"RON"},{"name":"Birou","measuringUnit":"","stock":[{"quantity":2,"price":200.5,"currency":"RON"}]},{"name":"Extern","price":"50","currency":"EUR"},{"name":"Gol"},{"name":" "}]}""")
+        assertEquals(listOf("Montare ora 11900 M1", "Birou buc 20050 ", "Extern buc 0 ", "Gol buc 0 "), p.map { "${it.nume} ${it.um} ${it.pret} ${it.cod}" })
+        val b = MutareOblio.bucati(List(501) { ClientFactura("C$it") }, p, true); assertEquals(2, b.size); assertTrue("\"oblio\":false" in b[0]); assertTrue("\"oblio\":true" in b[1]); assertEquals(1, MutareOblio.bucati(emptyList(), emptyList(), true).size)
+        assertEquals("Din Oblio: 21 de clienți și un produs", MutareOblio.spune(21, 1)); assertEquals("Totul din Oblio era deja aici", MutareOblio.spune(0, 0))
+    }
+    /** La început de an, încasările din decembrie marcate târziu se anunță și ele. */
+    @Test fun aniiDinOblio() {
+        assertEquals(2026..2027, ImportOblio.aniDeAnuntat(Zi(2027, 1, 1))); assertEquals(2027..2027, ImportOblio.aniDeAnuntat(Zi(2027, 5, 26))); assertEquals(2025..2027, ImportOblio.ani(Zi(2027, 1, 1)))
+    }
     @Test fun deIncasat() {
         val x = deIncasat(citeste(f(14, "Studio Nord SRL", "5200.0000"), f(15, "Atelier Brad", "4000", c("2026-12-20", "1000.55"), scadenta = "2027-01-05"), f(16, "Platita", "100", c("2026-12-20", "100")),
             f(17, "Stornata", "900"), f(18, "Stornata", "-900.0000", emisa = "2026-12-05"), f(19, "Gmbh", "70", scadenta = "2026-12-29", moneda = "EUR")))

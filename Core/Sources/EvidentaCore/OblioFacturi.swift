@@ -107,6 +107,25 @@ public struct SerieOblio: Decodable, Equatable, Hashable, Sendable {
     }
     public static func deFacturi(_ l: [SerieOblio]) -> [SerieOblio] { let f = l.filter { $0.tip == "Factura" && !$0.nume.isEmpty }; return f.filter(\.implicita) + f.filter { !$0.implicita } }
 }
+/// Un produs din nomenclatorul Oblio. Serviciile au prețul pe ele, iar marfa îl are la fiecare gestiune. Prețul în altă monedă rămâne de completat.
+public struct ProdusOblio: Decodable, Equatable, Sendable {
+    public let nume: String, um: String, cod: String, pret: Int64
+    private struct Pret: Decodable {
+        let lei: Int64?
+        enum CodingKeys: String, CodingKey { case price, currency }
+        init(from d: any Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            if let b = c.bani(.price) { lei = FacturaOblio.lei.contains(c.text(.currency)) ? max(0, b.valoare) : 0 } else { lei = nil }
+        }
+    }
+    enum CodingKeys: String, CodingKey { case name, code, measuringUnit, stock }
+    public init(from d: any Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self), u = c.text(.measuringUnit)
+        nume = c.text(.name); cod = c.text(.code); um = gol(u) ? "buc" : u
+        pret = try Pret(from: d).lei ?? (try? c.decode([Pret].self, forKey: .stock))?.first?.lei ?? 0
+    }
+    public var bun: Bool { !gol(nume) }
+}
 extension ClientFactura: Decodable {
     enum CodingKeys: String, CodingKey { case cif, name, rc, state, city, address, country, email, phone }
     public init(from d: any Decoder) throws {

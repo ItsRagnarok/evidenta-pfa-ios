@@ -25,15 +25,18 @@ struct FacturareView: View {
     private func reia() {
         l.fa {
             try await depozit.iaFacturare(); guard depozit.facturare?.gata == true else { return }
-            let c: ListaClienti = try await depozit.cont.api("GET", "/facturare/clienti"), p: ProdusFacturare.Lista = try await depozit.cont.api("GET", "/facturare/produse")
-            clienti = c.clienti.count; produse = p.produse
+            await depozit.aduOdataDinOblio(); try await numara()
         }
+    }
+    private func numara() async throws {
+        let c: ListaClienti = try await depozit.cont.api("GET", "/facturare/clienti"), p: ProdusFacturare.Lista = try await depozit.cont.api("GET", "/facturare/produse")
+        clienti = c.clienti.count; produse = p.produse
     }
     private func liste(_ f: Facturare) -> some View {
         Section {
             NavigationLink { ClientiView() } label: { Rand("Clienți", clienti.map { $0 == 0 ? "Se țin minte singuri" : $0 == 1 ? "Unul, cu date gata puse" : "\($0), cu date gata puse" }, simbol: "person.crop.circle") }.accessibilityIdentifier("Clienți")
             NavigationLink { ProduseView() } label: { Rand(f.stoc ? "Produse și stoc" : "Produse și servicii", descriere(f), simbol: "cart") }.accessibilityIdentifier("Produse și servicii")
-            if (try? depozit.contOblio()) != nil { Button { l.fa { try await aduClientii() } } label: { Rand("Adu clienții din Oblio", "Cu o apăsare", simbol: "arrow.down.to.line", sageata: true) }.buttonStyle(.plain).disabled(l.merge) }
+            if (try? depozit.contOblio()) != nil { Button { l.fa { try await aduDinOblio() } } label: { Rand("Adu clienții și produsele din Oblio", "Doar ce nu ai deja aici", simbol: "arrow.down.to.line", sageata: true) }.buttonStyle(.plain).disabled(l.merge) }
         }
     }
     private func descriere(_ f: Facturare) -> String? {
@@ -67,15 +70,9 @@ struct FacturareView: View {
         f(&x); let nou = x
         l.fa { _ = try await depozit.cont.fisier("PUT", "/facturare", corp: nou); try await depozit.iaFacturare() }
     }
-    private func aduClientii() async throws {
-        struct Aduse: Decodable { let aduse: Int }
-        guard let c = try depozit.contOblio() else { return }
-        let o = ClientOblio.curent; let toti: [ClientFactura]
-        do { let t = try await o.autentifica(email: c.email, cheie: c.cheie); toti = try await o.clienti(token: t, cif: c.firma.cif) } catch { throw EroareCont(mesajOblio(error)) }
-        var n = 0
-        for i in stride(from: 0, to: toti.count, by: 500) { let r: Aduse = try await depozit.cont.api("POST", "/facturare/import", corp: MutareOblio(Array(toti[i..<min(i + 500, toti.count)]))); n += r.aduse }
-        l.mesaj = numarat(n, "Un client adus din Oblio", "clienți aduși din Oblio")
-        let r: ListaClienti = try await depozit.cont.api("GET", "/facturare/clienti"); clienti = r.clienti.count
+    private func aduDinOblio() async throws {
+        do { let n = try await depozit.aduDinOblio(); l.mesaj = MutareOblio.spune(n.clienti, n.produse) } catch let e as EroareCont { throw e } catch { throw EroareCont(mesajOblio(error)) }
+        try await numara()
     }
 }
 

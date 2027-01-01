@@ -41,7 +41,7 @@ export async function facturare(cerere, env, u, c, k) {
     if (r.email && !emailBun(r.email)) nu("Adresa de email nu este corectă."); return r;
   };
   const spv = anaf(env, id, k), admin = k.esteAdmin(env, c);
-  const vedere = async () => ({ ...await setari(), anaf: await spv.vedere(admin), serii: await serii(), modele: MODELE, culori: CULORI, judete: JUDETE, trimite: sePoate(env), azi: azi() });
+  const vedere = async () => ({ ...await setari(), anaf: await spv.vedere(admin), serii: await serii(), modele: MODELE, culori: CULORI, judete: JUDETE, trimite: sePoate(env), azi: azi(), oblioAdus: !!await sql("SELECT 1 FROM fise WHERE cont = ? AND fel = 'semn' AND amprenta = 'oblio'", id).first() });
   if (ruta === "GET /facturare") return json(await vedere());
   if (ruta === "PUT /facturare") {
     const x = await corp(cerere), e = parte(x.emitent ?? {}, true); if (!e.denumire) nu("Scrie numele tău de pe factură."); e.cui = e.cui.replace(/^RO/, ""); if (!cuiValid(e.cui)) nu("CUI-ul tău nu este corect. Verifică cifrele."); if (!e.adresa || !e.oras || !e.judet) nu("Scrie adresa ta: strada, localitatea și județul."); if (e.judet === "B" && !sector(e)) nu("Scrie sectorul tău la localitate. De exemplu: Sector 3.");
@@ -72,6 +72,8 @@ export async function facturare(cerere, env, u, c, k) {
   const produs = (x) => { const r = { nume: rand(x.nume, 200), um: rand(x.um, 10) || "buc", pret: x.pret ?? 0, cod: rand(x.cod, 40), stoc: x.stoc === true }; if (!r.nume) nu("Scrie numele produsului."); if (!intreg(r.pret, 0, 1e11)) nu("Prețul nu este corect."); return r; };
   const client = (x) => { const r = parte(x); if (!r.nume) nu("Scrie numele clientului."); if (r.cui && r.tara === "RO" && !/^\d{13}$/.test(r.cui) && !cuiValid(r.cui.replace(/^RO/, ""))) nu("CUI-ul clientului nu este corect. Verifică cifrele."); return r; };
   const punFisa = async (fel, x, fid) => { const a = await amprenta(cheieFisa(fel, x)), d = await pune(x), n = crypto.randomUUID(); return fid ? sql("UPDATE fise SET amprenta = ?, date = ?, stearsa = 0 WHERE cont = ? AND id = ? AND fel = ? RETURNING id", a, d, id, fid, fel) : sql("INSERT INTO fise (id, cont, fel, amprenta, date) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (cont, fel, amprenta) DO UPDATE SET date = ?5, stearsa = 0 RETURNING id", n, id, fel, a, d); };
+  /** Doar dacă nu există deja: ce a corectat omul aici nu se rescrie. Un produs scos revine numai la cererea lui. */
+  const punNoua = async (fel, x, odata) => sql(`INSERT INTO fise (id, cont, fel, amprenta, date) VALUES (?, ?, ?, ?, ?) ON CONFLICT (cont, fel, amprenta) DO ${odata ? "NOTHING" : "UPDATE SET stearsa = 0 WHERE stearsa = 1"} RETURNING id`, crypto.randomUUID(), id, fel, await amprenta(cheieFisa(fel, x)), await pune(x));
   /** Datele corectate pe factură se scriu peste clientul ales, nu ca un client nou cu același nume. */
   const corecteaza = async (fid, dinProforma, c) => {
     const r = fid ? await sql("SELECT id, date FROM fise WHERE cont = ? AND id = ? AND fel = 'client' AND stearsa = 0", id, String(fid)).first() : dinProforma ? await sql("SELECT id, date FROM fise WHERE cont = ? AND amprenta = ? AND fel = 'client' AND stearsa = 0", id, await amprenta(cheieFisa("client", dinProforma))).first() : null;
@@ -91,8 +93,11 @@ export async function facturare(cerere, env, u, c, k) {
     await sql(p[1] === "client" ? "DELETE FROM fise WHERE cont = ? AND id = ? AND fel = ?" : "UPDATE fise SET stearsa = 1 WHERE cont = ? AND id = ? AND fel = ?", id, p[2], p[1]).run(); return json({ ok: true }); }
   if (ruta === "POST /facturare/import") {
     await limiteaza(env, `import:${id}`, 40, 3600); if (((await sql("SELECT COUNT(*) AS n FROM fise WHERE cont = ?", id).first())?.n ?? 0) > 10_000) nu("Ai deja prea mulți clienți și produse pentru un import.", 409);
-    const x = await corp(cerere, 900_000), b = []; let sarite = 0; for (const [fel, l, f] of [["client", x.clienti, client], ["produs", x.produse, produs]]) for (const y of Array.isArray(l) ? l.slice(0, 1000) : []) { let d; try { d = f({ ...y, ...(emailBun(rand(y.email, 254)) ? {} : { email: "" }) }); } catch { sarite++; continue; } b.push(await punFisa(fel, d)); }
-    for (let i = 0; i < b.length; i += 50) await DB.batch(b.slice(i, i + 50)); return json({ aduse: b.length, sarite });
+    const x = await corp(cerere, 900_000), b = []; let sarite = 0; for (const [fel, l, f] of [["client", x.clienti, client], ["produs", x.produse, produs]]) for (const y of Array.isArray(l) ? l.slice(0, 1000) : []) { let d; try { d = f({ ...y, ...(emailBun(rand(y.email, 254)) ? {} : { email: "" }) }); } catch { sarite++; continue; } b.push([fel, x.noi === true ? await punNoua(fel, d, x.odata === true) : await punFisa(fel, d)]); }
+    const n = { client: 0, produs: 0 }; for (let i = 0; i < b.length; i += 50) { const g = b.slice(i, i + 50); (await DB.batch(g.map((y) => y[1]))).forEach((r, k) => { n[g[k][0]] += r.results.length; }); }
+    // Semnul că nomenclatorul din Oblio a venit: nu se mai aduce singur, nici de pe alt dispozitiv, ca ce a șters omul să nu apară la loc.
+    if (x.oblio === true) await sql("INSERT INTO fise (id, cont, fel, amprenta, date) VALUES (?, ?, 'semn', 'oblio', ?) ON CONFLICT (cont, fel, amprenta) DO NOTHING", crypto.randomUUID(), id, await pune({})).run();
+    return json({ aduse: n.client + n.produs, clienti: n.client, produse: n.produs, sarite });
   }
 
   // ---- stoc

@@ -51,6 +51,8 @@ public struct Facturare: Codable, Equatable, Sendable {
     public var azi: String?
     /// Lipsesc la un server mai vechi.
     public var trimiteSPV: Bool?, anaf: LegaturaAnaf?
+    /// Clienții și produsele din Oblio au fost aduse o dată; de acum vin doar la cerere.
+    public var oblioAdus: Bool?
     public func ziua(_ telefon: Zi) -> Zi { azi.flatMap { Zi(iso: $0) } ?? telefon }
     public static let tari = [NumeCheie(cheie: "RO", nume: "România"), NumeCheie(cheie: "AT", nume: "Austria"), NumeCheie(cheie: "BE", nume: "Belgia"), NumeCheie(cheie: "BG", nume: "Bulgaria"), NumeCheie(cheie: "CH", nume: "Elveția"), NumeCheie(cheie: "CY", nume: "Cipru"), NumeCheie(cheie: "CZ", nume: "Cehia"), NumeCheie(cheie: "DE", nume: "Germania"), NumeCheie(cheie: "DK", nume: "Danemarca"), NumeCheie(cheie: "ES", nume: "Spania"), NumeCheie(cheie: "FR", nume: "Franța"), NumeCheie(cheie: "GB", nume: "Marea Britanie"), NumeCheie(cheie: "GR", nume: "Grecia"), NumeCheie(cheie: "HU", nume: "Ungaria"), NumeCheie(cheie: "IE", nume: "Irlanda"), NumeCheie(cheie: "IT", nume: "Italia"), NumeCheie(cheie: "LU", nume: "Luxemburg"), NumeCheie(cheie: "MD", nume: "Moldova"), NumeCheie(cheie: "NL", nume: "Olanda"), NumeCheie(cheie: "PL", nume: "Polonia"), NumeCheie(cheie: "PT", nume: "Portugalia"), NumeCheie(cheie: "SE", nume: "Suedia"), NumeCheie(cheie: "US", nume: "Statele Unite")]
     public func seriiDe(_ tip: String) -> [SerieFacturare] { serii.filter { $0.tip == tip && !$0.inchisa } }
@@ -174,8 +176,21 @@ public struct DetaliiFactura: Decodable, Sendable {
 }
 /// Mutarea din Oblio: clienții de acolo, gata de trimis la server.
 public struct MutareOblio: Encodable, Sendable {
-    public let clienti: [ParteFactura]
-    public init(_ l: [ClientFactura]) { clienti = l.map { c in var p = ParteFactura(nume: c.nume, cui: c.cif, oras: c.oras); p.regCom = c.rc; p.judet = c.judet; p.adresa = c.adresa; p.email = c.email; p.telefon = c.telefon; return p } }
+    public struct Produs: Encodable, Sendable { public let nume: String, um: String, pret: Int64, cod: String }
+    /// Semnul `oblio` se pune abia cu ultima bucată: dacă se rupe pe drum, se reia. `odata`: aduse singure, deci nici ce a șters omul nu revine.
+    public let clienti: [ParteFactura], produse: [Produs], noi = true, oblio: Bool, odata: Bool
+    /// Clienții și produsele din Oblio, pe bucăți. Ce există deja nu se rescrie.
+    public static func bucati(_ l: [ClientFactura], _ p: [ProdusOblio], odata: Bool) -> [MutareOblio] {
+        let c = l.map { c in var p = ParteFactura(nume: c.nume, cui: c.cif, oras: c.oras); p.regCom = c.rc; p.judet = c.judet; p.adresa = c.adresa; p.email = c.email; p.telefon = c.telefon; return p }
+        let q = p.filter(\.bun).map { Produs(nume: $0.nume, um: $0.um, pret: $0.pret, cod: $0.cod) }, n = max(1, (c.count + 499) / 500, (q.count + 499) / 500)
+        return (0..<n).map { i in MutareOblio(clienti: Array(c.dropFirst(i * 500).prefix(500)), produse: Array(q.dropFirst(i * 500).prefix(500)), oblio: i == n - 1, odata: odata) }
+    }
+    /// Câți clienți și câte produse au intrat acum.
+    public struct Aduse: Decodable, Sendable { public let clienti: Int, produse: Int }
+    public static func spune(_ clienti: Int, _ produse: Int) -> String {
+        let l = [clienti > 0 ? numarat(clienti, "un client", "clienți") : nil, produse > 0 ? numarat(produse, "un produs", "produse") : nil].compactMap(\.self)
+        return l.isEmpty ? "Totul din Oblio era deja aici" : "Din Oblio: " + l.joined(separator: " și ")
+    }
 }
 private extension String { var gol: Bool { allSatisfy(\.isWhitespace) } }
 

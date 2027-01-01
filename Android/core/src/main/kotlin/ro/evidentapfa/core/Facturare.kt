@@ -42,6 +42,7 @@ private val citire = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     val sigla: String? = null, val serii: List<SerieFacturare> = emptyList(), val modele: List<NumeCheie> = emptyList(), val culori: List<String> = emptyList(), val judete: Map<String, String> = emptyMap(), val trimite: Boolean = false,
     val trimiteSPV: Boolean = true, val anaf: LegaturaAnaf = LegaturaAnaf(),
     /** Ziua din România, spusă de server: telefonul poate fi pe alt fus orar. */ val azi: String? = null,
+    /** Clienții și produsele din Oblio au fost aduse o dată; de acum vin doar la cerere. */ val oblioAdus: Boolean = false,
 ) {
     fun ziua(telefon: Zi) = azi?.let(Zi::iso) ?: telefon
     fun seriiDe(tip: String) = serii.filter { it.tip == tip && !it.inchisa }
@@ -152,4 +153,21 @@ data class DocumentNou(
 /** Mutarea din Oblio: clienții de acolo, gata de trimis la server. */
 object MutareOblio {
     fun clienti(l: List<ClientFactura>) = buildJsonObject { putJsonArray("clienti") { for (c in l) addJsonObject { put("nume", c.nume); put("cui", c.cif); put("regCom", c.rc); put("judet", c.judet); put("oras", c.oras); put("adresa", c.adresa); put("email", c.email); put("telefon", c.telefon) } } }.toString()
+    /** Clienții și produsele din Oblio, pe bucăți. Ce există deja nu se rescrie. [odata]: aduse singure, deci nici ce a șters omul nu revine. */
+    fun bucati(clienti: List<ClientFactura>, produse: List<ProdusFacturare>, odata: Boolean): List<String> {
+        val c = clienti.chunked(500); val p = produse.chunked(500)
+        return (0 until maxOf(1, c.size, p.size)).map { i -> buildJsonObject {
+            put("noi", true); put("odata", odata)
+            // Semnul se pune abia cu ultima bucată: dacă se rupe pe drum, se reia.
+            put("oblio", i == maxOf(1, c.size, p.size) - 1)
+            put("clienti", Json.parseToJsonElement(clienti(c.getOrElse(i) { emptyList() })).jsonObject.getValue("clienti"))
+            putJsonArray("produse") { for (x in p.getOrElse(i) { emptyList() }) addJsonObject { put("nume", x.nume); put("um", x.um); put("pret", x.pret); put("cod", x.cod) } }
+        }.toString() }
+    }
+    /** Câți clienți și câte produse au intrat acum. */
+    fun aduse(j: String) = citire.parseToJsonElement(j).jsonObject.let { (it["clienti"]?.jsonPrimitive?.intOrNull ?: 0) to (it["produse"]?.jsonPrimitive?.intOrNull ?: 0) }
+    fun spune(clienti: Int, produse: Int): String {
+        fun n(k: Int, una: String, multe: String) = if (k == 1) una else if (k % 100 in 1..19) "$k $multe" else "$k de $multe"
+        return listOfNotNull(if (clienti > 0) n(clienti, "un client", "clienți") else null, if (produse > 0) n(produse, "un produs", "produse") else null).joinToString(" și ").ifEmpty { return "Totul din Oblio era deja aici" }.let { "Din Oblio: $it" }
+    }
 }

@@ -12,6 +12,19 @@ final class OblioTests: XCTestCase {
     private func import_(_ x: [FacturaOblio], _ r: Registru = Registru()) -> ImportOblio { ImportOblio(x, registru: r, an: 2026, azi: Zi(2026, 12, 23)) }
     private var gol: Evidenta { Evidenta(nume: "T", profil: .init(forma: .pfa, regim: .real)) }
 
+    func testProduseleDinOblio() throws {
+        struct R: Decodable { let data: [ProdusOblio] }
+        let p = try JSONDecoder().decode(R.self, from: Data(#"{"data":[{"name":"Montare","code":"M1","measuringUnit":"ora","price":"119.00","currency":"RON"},{"name":"Birou","measuringUnit":"","stock":[{"quantity":2,"price":200.5,"currency":"RON"}]},{"name":"Extern","price":"50","currency":"EUR"},{"name":"Gol"},{"name":" "}]}"#.utf8)).data
+        let b = MutareOblio.bucati((0..<501).map { ClientFactura(nume: "C\($0)") }, p, odata: true)
+        XCTAssertEqual(b[0].produse.map { "\($0.nume) \($0.um) \($0.pret) \($0.cod)" }, ["Montare ora 11900 M1", "Birou buc 20050 ", "Extern buc 0 ", "Gol buc 0 "])
+        XCTAssertEqual(b.map(\.oblio), [false, true]); XCTAssertEqual(b.map(\.clienti.count), [500, 1]); XCTAssertEqual(MutareOblio.bucati([], [], odata: true).count, 1)
+        let j = String(decoding: try JSONEncoder().encode(b[1]), as: UTF8.self); XCTAssertTrue(j.contains(#""noi":true"#)); XCTAssertTrue(j.contains(#""odata":true"#))
+        XCTAssertEqual(MutareOblio.spune(21, 1), "Din Oblio: 21 de clienți și un produs"); XCTAssertEqual(MutareOblio.spune(0, 0), "Totul din Oblio era deja aici")
+    }
+    /// La început de an, încasările din decembrie marcate târziu se anunță și ele.
+    func testAniiDinOblio() {
+        XCTAssertEqual(ImportOblio.aniDeAnuntat(Zi(2027, 1, 1)), 2026...2027); XCTAssertEqual(ImportOblio.aniDeAnuntat(Zi(2027, 5, 26)), 2027...2027); XCTAssertEqual(ImportOblio.ani(Zi(2027, 1, 1)), 2025...2027)
+    }
     func testIncasariPartialeSiTipuri() throws {
         let i = import_(try citeste(f(1, "0126", collects: "[\(c("2026-03-02", "428.4")),\(c("2026-02-01 10:00:00", "\"51.2700\"", "Chitanta"))]"), f(2, "0127", collects: "[]")))
         XCTAssertEqual(i.propuneri.map(\.suma), [Bani(5_127), Bani(42_840)])

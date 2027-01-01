@@ -84,16 +84,16 @@ async function oblio(cerere, env, u, cale, token) {
       return cu(Response.json({ ok: true }), cookie(OBLIO, inB64(JSON.stringify({ cont: email, email: x.email, cheie: x.cheie, cif: x.cif, company: x.company })), LUNA * 6));
     }
     const cerut = `${cerere.method} ${cale}`;
-    if (!["GET /facturi", "GET /serii", "GET /clienti", "GET /factura", "POST /factura", "PUT /incasare", "POST /spv"].includes(cerut)) return eroare(404, "Pagina nu există.");
+    if (!["GET /facturi", "GET /serii", "GET /clienti", "GET /produse", "GET /factura", "POST /factura", "PUT /incasare", "POST /spv"].includes(cerut)) return eroare(404, "Pagina nu există.");
     if (!salvat) return eroare(409, "Conectează întâi contul Oblio.");
     const antet = async () => ({ Authorization: `Bearer ${await autentifica(salvat)}` });
     const scurt = (v, max = 60) => typeof v === "string" && v.length > 0 && v.length <= max;
     const LISTA = { draft: "0", canceled: "0", withCollects: "1", withEinvoiceStatus: "1" };
     if (cerut === "GET /serii") return text(await cheama("nomenclature/series?" + new URLSearchParams({ cif: salvat.cif }), { headers: await antet() }));
-    if (cerut === "GET /clienti") {
+    if (cerut === "GET /clienti" || cerut === "GET /produse") {
       const offset = u.searchParams.get("offset") ?? "0";
       if (!/^\d{1,5}$/.test(offset)) return eroare(400, "Cerere greșită.");
-      return text(await cheama("nomenclature/clients?" + new URLSearchParams({ cif: salvat.cif, offset }), { headers: await antet() }));
+      return text(await cheama(`nomenclature/${cerut === "GET /clienti" ? "clients" : "products"}?` + new URLSearchParams({ cif: salvat.cif, offset }), { headers: await antet() }));
     }
     if (cerut === "GET /factura") {
       const [serie, numar] = ["serie", "numar"].map((k) => u.searchParams.get(k) ?? "");
