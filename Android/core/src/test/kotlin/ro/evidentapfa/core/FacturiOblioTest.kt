@@ -43,6 +43,8 @@ class FacturiOblioTest {
         assertEquals(listOf("cif=1&seriesName=AM&number=0014&collect[type]=Ordin de plata&collect[documentNumber]=R20&collect[value]=5200.00&collect[issueDate]=2026-12-20"), IncasareOblio.din(p).map { it.campuri("1").joinToString("&") { (a, b) -> "$a=$b" } })
         // Până se marchează în Oblio, factura spune că plata e deja în registru și nu se mai așteaptă.
         val d = deIncasat(inainte, e); assertEquals(listOf(lei(5200), null), d.map { it.dinRegistru?.suma }); assertEquals(lei(4000), FacturaDeIncasat.totalLei(d))
+        // O plată doar parțială lasă restul de încasat.
+        d.first().let { x -> val p = x.copy(dinRegistru = x.dinRegistru!!.copy(suma = lei(1200))); assertEquals(lei(4000), p.deLuat); assertEquals(lei(8000), FacturaDeIncasat.totalLei(listOf(p, d[1]))) }
         // După marcare, importul din Oblio o recunoaște; cea fără factură rămâne de verificat, nu nouă.
         val dupa = citeste(f(14, "Studio Nord SRL", "5200", c("2026-12-20", "5200")), f(15, "Atelier Brad", "4000", c("2026-12-21", "4000")))
         assertEquals(listOf(PropunereImport.Stare.importata, PropunereImport.Stare.posibilDublu), ImportOblio.din(dupa, e.registru, 2026, azi).propuneri.map { it.stare }); assertEquals(emptyList(), deIncasat(dupa, e))

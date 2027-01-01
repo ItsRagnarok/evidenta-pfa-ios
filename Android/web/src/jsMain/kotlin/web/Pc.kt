@@ -94,11 +94,13 @@ object Cautare {
     private fun gasite(): List<Pair<String, List<R>>> {
         val c = text.trim().simplificat; if (c.length < 2) return listOf("Mergi la" to ECRANE.take(6))
         fun are(vararg s: String) = s.any { c in it.simplificat }
+        /** Suma se găsește și scrisă fără punctul miilor. */
+        fun scrise(b: Bani) = arrayOf(b.text, b.text.replace(".", ""))
         val e = S.evidenta ?: return emptyList()
         return listOf(
-            "Facturi" to facturi.orEmpty().filter { are(it.document, it.client, Bani(it.total).text) }.take(4).map { R("description", "${it.document}, ${it.client}", it.eticheta(S.azi) ?: it.numeTip, Bani(it.total).text, "doc/${it.id}") },
+            "Facturi" to facturi.orEmpty().filter { are(it.document, it.client, *scrise(Bani(it.total))) }.take(4).map { R("description", "${it.document}, ${it.client}", it.eticheta(S.azi) ?: it.numeTip, Bani(it.total).text, "doc/${it.id}") },
             "Clienți" to clienti.orEmpty().filter { are(it.nume, it.cui) }.take(3).map { R("account_circle", it.nume, it.detaliu, "", "clientf/${it.id}") },
-            "Registru" to e.registru.operatiuni.asReversed().filter { are(it.explicatie, it.document, it.suma.text) }.take(4).map { R(if (it.fel.esteIncasare) "download" else "payments", it.explicatie, "${it.data.text}, ${it.document}", (if (it.fel.esteIncasare) "+" else "−") + it.suma.abs.text, "registru/${it.data.an * 12 + it.data.luna - 1}/${it.id}") },
+            "Registru" to e.registru.operatiuni.asReversed().filter { are(it.explicatie, it.document, *scrise(it.suma)) }.take(4).map { R(if (it.fel.esteIncasare) "download" else "payments", it.explicatie, "${it.data.text}, ${it.document}", (if (it.fel.esteIncasare) "+" else "−") + it.suma.abs.text, "registru/${it.data.an * 12 + it.data.luna - 1}/${it.id}") },
             "Cum fac?" to CumFac.grupe.flatMap { it.subiecte }.filter { (e.profil.regim != Regim.norma || !it.doarReal) && it.contine(text) }.take(3).map { R(it.simbolul, it.titlu, it.cand, "", "subiect/${it.id}") },
             "Mergi la" to ECRANE.filter { are(it.titlu) }.take(4),
         ).filter { it.second.isNotEmpty() }

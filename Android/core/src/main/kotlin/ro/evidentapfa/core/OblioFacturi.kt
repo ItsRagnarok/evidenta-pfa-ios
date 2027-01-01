@@ -10,6 +10,8 @@ data class FacturaDeIncasat(
 ) {
     val document get() = listOf(serie, numar).filter { it.isNotEmpty() }.joinToString(" ")
     val inLei get() = moneda in FacturaOblio.LEI
+    /** Cât mai e de primit, fără ce a intrat deja în registru. */
+    val deLuat get() = maxOf(Bani.zero, rest - (dinRegistru?.suma ?: Bani.zero))
     /** Zile trecute de la scadență; 0 dacă mai are timp sau nu are scadență. */
     fun intarziere(azi: Zi) = scadenta?.let { maxOf(0, azi.numar - it.numar) } ?: 0
 
@@ -35,7 +37,7 @@ data class FacturaDeIncasat(
             }.sortedWith(compareBy({ (it.scadenta ?: it.emisa)?.numar ?: 0 }, { it.id }))
         }
         /** Cât mai e de primit, în lei. Ce a intrat deja în registru nu se mai așteaptă. */
-        fun totalLei(l: List<FacturaDeIncasat>) = l.filter { it.inLei }.totalDe { it.rest - (it.dinRegistru?.suma ?: Bani.zero) }
+        fun totalLei(l: List<FacturaDeIncasat>) = l.filter { it.inLei }.totalDe { it.deLuat }
     }
 }
 

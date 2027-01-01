@@ -119,7 +119,7 @@ data class DocumentNou(
     val numeTip get() = NUME[tip] ?: tip
     val suma get() = Bani(total).text + if (moneda == "RON") " lei" else " $moneda"
     fun eticheta(azi: Zi): String? = when (stare) {
-        "platita" -> "Încasată"; "partial" -> "Încasată parțial"; "stornata" -> "Stornată"; "facturata" -> "Are factură"; "neplatita", "emisa" -> stareAnaf?.takeIf { anaf != "ok" } ?: if (spv == false) "De încărcat în SPV" else null; "intarziata" -> scadenta?.let(Zi::iso)?.let { val z = azi.numar - it.numar; if (z == 1) "Întârzie o zi" else "Întârzie $z zile" } ?: "Întârziată"; else -> null
+        "platita" -> "Încasată"; "partial" -> "Încasată parțial"; "stornata" -> "Stornată"; "facturata" -> "Are factură"; "neplatita", "emisa" -> stareAnaf?.takeIf { anaf != "ok" } ?: if (spv == false) "De încărcat în SPV" else null; "intarziata" -> scadenta?.let(Zi::iso)?.let { val z = azi.numar - it.numar; "Întârzie " + if (z == 1) "o zi" else if (z % 100 in 1..19) "$z zile" else "$z de zile" } ?: "Întârziată"; else -> null
     }
     /** Unde e factura pe drumul spre ANAF, pe scurt; null dacă nu a plecat din aplicație. */
     val stareAnaf get() = when (anaf) { "ok" -> "Validată de ANAF"; "nok" -> "Respinsă de ANAF"; "detrimis" -> "Pleacă în SPV"; "trimite", "prelucrare", "nesigur" -> "În lucru la ANAF"; else -> null }

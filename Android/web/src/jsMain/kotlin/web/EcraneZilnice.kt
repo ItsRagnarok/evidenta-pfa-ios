@@ -65,7 +65,7 @@ class AcasaEcran : Ecran() {
         cart("Urmează", "lista2", { e("a", "leg", "href" to "#/termene") { +"Toate" } }) { for (y in termeneViitoare(e).filter { it.fel != Termen.Fel.evidentaFiscala && !e.esteGata(it) }.take(3)) randTermen(y, false) }
     }
     private fun Fel.dator() { if (S.facturi == null && S.facturare?.gata != true) { cart("Facturile tale") { div("invitatie") { t("p", null, "Fă facturile de aici: încasările intră singure în registru, iar tu vezi cine nu a plătit."); bt("Pornește facturarea", "note_add", "p", "facturi") } }; return }
-        val l = S.deIncasat.filter { it.dinRegistru == null }.sortedByDescending { it.intarziere(S.azi) }
+        val l = S.deIncasat.filter { it.deLuat > Bani.zero }.sortedByDescending { it.intarziere(S.azi) }
         cart("Cine îți e dator", dreapta = { e("a", "leg", "href" to "#/facturi") { +"Toate" } }) { if (l.isEmpty()) t("p", "liniste", "Toate facturile sunt plătite.")
             for (y in l.take(4)) { val z = y.intarziere(S.azi); rt(y.client, y.document + if (z > 0) "" else y.scadenta?.let { ", până pe ${scurta(it)}" } ?: "", y.sumaText(), if (y.id.startsWith("tc-")) "doc/${y.id.removePrefix("tc-")}" else "factura/${y.id}", cheie = y.id, jos = if (z > 0) ({ et("Întârzie ${zile(z)}", "o") }) else null) }
             if (l.isNotEmpty()) div("total2") { t("span", null, if (l.size > 4) "De încasat, din ${l.size} facturi" else "De încasat"); t("b", "nr2", FacturaDeIncasat.totalLei(l).text) } } }
@@ -95,7 +95,7 @@ class AcasaEcran : Ecran() {
         doua2("lat-mic egale", { peLuni(e) }, { cart("De făcut", "lista2", { val n = cateDeFacut(e); if (n > 0) et("$n", "o") }) { deFacut(e, true); if (cateDeFacut(e) == 0) t("p", "liniste", "Nimic acum. Totul e la zi.") } })
         div("trei2") {
             pragurile(e, brut, real)
-            if (S.facturi != null || S.facturare?.gata == true) S.deIncasat.filter { it.dinRegistru == null }.sortedByDescending { it.intarziere(S.azi) }.let { l -> cart("Cine îți e dator", null, { e("a", "leg", "href" to "#/facturi") { +"Toate" } }) {
+            if (S.facturi != null || S.facturare?.gata == true) S.deIncasat.filter { it.deLuat > Bani.zero }.sortedByDescending { it.intarziere(S.azi) }.let { l -> cart("Cine îți e dator", null, { e("a", "leg", "href" to "#/facturi") { +"Toate" } }) {
                 if (l.isEmpty()) t("p", "liniste", "Toate facturile sunt plătite.") else {
                     tabel("Facturi de încasat", listOf(Col("Client", 47), Col("Scadentă", 27), Col("Lei", 26, true))) { for (y in l.take(4)) { val h = if (y.id.startsWith("tc-")) "doc/${y.id.removePrefix("tc-")}" else "factura/${y.id}"; val z = y.intarziere(S.azi); rd(y.id, apasa = { du(h) }) { nume(y.client, y.document, h); cel { if (z > 0) et(zile(z), "o") else et(y.scadenta?.let(::scurta) ?: "fără dată") }; cd(y.sumaText(), "g") } } }
                     div("total2") { t("span", null, if (l.size > 4) "De încasat, din ${l.size} facturi" else "De încasat"); t("b", "nr2", FacturaDeIncasat.totalLei(l).text) }

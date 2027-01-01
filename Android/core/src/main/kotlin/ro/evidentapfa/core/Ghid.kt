@@ -32,8 +32,8 @@ fun Termen.pasi(e: Evidenta): List<String> {
     Termen.Fel.inventar -> listOf(
         "Pe 31 decembrie sau imediat după, descarcă extrasul de cont al activității și notează soldul.", "Notează banii în numerar ai activității, dacă ai.",
         "Fă lista bunurilor cumpărate pe activitate și încă folosite, de exemplu imprimanta sau telefonul. Bunurile personale nu intră.", "Notează facturile emise și neîncasate, apoi pe cele primite și neplătite.",
-        "Completează sumele mai sus și fă PDF-ul. Conține decizia, procesul-verbal și Registrul-inventar.", "Printează-l, semnează-l și păstrează-l cu extrasul de cont, cel puțin 5 ani.")
-    Termen.Fel.evidentaFiscala -> listOf("Verifică în Registru că ai trecut toate încasările și plățile din $an.", "Fă PDF-ul de mai sus, înainte să depui Declarația unică.", "Compară totalurile cu Declarația unică. Trebuie să fie aceleași.", "Păstrează-l pe hârtie sau electronic. Îl arăți doar dacă ți-l cere ANAF.")
+        "Completează sumele și fă PDF-ul. Conține decizia, procesul-verbal și Registrul-inventar.", "Printează-l, semnează-l și păstrează-l cu extrasul de cont, cel puțin 5 ani.")
+    Termen.Fel.evidentaFiscala -> listOf("Verifică în Registru că ai trecut toate încasările și plățile din $an.", "Fă PDF-ul registrului, înainte să depui Declarația unică.", "Compară totalurile cu Declarația unică. Trebuie să fie aceleași.", "Păstrează-l pe hârtie sau electronic. Îl arăți doar dacă ți-l cere ANAF.")
     Termen.Fel.d212 -> listOfNotNull(
         "Dacă nu ai cont SPV, fă-l pe CNP, pe anaf.ro, la Spațiul Privat Virtual. Nu îl lăsa pe ultima zi.", "Intră în SPV și alege „Depunere declarație unică și alte formulare SPV-PF”.",
         "Alege venituri din activități independente${if (e.profil.regim == Regim.real) ", sistem real" else ", normă de venit"} și copiază valorile din „Valorile pentru formular”.",

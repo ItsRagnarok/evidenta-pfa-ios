@@ -7,7 +7,7 @@ val Operatiune.cereFacturaEmisa get() = fel == FelOperatiune.Venit && storneaza 
 class FacturiSiPlati(registru: Registru, facturi: List<FacturaDeIncasat>, primite: List<FacturaPrimita>, azi: Zi, cuDocument: (Int) -> Boolean) {
     private val miscari = registru.operatiuni.filter { it.storneaza == null && !registru.esteStornata(it.id) && azi.numar - it.data.numar <= 366 }.sortedWith(compareByDescending<Operatiune> { it.data.numar }.thenByDescending { it.id })
     /** Cele mai întârziate sunt primele. Cele plătite deja, dar nemarcate în Oblio, nu mai sunt de primit. */
-    val dePrimit = facturi.filter { it.dinRegistru == null }.sortedWith(compareByDescending<FacturaDeIncasat> { it.intarziere(azi) }.thenBy { it.scadenta?.numar ?: Int.MAX_VALUE }.thenBy { it.id })
+    val dePrimit = facturi.filter { it.deLuat > Bani.zero }.sortedWith(compareByDescending<FacturaDeIncasat> { it.intarziere(azi) }.thenBy { it.scadenta?.numar ?: Int.MAX_VALUE }.thenBy { it.id })
     val dePlatit = primite.filter { it.stare == "noua" && it.seCheltuie && it.plata > Bani.zero && it.inRegistru(registru) == null }.sortedWith(compareBy({ it.scadenta ?: it.emisa }, { it.id }))
     /** Facturile de la furnizori care par plătite deja: în registru e o plată cu aceeași sumă, fără factură. */
     val parPlatite = dePlatit.filter { it.platiPotrivite(registru, cuDocument).isNotEmpty() }.map { it.id }.toSet()

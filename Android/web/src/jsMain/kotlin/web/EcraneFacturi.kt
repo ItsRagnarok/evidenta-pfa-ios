@@ -7,7 +7,7 @@ import ro.evidentapfa.core.*
 fun zile(n: Int) = if (n == 1) "o zi" else if (n % 100 in 1..19) "$n zile" else "$n de zile"
 fun scurta(z: Zi) = "${z.zi} ${z.lunaScurta}" + if (z.an == S.azi.an) "" else " ${z.an}"
 fun Fel.fir(titlu: String, valoare: String) = div("rand") { div("text") { t("small", null, titlu); t("span", null, valoare) } }
-fun FacturaDeIncasat.sumaText() = rest.text + if (inLei) "" else " $moneda"
+fun FacturaDeIncasat.sumaText() = deLuat.text + if (inLei) "" else " $moneda"
 
 /** Fără cont Oblio legat, ecranele de facturi trimit la conectare. */
 private fun Fel.faraOblio() { gol("description", "Leagă întâi Oblio", "Facturile se emit și se păstrează în contul tău Oblio. Îl legi o singură dată."); butonMare("Leagă Oblio") { du("oblio") } }
