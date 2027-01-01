@@ -43,7 +43,10 @@ public struct FacturaDeIncasat: Identifiable, Equatable, Hashable, Sendable {
     public static func totalLei(_ l: [FacturaDeIncasat]) -> Bani { l.filter(\.inLei).reduce(.zero) { $0 + $1.deLuat } }
 }
 
-extension Zi { var lung: String { "\(zi) \(["ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie"][luna - 1]) \(an)" } }
+extension Zi {
+    static let lunile = ["ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie"]
+    var lung: String { "\(zi) \(Zi.lunile[luna - 1]) \(an)" }
+}
 
 /// O încasare de marcat în Oblio.
 public struct IncasareOblio: Equatable, Sendable {

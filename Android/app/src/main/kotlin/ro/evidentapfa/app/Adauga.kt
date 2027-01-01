@@ -185,7 +185,7 @@ private fun Formular.dedus() = when (val x = categorie.fel(bani, procent, autoEx
         if (!erori.incearca {
             d.modifica { x ->
                 val (r, i) = when {
-                    veche != null && f.plata -> x.modificaPlata(veche.id, f.data, f.document.trim(), f.explicatie.trim(), f.bani, f.mod, f.categorie, p, f.autoExclusiv, f.origine, f.luni) to veche.id
+                    veche != null && f.plata -> x.modificaPlata(veche.id, f.data, f.document.trim(), f.explicatie.trim(), f.bani, f.mod, f.categorie, p, f.autoExclusiv, f.origine, f.luni, veche.valuta, veche.tvaFactura?.takeIf { it < f.bani }) to veche.id
                     veche != null -> x.modificaIncasare(veche.id, f.data, f.document.trim(), f.explicatie.trim(), f.bani, f.mod, f.esteVenit) to veche.id
                     f.plata -> x.plata(f.data, f.document.trim(), f.explicatie.trim(), f.bani, f.mod, f.categorie, p, f.autoExclusiv, f.origine, f.luni)
                     else -> x.incasare(f.data, f.document.trim(), f.explicatie.trim(), f.bani, f.mod, f.esteVenit)

@@ -294,6 +294,7 @@ extension EroareRegistru: @retroactive LocalizedError {
         case .operatiuneInexistenta: "Operațiunea nu mai există sau nu poate fi schimbată."
         case .dejaStornata: "Operațiunea este deja stornată."
         case .areStornare: "Operațiunea are o stornare. Șterge întâi stornarea."
+        case .tvaInvalid: "TVA-ul de pe factură trebuie să fie mai mic decât suma plătită."
         }
     }
 }

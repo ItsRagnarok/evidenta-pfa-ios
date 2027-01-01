@@ -106,18 +106,15 @@ struct GhidTermen: View {
                 "Trimite declarația, apoi descarcă recipisa din Mesaje. Declarația e depusă doar dacă recipisa nu are erori.",
                 "Plătește suma până la termen, de exemplu pe ghiseul.ro, cu cardul, și păstrează dovada."]
         case .d301: return [
-            "Ai nevoie de semnătură electronică înregistrată la ANAF. Dacă nu ai, o iei online de la un furnizor autorizat și o înregistrezi la ANAF, o singură dată.",
-            "Pentru furnizori din UE îți trebuie codul special de TVA. Îl ceri prin formularul 700, art. 317. Nu te face plătitor de TVA. Pentru furnizori din afara UE folosești CUI-ul.",
-            "Descarcă formularul 301 și deschide-l în Adobe Reader, pe calculator. În browser apare o pagină goală.",
-            "Completează luna și, la secțiunea 4.1, fiecare factură: numărul, suma în valută, cursul și baza în lei. TVA iese \(Praguri.cotaTVA)%.",
-            "Apasă pe validare, semnează PDF-ul și trimite-l prin SPV sau e-guvernare.ro.",
-            "Descarcă recipisa și verifică să nu aibă erori.",
-            "Plătește TVA în contul de TVA al administrației tale financiare, nu în contul unic. IBAN-ul e pe anaf.ro, la conturi de trezorerie."]
+            "Fă-o de pe calculator. Îți trebuie semnătură electronică înregistrată la ANAF.",
+            "Deschide formularul 301 în Adobe Reader, nu în browser. Pune luna, CUI-ul fără RO și bifa „persoane care nu sunt înregistrate în scopuri de TVA”. Dacă ai cod special de TVA, pune codul și bifa pentru art. 317.",
+            "Copiază valorile din aplicație. Validează, semnează și trimite fișierul pe e-guvernare.ro.",
+            "Verifică recipisa să nu aibă erori. Plătește în contul de TVA al administrației tale financiare, nu în contul unic."]
         case .d390: return [
-            "Depune-o odată cu D301, pentru aceeași lună, pe codul special de TVA.",
-            "Descarcă formularul 390 și deschide-l în Adobe Reader.",
-            "Adaugă fiecare furnizor din UE: țara, codul lui de TVA de pe factură și suma în lei, la tipul „S”, servicii cumpărate.",
-            "Validează, semnează și trimite-o prin SPV sau e-guvernare.ro. Păstrează recipisa."]
+            "Fă-o de pe calculator, odată cu D301. Îți trebuie codul special de TVA.",
+            "Deschide formularul 390 în Adobe Reader, nu în browser. Pune luna și codul special.",
+            "Pentru fiecare furnizor din UE alege tipul „S” și pune țara, codul lui de TVA de pe factură și baza din D301.",
+            "Validează, semnează și trimite fișierul pe e-guvernare.ro. Păstrează recipisa."]
         case .d204: return [
             "O depune membrul desemnat, în numele întreprinderii familiale sau al asocierii.",
             "Trece venitul net pe an și partea fiecărui membru, după acordul de constituire sau contractul de asociere.",
@@ -139,7 +136,7 @@ struct GhidTermen: View {
     }
     private var nota: String? {
         switch termen.fel {
-        case .d301, .d390: "Dacă furnizorul a pus deja TVA pe factură, obligația ta rămâne, după regula generală din ghidul ANAF. Trece-ți codul special în contul de client, ca următoarele facturi să vină fără TVA, și cere-i furnizorului să le corecteze pe cele vechi. Dacă nu acceptă, întreabă ANAF cum procedezi, înainte de termen."
+        case .d301: "Dacă pe factură e deja TVA, tot plătești aici. Nu e clar dacă și pentru TVA-ul furnizorului, așa că întreabă ANAF înainte de termen."
         case .d212: "Sumele sunt estimări. Formularul pentru \(anVenit) se publică la începutul lui \(anVenit + 1) și poate arăta puțin diferit."
         default: nil
         }

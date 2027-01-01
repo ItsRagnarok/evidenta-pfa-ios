@@ -273,8 +273,9 @@ struct AdaugaView: View {
             let z = Zi(data)
             let p = categorie.cereProcent ? procent : 100
             let id = try depozit.modifica { (e: inout Evidenta) throws -> Int in
-                if let id = veche?.id {
-                    if plata { try e.modificaPlata(id, data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni) }
+                if let veche {
+                    let id = veche.id
+                    if plata { try e.modificaPlata(id, data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: veche.valuta, tvaFactura: veche.tvaFactura.flatMap { $0 < bani ? $0 : nil }) }
                     else { try e.modificaIncasare(id, data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit) }
                     return id
                 }

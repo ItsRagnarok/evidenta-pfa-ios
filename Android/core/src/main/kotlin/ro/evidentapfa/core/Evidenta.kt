@@ -109,14 +109,15 @@ data class Evidenta(
     internal fun areSursa(s: String) = registru.operatiuni.any { it.sursa == s && !registru.esteStornata(it.id) }
     private fun felIncasare(v: Boolean) = if (v) FelOperatiune.Venit else FelOperatiune.IncasareNeimpozabila
 
-    fun plata(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie, procent: Int = 100, autoExclusiv: Boolean = false, origine: Origine = Origine.romania, luniAmortizare: Int = 36, sursa: String? = null): Pair<Evidenta, Int> {
-        val (r, id) = registru.adauga(data, document, explicatie, suma, mod, categorie.fel(suma, procent, autoExclusiv), categorie, origine, sursa)
+    fun plata(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie, procent: Int = 100, autoExclusiv: Boolean = false, origine: Origine = Origine.romania, luniAmortizare: Int = 36, sursa: String? = null, valuta: Valuta? = null, tvaFactura: Bani? = null): Pair<Evidenta, Int> {
+        val (r, id) = registru.adauga(data, document, explicatie, suma, mod, categorie.fel(suma, procent, autoExclusiv), categorie, origine, sursa, valuta, tvaFactura)
         return copy(registru = r, mijloaceFixe = mijloaceFixe + amortizat(id, categorie, explicatie, suma, data, luniAmortizare)) to id
     }
     fun modificaIncasare(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, esteVenit: Boolean) =
         copy(registru = registru.modifica(id, data, document, explicatie, suma, mod, felIncasare(esteVenit)), mijloaceFixe = faraMijloc(id))
-    fun modificaPlata(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie, procent: Int = 100, autoExclusiv: Boolean = false, origine: Origine = Origine.romania, luniAmortizare: Int = 36) =
-        copy(registru = registru.modifica(id, data, document, explicatie, suma, mod, categorie.fel(suma, procent, autoExclusiv), categorie, origine),
+    /** Valuta și TVA-ul de pe factură se dau și aici: fără ele, cele vechi se șterg. */
+    fun modificaPlata(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie, procent: Int = 100, autoExclusiv: Boolean = false, origine: Origine = Origine.romania, luniAmortizare: Int = 36, valuta: Valuta? = null, tvaFactura: Bani? = null) =
+        copy(registru = registru.modifica(id, data, document, explicatie, suma, mod, categorie.fel(suma, procent, autoExclusiv), categorie, origine, valuta, tvaFactura),
             mijloaceFixe = faraMijloc(id) + amortizat(id, categorie, explicatie, suma, data, luniAmortizare))
     fun sterge(id: Int) = copy(registru = registru.sterge(id), mijloaceFixe = faraMijloc(id))
     private fun faraMijloc(id: Int) = mijloaceFixe.filter { it.operatiune != id }

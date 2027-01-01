@@ -222,8 +222,8 @@ final class Capturi: XCTestCase {
         let a = porneste("-demo"); apasa(a, a.buttons["toate-termenele"].firstMatch); apare(a.navigationBars["Termene"], 5)
         apasa(a, buton(a, "D301")); apare(a.navigationBars["D301"], 5)
         // Pașii se bifează pe rând și rămân bifați.
-        apare(el(a, "0 din 7"), 5); a.buttons["pas-0"].firstMatch.tap(); apare(el(a, "1 din 7"), 5); captura("Termen")
-        a.navigationBars.buttons.firstMatch.tap(); apasa(a, buton(a, "D301")); apare(el(a, "1 din 7"), 5, "bifa pasului s-a pierdut"); a.navigationBars.buttons.firstMatch.tap()
+        apare(el(a, "0 din 4"), 5); a.buttons["pas-0"].firstMatch.tap(); apare(el(a, "1 din 4"), 5); captura("Termen")
+        a.navigationBars.buttons.firstMatch.tap(); apasa(a, buton(a, "D301")); apare(el(a, "1 din 4"), 5, "bifa pasului s-a pierdut"); a.navigationBars.buttons.firstMatch.tap()
         apasa(a, buton(a, "Inventar")); let c = a.buttons["Completează și fă PDF-ul"].firstMatch; apasa(a, c)
         scrie(a, "Bancă, lei", "1234,56"); apare(el(a, "Nu se potrivește cu registrul"), 5); captura("Inventar")
         a.buttons["Salvează și fă PDF-ul"].firstMatch.tap(); let t = buton(a, "Trimite sau printează"); for _ in 0..<6 where !t.waitForExistence(timeout: 3) { a.swipeUp() }; XCTAssertTrue(t.exists)

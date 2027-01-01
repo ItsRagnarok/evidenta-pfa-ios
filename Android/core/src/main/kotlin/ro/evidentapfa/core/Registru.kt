@@ -76,7 +76,19 @@ data class Operatiune(
     val storneaza: Int? = null,
     /** Cheia din aplicația de unde a fost importată. */
     val sursa: String? = null,
+    /** Suma de pe factura din străinătate, în moneda ei, cu cursul. Lipsește la plățile vechi și la cele în lei. */
+    val valuta: Valuta? = null,
+    /** Cât din sumă, în lei, e TVA pus de furnizorul din străinătate. */
+    val tvaFactura: Bani? = null,
 )
+
+/** O sumă în altă monedă, doar cu întregi: suma în sutimi, cursul în zecimi de miime de leu pentru „unitati” de valută, ca la BNR. */
+@Serializable
+data class Valuta(val suma: Bani, val moneda: String, val curs: Long, val unitati: Long = 1) {
+    val inLei get() = suma.ori(curs, 10_000 * unitati)
+    /** Valorile au sens; cele dintr-un fișier stricat nu se folosesc. */
+    val eBuna get() = suma.valoare in 1..10_000_000_000_000 && curs in 1..1_000_000_000 && unitati in 1..10_000 && moneda.isNotBlank()
+}
 
 class EroareRegistru(val fel: Fel) : Exception(fel.mesaj) {
     enum class Fel(val mesaj: String) {
@@ -87,6 +99,7 @@ class EroareRegistru(val fel: Fel) : Exception(fel.mesaj) {
         operatiuneInexistenta("Operațiunea nu mai există sau nu poate fi schimbată."),
         dejaStornata("Operațiunea este deja stornată."),
         areStornare("Operațiunea are o stornare. Șterge întâi stornarea."),
+        tvaInvalid("TVA-ul de pe factură trebuie să fie mai mic decât suma plătită."),
     }
 }
 
@@ -116,15 +129,22 @@ data class Registru(
     fun esteStornata(id: Int) = operatiuni.any { it.storneaza == id }
     fun cu(id: Int) = operatiuni.firstOrNull { it.id == id }
 
-    fun adauga(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, fel: FelOperatiune, categorie: Categorie? = null, origine: Origine = Origine.romania, sursa: String? = null): Pair<Registru, Int> {
+    fun adauga(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, fel: FelOperatiune, categorie: Categorie? = null, origine: Origine = Origine.romania, sursa: String? = null, valuta: Valuta? = null, tvaFactura: Bani? = null): Pair<Registru, Int> {
         verifica(document, suma, fel)
-        return scrie(Operatiune(0, data, document, explicatie, suma, mod, fel, categorie, origine, null, sursa))
+        return scrie(Operatiune(0, data, document, explicatie, suma, mod, fel, categorie, origine, null, sursa).cuFactura(valuta, tvaFactura))
     }
     private fun verifica(document: String, suma: Bani, fel: FelOperatiune) {
         if (suma <= Bani.zero) eroare(EroareRegistru.Fel.sumaInvalida)
         if (document.isBlank()) eroare(EroareRegistru.Fel.documentLipsa)
         val d = (fel as? FelOperatiune.Cheltuiala)?.deducere
         if (d is Deducere.ParteActivitate && d.procent !in 0..100) eroare(EroareRegistru.Fel.procentInvalid)
+    }
+    /** Valuta și TVA-ul furnizorului se țin doar la ce vine din străinătate. Un TVA de zero e ca și cum nu ar fi. */
+    private fun Operatiune.cuFactura(v: Valuta?, tva: Bani?): Operatiune {
+        if (origine == Origine.romania) return this
+        if (v?.eBuna == false) eroare(EroareRegistru.Fel.sumaInvalida)
+        if (tva != null && (tva < Bani.zero || tva >= suma)) eroare(EroareRegistru.Fel.tvaInvalid)
+        return copy(valuta = v, tvaFactura = tva?.takeIf { it > Bani.zero })
     }
     private fun scrie(o: Operatiune): Pair<Registru, Int> {
         if (inchisa(o.data)) eroare(EroareRegistru.Fel.lunaInchisa)
@@ -138,12 +158,12 @@ data class Registru(
     /** Se poate șterge și o stornare făcută din greșeală, cât luna e deschisă. */
     fun sePoateSterge(id: Int) = cu(id)?.let { !inchisa(it.data) } == true && !esteStornata(id)
 
-    fun modifica(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, fel: FelOperatiune, categorie: Categorie? = null, origine: Origine = Origine.romania): Registru {
+    fun modifica(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, fel: FelOperatiune, categorie: Categorie? = null, origine: Origine = Origine.romania, valuta: Valuta? = null, tvaFactura: Bani? = null): Registru {
         verifica(document, suma, fel)
         val veche = cu(id)?.takeIf { it.storneaza == null } ?: eroare(EroareRegistru.Fel.operatiuneInexistenta)
         if (esteStornata(id)) eroare(EroareRegistru.Fel.areStornare)
         if (inchisa(veche.data) || inchisa(data)) eroare(EroareRegistru.Fel.lunaInchisa)
-        val noua = Operatiune(id, data, document, explicatie, suma, mod, fel, categorie, origine, null, veche.sursa)
+        val noua = Operatiune(id, data, document, explicatie, suma, mod, fel, categorie, origine, null, veche.sursa).cuFactura(valuta, tvaFactura)
         return copy(operatiuni = operatiuni.map { if (it.id == id) noua else it })
     }
     fun sterge(id: Int): Registru {
@@ -156,7 +176,7 @@ data class Registru(
     fun storneaza(id: Int, data: Zi, motiv: String): Pair<Registru, Int> {
         val o = cu(id)?.takeIf { it.storneaza == null } ?: eroare(EroareRegistru.Fel.operatiuneInexistenta)
         if (esteStornata(id)) eroare(EroareRegistru.Fel.dejaStornata)
-        return scrie(o.copy(data = data, explicatie = "Stornare nr. $id: $motiv", suma = -o.suma, storneaza = id, sursa = null))
+        return scrie(o.copy(data = data, explicatie = "Stornare nr. $id: $motiv", suma = -o.suma, storneaza = id, sursa = null, valuta = null, tvaFactura = null))
     }
 
     fun cronologic(an: Int, luna: Int? = null) = operatiuni.filter { it.data.an == an && (luna == null || it.data.luna == luna) }.sortedWith(compareBy({ it.data }, { it.id }))

@@ -77,10 +77,11 @@ public struct Evidenta: Codable, Sendable {
     @discardableResult
     public mutating func plata(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie,
                                procent: Int = 100, autoExclusiv: Bool = false, origine: Origine = .romania,
-                               luniAmortizare: Int = 36, sursa: String? = nil) throws(EroareRegistru) -> Int {
+                               luniAmortizare: Int = 36, sursa: String? = nil,
+                               valuta: Valuta? = nil, tvaFactura: Bani? = nil) throws(EroareRegistru) -> Int {
         let id = try registru.adauga(data: data, document: document, explicatie: explicatie, suma: suma, mod: mod,
                                      fel: categorie.fel(suma: suma, procent: procent, autoExclusiv: autoExclusiv),
-                                     categorie: categorie, origine: origine, sursa: sursa)
+                                     categorie: categorie, origine: origine, sursa: sursa, valuta: valuta, tvaFactura: tvaFactura)
         amortizeaza(id, categorie, explicatie, suma, data, luniAmortizare)
         return id
     }
@@ -90,11 +91,13 @@ public struct Evidenta: Codable, Sendable {
                               fel: esteVenit ? .venit : .incasareNeimpozabila)
         mijloaceFixe.removeAll { $0.operatiune == id }
     }
+    /// Valuta și TVA-ul de pe factură se dau și aici: fără ele, cele vechi se șterg.
     public mutating func modificaPlata(_ id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie,
                                        procent: Int = 100, autoExclusiv: Bool = false, origine: Origine = .romania,
-                                       luniAmortizare: Int = 36) throws(EroareRegistru) {
+                                       luniAmortizare: Int = 36, valuta: Valuta? = nil, tvaFactura: Bani? = nil) throws(EroareRegistru) {
         try registru.modifica(id, data: data, document: document, explicatie: explicatie, suma: suma, mod: mod,
-                              fel: categorie.fel(suma: suma, procent: procent, autoExclusiv: autoExclusiv), categorie: categorie, origine: origine)
+                              fel: categorie.fel(suma: suma, procent: procent, autoExclusiv: autoExclusiv), categorie: categorie, origine: origine,
+                              valuta: valuta, tvaFactura: tvaFactura)
         mijloaceFixe.removeAll { $0.operatiune == id }
         amortizeaza(id, categorie, explicatie, suma, data, luniAmortizare)
     }

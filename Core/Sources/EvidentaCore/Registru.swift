@@ -32,6 +32,19 @@ public struct Operatiune: Codable, Sendable, Equatable, Identifiable {
     public let storneaza: Int?
     /// Cheia din aplicația de unde a fost importată.
     public let sursa: String?
+    /// Suma de pe factura din străinătate, în moneda ei, cu cursul. Lipsește la plățile vechi și la cele în lei.
+    public let valuta: Valuta?
+    /// Cât din sumă, în lei, e TVA pus de furnizorul din străinătate.
+    public let tvaFactura: Bani?
+}
+
+/// O sumă în altă monedă, doar cu întregi: suma în sutimi, cursul în zecimi de miime de leu pentru `unitati` de valută, ca la BNR.
+public struct Valuta: Codable, Sendable, Equatable {
+    public let suma: Bani, moneda: String, curs: Int64, unitati: Int64
+    public init(suma: Bani, moneda: String, curs: Int64, unitati: Int64 = 1) { self.suma = suma; self.moneda = moneda; self.curs = curs; self.unitati = unitati }
+    public var inLei: Bani { suma.ori(curs, din: 10_000 * unitati) }
+    /// Valorile au sens; cele dintr-un fișier stricat nu se folosesc.
+    public var eBuna: Bool { (1...10_000_000_000_000).contains(suma.valoare) && (1...1_000_000_000).contains(curs) && (1...10_000).contains(unitati) && moneda.contains { !$0.isWhitespace } }
 }
 
 extension Operatiune {
@@ -49,7 +62,7 @@ extension Operatiune {
 public enum Origine: String, Codable, Sendable, CaseIterable { case romania, ue, afaraUE }
 
 public enum EroareRegistru: Error, Equatable {
-    case sumaInvalida, documentLipsa, procentInvalid, lunaInchisa, operatiuneInexistenta, dejaStornata, areStornare
+    case sumaInvalida, documentLipsa, procentInvalid, lunaInchisa, operatiuneInexistenta, dejaStornata, areStornare, tvaInvalid
 }
 
 public struct Total: Equatable, Sendable {
@@ -73,9 +86,19 @@ public struct Registru: Codable, Sendable {
 
     @discardableResult
     public mutating func adauga(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod,
-                                fel: FelOperatiune, categorie: Categorie? = nil, origine: Origine = .romania, sursa: String? = nil) throws(EroareRegistru) -> Int {
+                                fel: FelOperatiune, categorie: Categorie? = nil, origine: Origine = .romania, sursa: String? = nil,
+                                valuta: Valuta? = nil, tvaFactura: Bani? = nil) throws(EroareRegistru) -> Int {
         try Self.verifica(document, suma, fel)
-        return try scrie(data, document, explicatie, suma, mod, fel, categorie, origine, nil, sursa)
+        let f = try Self.factura(origine, suma, valuta, tvaFactura)
+        return try scrie(data, document, explicatie, suma, mod, fel, categorie, origine, nil, sursa, f.valuta, f.tva)
+    }
+
+    /// Valuta și TVA-ul furnizorului se țin doar la ce vine din străinătate. Un TVA de zero e ca și cum nu ar fi.
+    private static func factura(_ o: Origine, _ suma: Bani, _ v: Valuta?, _ tva: Bani?) throws(EroareRegistru) -> (valuta: Valuta?, tva: Bani?) {
+        guard o != .romania else { return (nil, nil) }
+        if let v, !v.eBuna { throw .sumaInvalida }
+        if let tva, tva < .zero || tva >= suma { throw .tvaInvalid }
+        return (v, tva == .zero ? nil : tva)
     }
 
     private static func verifica(_ document: String, _ suma: Bani, _ fel: FelOperatiune) throws(EroareRegistru) {
@@ -94,14 +117,16 @@ public struct Registru: Codable, Sendable {
     }
 
     public mutating func modifica(_ id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod,
-                                  fel: FelOperatiune, categorie: Categorie? = nil, origine: Origine = .romania) throws(EroareRegistru) {
+                                  fel: FelOperatiune, categorie: Categorie? = nil, origine: Origine = .romania,
+                                  valuta: Valuta? = nil, tvaFactura: Bani? = nil) throws(EroareRegistru) {
         try Self.verifica(document, suma, fel)
         guard let i = operatiuni.firstIndex(where: { $0.id == id && $0.storneaza == nil }) else { throw .operatiuneInexistenta }
         guard !esteStornata(id) else { throw .areStornare }
         let veche = operatiuni[i]
         guard !esteInchisa(an: veche.data.an, luna: veche.data.luna), !esteInchisa(an: data.an, luna: data.luna) else { throw .lunaInchisa }
+        let f = try Self.factura(origine, suma, valuta, tvaFactura)
         operatiuni[i] = Operatiune(id: id, data: data, document: document, explicatie: explicatie, suma: suma, mod: mod, fel: fel,
-                                   categorie: categorie, origine: origine, storneaza: nil, sursa: veche.sursa)
+                                   categorie: categorie, origine: origine, storneaza: nil, sursa: veche.sursa, valuta: f.valuta, tvaFactura: f.tva)
     }
     public mutating func sterge(_ id: Int) throws(EroareRegistru) {
         guard let i = operatiuni.firstIndex(where: { $0.id == id }) else { throw .operatiuneInexistenta }
@@ -120,10 +145,11 @@ public struct Registru: Codable, Sendable {
     }
 
     private mutating func scrie(_ d: Zi, _ doc: String, _ e: String, _ s: Bani, _ m: Mod, _ f: FelOperatiune,
-                                _ c: Categorie?, _ og: Origine, _ st: Int?, _ sursa: String?) throws(EroareRegistru) -> Int {
+                                _ c: Categorie?, _ og: Origine, _ st: Int?, _ sursa: String?,
+                                _ v: Valuta? = nil, _ tva: Bani? = nil) throws(EroareRegistru) -> Int {
         guard !esteInchisa(an: d.an, luna: d.luna) else { throw .lunaInchisa }
         let id = max(ultimulId ?? 0, operatiuni.map(\.id).max() ?? 0) + 1
-        operatiuni.append(Operatiune(id: id, data: d, document: doc, explicatie: e, suma: s, mod: m, fel: f, categorie: c, origine: og, storneaza: st, sursa: sursa))
+        operatiuni.append(Operatiune(id: id, data: d, document: doc, explicatie: e, suma: s, mod: m, fel: f, categorie: c, origine: og, storneaza: st, sursa: sursa, valuta: v, tvaFactura: tva))
         return id
     }
 
