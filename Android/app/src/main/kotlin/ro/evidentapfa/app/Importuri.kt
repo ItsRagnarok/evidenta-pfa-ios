@@ -104,7 +104,7 @@ private fun Context.numeFisier(u: Uri) = try { contentResolver.query(u, arrayOf(
     }
 }
 /** Registrul se deschide pe luna celei mai noi operațiuni aduse, oricare ar fi luna de azi, și spune ce a intrat. */
-private fun NavHostController.dupaImport(c: Context, adus: String?) { if (adus != null) c.spune(adus); if (adus != null && currentDestination != null) sari("registru") else popBackStack() }
+private fun NavHostController.dupaImport(c: Context, adus: String?) { c.spune(adus ?: "Erau deja în registru"); if (adus != null && currentDestination != null) sari("registru") else popBackStack() }
 private fun incasari(n: Int) = if (n == 1) "o încasare" else if (n % 100 in 1..19 || n == 0) "$n încasări" else "$n de încasări"
 private fun miscari(n: Int) = if (n == 1) "o mișcare" else if (n % 100 in 1..19 || n == 0) "$n mișcări" else "$n de mișcări"
 private val Categorie.simbol: ImageVector get() = when (this) { Categorie.servicii -> Icons.Outlined.Handshake; Categorie.materiale -> Icons.Outlined.Inventory2; Categorie.software -> Icons.Outlined.Cloud; Categorie.publicitate -> Icons.Outlined.Campaign; Categorie.chirie -> Icons.Outlined.Business; Categorie.telefon -> Icons.Outlined.PhoneAndroid; Categorie.utilitati -> Icons.Outlined.Lightbulb; Categorie.auto -> Icons.Outlined.DirectionsCar; Categorie.deplasari -> Icons.Outlined.Flight; Categorie.comisioane -> Icons.Outlined.AccountBalance

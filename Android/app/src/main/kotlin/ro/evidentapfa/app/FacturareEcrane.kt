@@ -135,12 +135,10 @@ private val java.io.IOException.nesigur get() = this !is EroareCuMesaj || this i
     fun pdf(apoi: (File) -> Unit) { val y = f ?: return; l.fa { apoi(fisier(context, "${y.serie}-${y.numar}.pdf", d.cont.fisier("GET", "/facturi/$id/pdf"))) } }
     /** Încasarea pusă acum în registru. Dacă nu s-a aflat ce a ajuns pe factură, o încercare nouă o schimbă pe ea, nu mai pune una. */
     var pusa by remember { mutableIntStateOf(0) }
-    fun cate(x: DetaliiFactura, z: Zi, s: Bani) = x.incasari.count { it.data == z.iso && it.suma == s.valoare }
-    /** Serverul ia aceeași zi, sumă și document drept aceeași plată trimisă din nou. A doua rată egală are deci alt document. */
-    fun documentul(y: DocumentFactura, x: DetaliiFactura, z: Zi, s: Bani): String { val puse = x.incasari.filter { it.data == z.iso && it.suma == s.valoare }.map { it.document }; return generateSequence(1) { it + 1 }.map { if (it == 1) y.document else "${y.document}, plata $it" }.first { it !in puse } }
+    /** Plata ei și câte la fel avea factura atunci: dacă are mai multe, a ajuns, iar următoarea e altă plată. */ var pusaPe by remember { mutableStateOf<Triple<Zi, Bani, Int>?>(null) }
     suspend fun peFactura(z: Zi, s: Bani, m: Mod, document: String) { d.cont.api("POST", "/facturi/$id/incasare", buildJsonObject { put("data", z.iso); put("suma", s.valoare); put("tip", if (m == Mod.numerar) "Alta incasare numerar" else "Ordin de plata"); put("document", document) }.toString()) }
     /** Ce e pe ecran poate fi vechi: în alt loc s-a trecut între timp aceeași plată. */
-    suspend fun proaspata(y: DocumentFactura): DetaliiFactura { val j = d.cont.api("GET", "/facturi/$id"); val (n, x) = DetaliiFactura.dinJson(j); if (n.rest != y.rest || n.stare == "stornata") { pune(j); throw EroareCuMesaj("Factura s-a schimbat între timp. Uită-te la plățile ei și încearcă din nou.") }; return x }
+    suspend fun proaspata(y: DocumentFactura): DetaliiFactura { val j = d.cont.api("GET", "/facturi/$id"); val (n, x) = DetaliiFactura.dinJson(j); if (n.rest != y.rest || n.stare == "stornata") { pusaPe?.let { (z, s, cate) -> if (x.laFel(z, s) > cate) pusa = 0 }; pune(j); throw EroareCuMesaj("Factura s-a schimbat între timp. Uită-te la plățile ei și încearcă din nou.") }; return x }
     /** Totul e deja salvat: dacă reîncărcarea nu merge, nu se cere nimic din nou. */
     suspend fun dupaPlata(z: Zi, mesaj: String) { pusa = 0; platita = false; d.lunaRegistru = z.an * 12 + z.luna - 1; context.spune(mesaj); try { ia(); d.reiaProprii() } catch (e: Cont.RaspunsTarziu) { throw e } catch (_: java.io.IOException) { } }
     /**
@@ -150,21 +148,24 @@ private val java.io.IOException.nesigur get() = this !is EroareCuMesaj || this i
     fun trece(y: DocumentFactura, s: Bani, b: Bani, alta: Int?) { val z = data; val m = mod; val c = m == Mod.numerar && inLei && chitanta; val r0 = d.evidenta?.registru ?: return
         val inchisePana = generateSequence(z.an * 12 + z.luna - 1) { it + 1 }.takeWhile { r0.esteInchisa(it / 12, it % 12 + 1) }.lastOrNull()
         intreaba.cuLuna(d, z, "Încasarea e într-o lună închisă", "Deschide luna și trece-o") { inainte -> l.fa { withContext(NonCancellable) {
-            val x = proaspata(y); val n = cate(x, z, s); val doc = documentul(y, x, z, s)
-            d.modifica { v -> val w = inainte(v); if (w.registru.cu(pusa)?.let { it.document == y.document && it.fel == FelOperatiune.Venit } == true) w.modificaIncasare(pusa, z, y.document, y.client, b, m, true) else w.incasareDinFactura(z, y.document, y.client, b, m, alta).let { (r, i) -> pusa = i; r } }
-            fun scoate() { d.sterge(pusa); pusa = 0; if (inchisePana != null) d.modifica { it.inchideLuna(inchisePana / 12, inchisePana % 12 + 1) } }
+            val x = proaspata(y); val n = x.laFel(z, s); val doc = x.documentLiber(y.document, z, s); val r = d.evidenta?.registru
+            val aici = r?.cu(pusa)?.let { it.document == y.document && it.fel == FelOperatiune.Venit } == true
+            // O încasare la fel, care nu a mai ajuns pe factură data trecută, e chiar aceasta: nu se pune încă una, iar la un refuz rămâne.
+            val deja = !aici && r != null && r.incasariLaFel(y.document, z, b) > n
+            if (!deja) { d.modifica { v -> val w = inainte(v); if (aici) w.modificaIncasare(pusa, z, y.document, y.client, b, m, true) else w.incasareDinFactura(z, y.document, y.client, b, m, alta).let { (r, i) -> pusa = i; r } }; pusaPe = Triple(z, s, n) }
+            fun scoate() { if (deja) return; d.sterge(pusa); pusa = 0; if (inchisePana != null) d.modifica { it.inchideLuna(inchisePana / 12, inchisePana % 12 + 1) } }
             try { if (c) d.cont.api("POST", "/facturi/$id/chitanta", buildJsonObject { put("suma", s.valoare); put("emisa", z.iso); put("cheie", cheie) }.toString()) else peFactura(z, s, m, doc) }
             catch (e: Cont.RaspunsTarziu) { throw e }
             catch (e: java.io.IOException) { if (!e.nesigur) { scoate(); throw e }
                 delay(900)
                 val acum = try { DetaliiFactura.dinJson(d.cont.api("GET", "/facturi/$id")).second } catch (e: Cont.RaspunsTarziu) { throw e } catch (_: java.io.IOException) { null } ?: throw EroareCuMesaj("Încasarea e în registru, dar internetul a căzut înainte să aflu dacă s-a trecut și pe factură. Deschide factura din nou când ai internet.")
-                if (cate(acum, z, s) <= n) { scoate(); throw e } }
+                if (acum.laFel(z, s) <= n) { scoate(); throw e } }
             dupaPlata(z, if (c) "Chitanța e gata, iar încasarea e în registru" else "Încasarea e în registru")
         } } } }
     /** Banii au venit deja prin extras: încasarea de acolo ia numărul facturii, iar plata se trece pe factură. */
     fun leaga(y: DocumentFactura, o: Operatiune, s: Bani) = intreaba.cuLuna(d, o.data, "Încasarea e într-o lună închisă", "Deschide luna și leag-o") { inainte -> l.fa { withContext(NonCancellable) {
         val x = proaspata(y); d.modifica { inainte(it).puneFactura(o.id, y.document, o.explicatie) }
-        try { peFactura(o.data, s, o.mod, documentul(y, x, o.data, s)) } catch (e: Cont.RaspunsTarziu) { throw e } catch (e: java.io.IOException) { throw EroareCuMesaj("Încasarea din registru are acum numărul facturii, dar plata nu s-a trecut pe factură. ${e.mesaj}") }
+        try { peFactura(o.data, s, o.mod, x.documentLiber(y.document, o.data, s)) } catch (e: Cont.RaspunsTarziu) { throw e } catch (e: java.io.IOException) { throw EroareCuMesaj("Încasarea din registru are acum numărul facturii, dar plata nu s-a trecut pe factură. ${e.mesaj}") }
         dupaPlata(o.data, "Încasarea din ${o.data.text} are acum factura ${y.document}")
     } } }
     if (platita && f != null) Foaie({ if (!l.merge) platita = false }) {

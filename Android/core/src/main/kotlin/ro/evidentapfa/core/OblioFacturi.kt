@@ -32,7 +32,8 @@ data class FacturaDeIncasat(
                 neplatite.indexOfLast { it.client == s.client && it.moneda == s.moneda && it.total == -s.total!! && (it.emisa?.numar ?: 0) <= (s.emisa?.numar ?: Int.MAX_VALUE) }.takeIf { it >= 0 }?.let { neplatite.removeAt(it) }
             val platite = registru.operatiuni.filter { it.fel.esteIncasare && it.storneaza == null && !registru.esteStornata(it.id) && it.sursa?.startsWith("oblio:") != true }
             return neplatite.map { f ->
-                val o = platite.firstOrNull { it.document == f.document && it.suma <= f.rest!! && !f.areIncasare(it.data, it.suma) }
+                // Două rate egale în aceeași zi sunt două: cât factura are mai puține decât registrul, una e nemarcată.
+                val o = platite.firstOrNull { it.document == f.document && it.suma <= f.rest!! && f.incasari.orEmpty().count { i -> i.data == it.data && i.valoare == it.suma } < registru.incasariLaFel(f.document, it.data, it.suma) }
                 FacturaDeIncasat(f.id, f.serie, f.numar, f.client, f.emisa, f.scadenta, f.total!!, f.rest!!, f.moneda.ifEmpty { "RON" }, f.inSPV, f.link, o.takeIf { f.moneda in FacturaOblio.LEI })
             }.sortedWith(compareBy({ (it.scadenta ?: it.emisa)?.numar ?: 0 }, { it.id }))
         }

@@ -201,7 +201,7 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
             val rev = r.getInt("revizie")
             when {
                 dinCont == null -> { baza = 0; murdar = d.evidenta != null }
-                !murdar || d.evidenta == null || d.evidenta == dinCont -> { if (d.evidenta != dinCont) d.dinCont(dinCont); baza = rev; ultimaComuna = dinCont.ultimulId; trimisa = null; murdar = false }
+                !murdar || d.evidenta == null || d.evidenta == dinCont -> { if (d.evidenta != dinCont) { val veche = d.evidenta; d.dinCont(dinCont); veche?.let(d::desparteDocumentele)?.forEach { documenteDeTrimis -= it; documenteStiute -= it } }; baza = rev; ultimaComuna = dinCont.ultimulId; trimisa = null; murdar = false }
                 // Chiar varianta trimisă de aici, al cărei răspuns s-a pierdut: nu e a altui dispozitiv, deci doar continuăm de la ea.
                 trimisa != null && trimisa == amprenta(dinCont) -> { baza = rev; ultimaComuna = dinCont.ultimulId; trimisa = null }
                 else -> { conflict = dinCont; revizieConflict = rev; return false }
@@ -231,6 +231,7 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
     fun areDocument(id: Int) = inCont0?.let { id in it } ?: true
     /** Documentul e în cont, chiar dacă nu a coborât încă pe telefon. Cât nu știm, nu. */
     fun documentInCont(id: Int) = inCont0?.contains(id) == true
+    internal val documenteleDinCont get() = inCont0.orEmpty()
     /** Încă nu am aflat ce documente sunt în cont, deci nu se poate spune că unei plăți îi lipsește. */
     val documenteNestiute get() = pornit && token != null && inCont0 == null
     private suspend fun documente(d: Depozit) {
@@ -249,7 +250,8 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
                 documenteDeTrimis -= id; tineMinte()
             }
             for ((id, amprenta) in inCont) {
-                if (id !in ids) { if (!murdar) stergeDocument(id); continue }
+                // Un document fără operațiune, rămas după o copie restaurată în browser, se vede acolo la Copie de siguranță. Îl șterge omul, nu telefonul.
+                if (id !in ids) continue
                 val local = d.document(id)
                 if (id in documenteDeTrimis || (local != null && documenteStiute[id] == amprenta)) continue
                 if (local == null || sha(local.readBytes()) != amprenta) { val b = brut("GET", "/documente/$id", null); if (sha(b) != amprenta) continue; d.documentDinCont(b, id) }

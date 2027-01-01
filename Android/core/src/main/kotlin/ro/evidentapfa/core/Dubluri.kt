@@ -34,6 +34,9 @@ private val Operatiune.peFactura get() = valuta?.takeIf { it.eBuna }?.let { it.s
 /** Fără stornări și fără cele stornate. */
 internal val Registru.vii: List<Operatiune> get() { val s = operatiuni.mapNotNull { it.storneaza }.toSet(); return operatiuni.filter { it.storneaza == null && it.id !in s } }
 
+/** Câte încasări egale, din aceeași zi, are registrul pentru o factură. Cât factura are mai puține, una încă nu e trecută pe ea. */
+fun Registru.incasariLaFel(document: String, data: Zi, suma: Bani) = vii.count { it.fel.esteIncasare && it.document == document && it.data == data && it.suma == suma }
+
 /** Cea mai apropiată operațiune cu același număr; [fara] e cea care se modifică acum, iar [valuta], suma și moneda de pe o factură din străinătate. */
 fun Registru.dublura(plata: Boolean, document: String, nume: String, suma: Bani, data: Zi, fara: Int? = null, valuta: Pair<Bani, String>? = null): Dublura? {
     val d = cheie(document); val n = cheie(nume); if (d.none { it.isDigit() }) return null

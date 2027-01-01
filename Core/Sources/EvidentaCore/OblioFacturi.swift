@@ -34,7 +34,8 @@ public struct FacturaDeIncasat: Identifiable, Equatable, Hashable, Sendable {
         }
         let platite = registru.operatiuni.filter { $0.fel.esteIncasare && $0.storneaza == nil && !registru.esteStornata($0.id) && $0.sursa?.hasPrefix("oblio:") != true }
         return neplatite.map { f in
-            let o = !FacturaOblio.lei.contains(f.moneda) ? nil : platite.first { $0.document == f.document && $0.suma <= f.rest! && !f.areIncasare($0.data, $0.suma) }
+            // Două rate egale în aceeași zi sunt două: cât factura are mai puține decât registrul, una e nemarcată.
+            let o = !FacturaOblio.lei.contains(f.moneda) ? nil : platite.first { $0.document == f.document && $0.suma <= f.rest! && f.laFel($0.data, $0.suma) < registru.incasariLaFel(f.document, $0.data, $0.suma) }
             return FacturaDeIncasat(id: f.id, serie: f.serie, numar: f.numar, client: f.client, emisa: f.emisa, scadenta: f.scadenta, total: f.total!, rest: f.rest!, moneda: f.moneda.isEmpty ? "RON" : f.moneda,
                                     inSPV: f.inSPV, link: f.link, dinRegistru: o.map { .init(data: $0.data, suma: $0.suma, mod: $0.mod) })
         }.sorted { (($0.scadenta ?? $0.emisa)?.numar ?? 0, $0.id) < (($1.scadenta ?? $1.emisa)?.numar ?? 0, $1.id) }

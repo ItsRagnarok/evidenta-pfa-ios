@@ -67,6 +67,9 @@ class Lucru(val erori: Erori, private val scop: CoroutineScope) {
     LaunchedEffect(Unit) { l.citeste { try { ia(false) } catch (x: java.io.IOException) { if (d.filaFacturi != "plati") throw x; vechi = true } } }
     // Lista de alt fel se vede imediat, dar se și împrospătează: între timp poate a ieșit o chitanță sau o proformă.
     var tipLuat by remember { mutableStateOf(tip) }; LaunchedEffect(tip) { if (tip != tipLuat) { tipLuat = tip; if (d.facturare?.gata == true) l.citeste { d.iaEmise(tip) } } }
+    // Filtrele aleg din ce s-a încărcat. Pentru cele netrimise se iau și paginile mai vechi, până se văd toate cele numărate pe Acasă.
+    val venite = d.emise["factura"]; val maiSunt = filtru == "netrimise" && venite?.second != null && venite.first.size < 1_000 && d.netrimise.any { n -> n.id.startsWith("tc-") && venite.first.none { "tc-${it.id}" == n.id } }
+    LaunchedEffect(maiSunt, venite?.first?.size) { if (maiSunt) l.citeste { d.iaEmise("factura", true) } }
     val f = d.facturare; val gata = f?.gata == true; val fila = if (d.filaFacturi == "primite" && f != null && !f.anaf.disponibil) "emise" else d.filaFacturi
     var pentru by rememberSaveable { mutableIntStateOf(0) }
     val culege = rememberCulege(l.erori) { b -> d.evidenta?.registru?.cu(pentru)?.let { d.ataseaza(context, it, b) } }
@@ -107,7 +110,7 @@ private fun LazyListScope.emisele(nav: NavHostController, d: Depozit, f: Factura
         item { Filtre(filtru, listOf("" to "Toate", "deincasat" to "De încasat", "netrimise" to "Netrimise", "incasate" to "Încasate", "intarziate" to "Întârziate", "proforma" to "Proforme", "chitanta" to "Chitanțe"), alege) }
         val y = d.emise[tip]
         if (y == null) item { if (l.incarca) Roata() } else {
-            val v = y.first.filter { when (filtru) { "deincasat" -> it.tip == "factura" && it.rest > 0 && it.stare != "stornata"; "intarziate" -> it.stare == "intarziata"; "incasate" -> it.stare == "platita"; "netrimise" -> it.spv == false && it.anaf in setOf(null, "nok") && it.stare != "stornata"; else -> true } }
+            val v = y.first.filter { when (filtru) { "deincasat" -> it.tip == "factura" && it.rest > 0 && it.stare != "stornata"; "intarziate" -> it.stare == "intarziata"; "incasate" -> it.stare == "platita"; "netrimise" -> it.sePoateTrimite || d.netrimise.any { n -> n.id == "tc-${it.id}" }; else -> true } }
             if (v.isEmpty()) item { Gol(Icons.Outlined.Inbox, if (filtru.isNotEmpty() && tip == "factura") "Nicio factură aici" else if (tip == "factura") "Nicio factură încă" else if (tip == "proforma") "Nicio proformă încă" else "Nicio chitanță încă", if (filtru.isNotEmpty() && tip == "factura") "Alege alt filtru." else if (tip == "chitanta") "Chitanța se face din factura plătită în numerar." else "Apasă Nouă. Durează sub un minut.") }
             else cart { for (z in v) Rand(z.client, z.document + (if (z.tip == "storno") ", storno" else "") + (Zi.iso(z.emisa)?.let { ", ${scurta(it, d.azi)}" } ?: ""), Bani(z.total).text.replace("-", "−") + if (z.moneda == "RON") "" else " ${z.moneda}", sub2 = { Etichete { if (z.stare != "platita" || z.anaf != "ok" && z.spv != true) EtSpv(z); EtPlata(z, d.azi) } }) { nav.du("doc/${z.id}") } }
             if (y.second != null) item { ButonLat("Arată și cele mai vechi", Icons.Outlined.Add, activ = !l.incarca) { l.citeste { d.iaEmise(tip, true) } } }

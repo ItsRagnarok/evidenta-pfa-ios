@@ -124,7 +124,7 @@ class ClientOblio(private val trimite: suspend (CerereOblio) -> Raspuns = { c ->
         val f = cere("docs/invoice/list?" + Retea.formular("cif" to cif, "seriesName" to i.serie, "number" to i.numar, "draft" to "0", "canceled" to "0", "withCollects" to "1"), token = token, citeste = FacturaOblio::lista)
         suspend fun pune() = cere("docs/invoice/collect", Retea.formular(*i.campuri(cif).toTypedArray()), token, "PUT") { }
         when (i.verifica(f)) {
-            IncasareOblio.Verificare.dejaMarcata -> { val x = f.first { it.serie == i.serie && it.numar == i.numar && it.activa }; if (x.laFel(i.data, i.suma) <= stiute && (x.rest ?: Bani.zero) >= i.suma) pune() }
+            IncasareOblio.Verificare.dejaMarcata -> { val x = f.first { it.serie == i.serie && it.numar == i.numar && it.activa }; if (x.laFel(i.data, i.suma) <= stiute) { if ((x.rest ?: Bani.zero) < i.suma) throw RefuzOblio("Factura ${i.serie} ${i.numar} are deja altă încasare în Oblio."); pune() } }
             IncasareOblio.Verificare.platita -> throw RefuzOblio("Factura ${i.serie} ${i.numar} are deja altă încasare în Oblio.")
             IncasareOblio.Verificare.lipsa -> throw RefuzOblio("Nu mai găsesc factura ${i.serie} ${i.numar} în Oblio.")
             IncasareOblio.Verificare.sePoate -> pune()

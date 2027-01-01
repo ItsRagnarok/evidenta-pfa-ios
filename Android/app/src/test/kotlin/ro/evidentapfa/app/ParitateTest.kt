@@ -83,6 +83,7 @@ class ParitateTest {
         fun doc(): String { val j = JSONObject(Macheta.intreg(38)); j.put("total", total); j.put("rest", total - puse.sumOf { it.getLong("suma") }); j.put("incasari", org.json.JSONArray(puse)); return j.toString() }
         fun trece(c: ServerFals.Cerere): Pair<Int, Any> { val x = JSONObject(c.corp); if (puse.none { it.getString("data") == x.getString("data") && it.getLong("suma") == x.getLong("suma") && it.getString("document") == x.getString("document") }) puse += x; return 200 to doc() }
         s.raspunsuri["GET /facturi/f38"] = { 200 to doc() }; s.raspunsuri["POST /facturi/f38/incasare"] = ::trece
+        s.raspunsuri["POST /facturi/incasare"] = { c -> val x = JSONObject(c.corp); trece(ServerFals.Cerere(c.ruta, "", JSONObject().put("data", x.getString("data")).put("suma", x.getString("valoare").replace(".", "").toLong()).put("tip", x.getString("tip")).put("document", x.getString("document")).toString().encodeToByteArray(), null, null)) }
         s.raspunsuri["GET /facturi/lista"] = { 200 to """{"netrimise":[],"data":[{"id":"tc-f38","seriesName":"AM","number":"0038","issueDate":"2026-12-30","dueDate":"2027-01-15","total":"${total / 100}.00","currency":"RON","canceled":"0","draft":"0","client":{"name":"Atelier Brad SRL"},"collects":[${puse.joinToString(",") { """{"issueDate":"${it.getString("data")}","type":"x","number":"1","value":"${it.getLong("suma") / 100}.00"}""" }}]}]}""" }
         return { puse.toList() } }
     private fun deschide38() { apasa("Facturi"); r.onAllNodes(hasText("AM 0038, 30 dec", substring = true) and hasClickAction()).onFirst().performClick(); astept("Unde a ajuns") }
@@ -107,7 +108,59 @@ class ParitateTest {
         assertEquals("AM 0038", ops(d).last().document); assertEquals("OP 12", JSONObject(s.cereri.single { it.ruta == "POST /facturi/incasare" }.corp).getString("document"))
     }
 
+    /** A doua rată egală e în registru, dar nu a ajuns pe factură: se trece pe ea, nu se încasează încă o dată. */
+    @Test fun aDouaRataRamasaNumaiInRegistruAjungePeFactura() {
+        p(Zi(2026, 12, 3), "B 1", "Magazin SRL", 5_000); val puse = factura38(20_000); val d = arata(cuFacturi()); deschide38(); apasa("Trece încasarea"); astept("A plătit?"); scrie("Suma, lei", "100,00"); apasa("Trece încasarea"); r.waitUntil(15_000) { puse().size == 1 && !are("A plătit?") }
+        val doc = s.raspunsuri["GET /facturi/f38"]!!; s.raspunsuri["POST /facturi/f38/incasare"] = { s.pica("GET /facturi/f38", 502, "x"); 0 to "" }; apasa("Trece încasarea"); astept("A plătit?"); apasa("Trece încasarea"); astept("internetul a căzut înainte să aflu"); assertEquals(1, puse().size); assertEquals(2, ops(d).count { it.document == "AM 0038" })
+        s.raspunsuri["GET /facturi/f38"] = doc; assertEquals("știe care nu e pe factură", Bani(10_000), d.deIncasat.single().dinRegistru?.suma); assertEquals(Bani.zero, d.deIncasat.single().deLuat)
+        val z = d.deIncasat.single().dinRegistru!!.data; runBlocking { assertNull(d.marcheaza(listOf(IncasareOblio("AM", "0038", z, Bani(10_000), Mod.banca, "AM 0038")))) }; assertEquals(listOf("AM 0038", "AM 0038, plata 2"), puse().map { it.getString("document") }); assertTrue(d.deIncasat.isEmpty()); assertEquals(2, ops(d).count { it.document == "AM 0038" })
+        runBlocking { d.marcheaza(listOf(IncasareOblio("AM", "0038", z, Bani(10_000), Mod.banca, "AM 0038"))) }; assertEquals("nu se trece a treia oară", 2, puse().size)
+    }
+    /** Prima plată a ajuns pe factură, dar nu s-a aflat. Următoarea, din același ecran, e altă încasare, nu o schimbă pe prima. */
+    @Test fun urmatoareaRataNuOSchimbaPePrima() {
+        p(Zi(2026, 12, 3), "B 1", "Magazin SRL", 5_000); val puse = factura38(30_000); val d = arata(cuFacturi()); val doc = s.raspunsuri["GET /facturi/f38"]!!; val trece = s.raspunsuri["POST /facturi/f38/incasare"]!!; deschide38()
+        s.raspunsuri["POST /facturi/f38/incasare"] = { trece(it); s.pica("GET /facturi/f38", 502, "x"); 0 to "" }; apasa("Trece încasarea"); astept("A plătit?"); scrie("Suma, lei", "100,00"); apasa("Trece încasarea"); astept("internetul a căzut înainte să aflu"); apasa("OK"); s.raspunsuri["GET /facturi/f38"] = doc; s.raspunsuri["POST /facturi/f38/incasare"] = trece
+        apasa("Trece încasarea"); astept("Factura s-a schimbat între timp"); apasa("OK"); scrie("Suma, lei", "200,00"); apasa("Trece încasarea"); r.waitUntil(15_000) { puse().size == 2 }; r.waitUntil(15_000) { !are("A plătit?") }; assertEquals(listOf(10_000L, 20_000L), ops(d).filter { it.document == "AM 0038" }.map { it.suma.valoare })
+    }
+
+    /** La fel în Oblio: o cerere repetată nu se trece de două ori, dar a doua rată egală da, cât mai încape pe factură. */
+    @Test fun aDouaRataEgalaSeTreceSiInOblio() {
+        fun puse(stiute: Int, total: Int): Int { var n = 0; val c = ClientOblio { q -> if (q.metoda == "PUT") { n++; Raspuns(200, "{}") } else Raspuns(200, """{"data":[{"id":"1","seriesName":"MD","number":"0053","issueDate":"2026-12-20","total":"$total","currency":"RON","canceled":"0","draft":"0","client":{"name":"X"},"collects":[{"issueDate":"2026-12-31","type":"Ordin de plata","number":"1","value":"100"}]}]}""") }
+            runBlocking { c.incaseaza("t", "1", IncasareOblio("MD", "0053", Zi(2026, 12, 31), Bani(10_000), Mod.banca, "MD 0053"), stiute) }; return n }
+        assertEquals(listOf(0, 1), listOf(puse(0, 200), puse(1, 200))); assertThrows(RefuzOblio::class.java) { puse(1, 150) }
+    }
+
+    // ---- ce a ales omul
+
+    /** Ziua și categoria alese de om rămân, chiar dacă pe documentul pus după ele scrie altceva. */
+    @Test fun documentulNuSchimbaZiuaAleasa() {
+        p(Zi(2026, 12, 3), "B 1", "Magazin SRL", 5_000); CititorBon.bucati = { _, _ -> citeste("FACTURĂ HX-5001", "Furnizor Papetaria Exemplu SRL", "Emisă la 2026-12-10", "Total 121,00 RON") }; azi = Zi(2027, 1, 5)
+        val u = android.net.Uri.parse("content://test/factura"); val c = org.robolectric.Shadows.shadowOf(r.activity.contentResolver); val desen = android.graphics.Bitmap.createBitmap(40, 60, android.graphics.Bitmap.Config.ARGB_8888); val poza = java.io.ByteArrayOutputStream().also { desen.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray(); c.registerInputStreamSupplier(u) { poza.inputStream() }
+        val reg = object : ActivityResultRegistry() { @Suppress("UNCHECKED_CAST") override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) { dispatchResult(requestCode, u as O) } }; val prop = object : ActivityResultRegistryOwner { override val activityResultRegistry = reg }
+        val d = depozit(); r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d, LocalActivityResultRegistryOwner provides prop) { Radacina() } } }; r.waitForIdle(); apasa("Adaugă"); apasa("Plată")
+        r.onNode(hasText("Data plății", substring = true) and hasClickAction()).performClick(); r.waitForIdle(); r.onAllNodes(hasText("2 ianuarie 2027", substring = true) and hasClickAction()).onFirst().performClick(); apasa("Alege"); apasa("Pune bonul sau factura"); apasa("Din fișiere"); astept("Bon citit"); apasa("Salvează plata")
+        ops(d).last().let { assertEquals("HX-5001", it.document); assertEquals(Zi(2027, 1, 2), it.data) }
+    }
+    /** A doua rată a unei facturi, venită deja prin extras: după „E altă plată” se întreabă și de ea. */
+    @Test fun dupaAltaPlataSeVedeSiCeaDinExtras() {
+        p(Zi(2026, 11, 10), "FF 77", "Papetaria Exemplu SRL", 12_100); val b = p(Zi(2026, 12, 30), "Extras 12.2026", "Papetaria Exemplu SRL", 12_100, "banca:1"); val d = arata(depozit()); adauga("Plată", "FF 77", "Papetaria Exemplu SRL", "121,00"); apasa("Salvează plata"); astept("E aceeași factură?"); apasa("E altă plată"); astept("E plata din extras?"); assertEquals(2, ops(d).size)
+        apasa("Pune factura la ea"); astept("Se scade"); assertEquals(2, ops(d).size); assertEquals("FF 77", ops(d).single { it.id == b }.document); assertTrue("verificarea nu mai întreabă de cele două rate", d.probleme.none { it.fel == Problema.Fel.repetata || it.fel == Problema.Fel.dinExtras })
+    }
+    /** Aceeași factură în euro, pusă de două ori: suma în lei diferă după curs, dar documentul tot trece la cea care rămâne. */
+    @Test fun documentulFacturiiInEuroTreceLaCeaCareRamane() {
+        fun eu(z: Zi, lei: Long) = e.plata(z, "INV-118", "Exemplu Ireland", Bani(lei), Mod.banca, Categorie.software, origine = Origine.ue, valuta = Valuta(Bani(12_100), "EUR", 51_000)).let { (x, i) -> e = x; i }
+        val a = eu(Zi(2026, 12, 10), 61_710); val b = eu(Zi(2026, 12, 20), 61_650); val d = depozit(); d.documentDinCont("%PDF-inv".encodeToByteArray(), b); assertEquals(a, d.primesteDocumentul(b)); d.repara(Reparatie.Sterge(b)); assertEquals(a, ops(d).single().id); assertEquals("%PDF-inv", d.document(a)!!.readText())
+    }
+
     // ---- facturile netrimise și căutarea
+
+    /** Cele numărate pe Acasă se văd toate, și cea stornată, și cea de pe pagina a doua. */
+    @Test fun netrimiseleDeAiciSeVadToate() {
+        p(Zi(2026, 12, 3), "B 1", "Magazin SRL", 5_000); fun f(id: String, n: Int, stare: String, spv: Boolean, anaf: String?) = """{"id":"$id","tip":"factura","serie":"TC","numar":"%04d","document":"TC %04d","emisa":"2026-12-28","client":"Client $n SRL","total":70150,"rest":0,"stare":"$stare","spv":$spv,"anaf":${anaf?.let { "\"$it\"" }}}""".format(n, n)
+        s.da("GET /facturi?tip=factura", """{"facturi":[${f("v9", 9, "platita", true, "ok")},${f("v8", 8, "stornata", false, null)}],"dupa":"x|1"}"""); s.da("GET /facturi?tip=factura&dupa=x|1", """{"facturi":[${f("v7", 7, "platita", false, null)}],"dupa":null}""")
+        s.da("GET /facturi/lista", """{"data":[],"netrimise":[${listOf(8, 7).joinToString(",") { """{"id":"tc-v$it","seriesName":"TC","number":"000$it","issueDate":"2026-12-28","canceled":"0","draft":"0","client":{"name":"Client $it SRL"},"einvoiceStatus":{"code":-1,"text":"Netrimisă","sent":false}}""" }}]}""")
+        arata(cuFacturi()); r.onNodeWithText("Trimite 2 facturi în SPV").performScrollTo(); apasa("Trimite 2 facturi în SPV"); lista("TC 0008"); lista("TC 0007"); assertFalse(are("TC 0009"))
+    }
 
     @Test fun netrimiseleDinOblioSeVadSiPlatite() {
         e = Demo.evidenta; azi = Demo.azi; val o = OblioDemo(); val d = depozit(Macheta.cont(s), ClientOblio { q -> o.raspunde(q).let { x -> Raspuns(x.cod, x.text.replace("\"sent\":true", "\"sent\":false")) } }); s.da("GET /facturare", """{"gata":false}"""); runBlocking { d.puneContOblio(ContOblio("a", "cheie", FirmaOblio("1", "Demo"))); d.iaFacturare(); d.reiaProprii(); d.reiaFacturi() }; arata(d)

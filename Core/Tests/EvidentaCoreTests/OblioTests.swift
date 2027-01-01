@@ -142,6 +142,15 @@ final class FacturiOblioTests: XCTestCase {
         let i = IncasareOblio(serie: "AM", numar: "0014", data: Zi(2026, 12, 20), suma: .lei(5200), mod: .banca, document: "")
         XCTAssertEqual([i.verifica(inainte), i.verifica(dupa), i.verifica([]), i.verifica(try citeste(f(14, "x", "5200", c("2026-12-19", "1"))))], [.sePoate, .dejaMarcata, .lipsa, .platita])
     }
+    /// Două rate egale în aceeași zi: cât factura are una singură, cealaltă e de trecut pe ea, nu de încasat încă o dată.
+    func testDouaRateEgale() throws {
+        var e = gol; for _ in 1...2 { _ = try e.incasare(data: Zi(2026, 12, 20), document: "AM 0014", explicatie: "X", suma: .lei(100), mod: .banca) }
+        func cu(_ n: Int) throws -> [FacturaDeIncasat] { deIncasat(try citeste(f(14, "X", "300", "[" + Array(repeating: #"{"issueDate":"2026-12-20","type":"Ordin de plata","number":"1","value":100}"#, count: n).joined(separator: ",") + "]")), e) }
+        XCTAssertEqual(try (0...2).map { try cu($0)[0].dinRegistru?.suma }, [.lei(100), .lei(100), nil]); XCTAssertEqual(try (0...2).map { try cu($0)[0].deLuat }, [.lei(200), .lei(100), .lei(100)])
+        XCTAssertEqual(e.registru.incasariLaFel("AM 0014", Zi(2026, 12, 20), .lei(100)), 2); try e.storneaza(1, data: Zi(2026, 12, 21), motiv: "x"); XCTAssertNil(try cu(1)[0].dinRegistru)
+        // Cea adusă din Oblio e pe factură; cea scrisă de mână, la fel, încă nu.
+        var o = gol; _ = try o.incasare(data: Zi(2026, 12, 20), document: "AM 0014", explicatie: "X", suma: .lei(100), mod: .banca, sursa: "oblio:14:x"); _ = try o.incasare(data: Zi(2026, 12, 20), document: "AM 0014", explicatie: "X", suma: .lei(100), mod: .banca); e = o; XCTAssertNotNil(try cu(1)[0].dinRegistru)
+    }
     func testFacturaNoua() throws {
         var n = FacturaNoua(client: .init(nume: " Studio Nord ", cif: "RO12345674", nou: true), descriere: "Design, decembrie", suma: Bani(500_050), emisa: Zi(2026, 12, 30), scadenta: Zi(2027, 1, 14), serie: "AM", cheie: "k1")
         XCTAssertNil(n.lipsa)

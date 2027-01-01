@@ -44,11 +44,14 @@ class FacturareEcraneTest {
             gata
         }
     }
+    /** Cât ecranul dinainte încă se închide, atingerea nu face nimic: se apasă până se deschide cel cerut. */
+    private fun mergi(t: String, spre: String) = cuPoza { r.waitUntil("nu se deschide: $spre", 15_000) { r.waitForIdle(); val gata = r.onAllNodes(hasText(spre, substring = true)).fetchSemanticsNodes().isNotEmpty(); if (!gata) runCatching { val m = hasText(t) and hasClickAction() and isEnabled(); la(m); r.onAllNodes(m).onFirst().performClick() }; gata } }
     private fun simbol(t: String) { r.waitUntil("nu apare butonul: $t", 15_000) { r.onAllNodes(hasContentDescription(t) and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }; r.onAllNodes(hasContentDescription(t) and hasClickAction()).onLast().performClick() }
     private fun da(t: String) { r.waitForIdle(); r.onAllNodes(hasText(t) and hasClickAction()).onLast().performClick() }
     private fun scrie(c: String, t: String) { val m = hasSetTextAction() and hasText(c); la(m); r.onAllNodes(m).onFirst().performTextReplacement(t) }
 
     @Test fun deLaSetariLaStorno() {
+        Macheta.desenPDF()
         val c = Cont(null, server); runBlocking { c.trimiteCod("facturi.android@exemplu.ro"); c.intra("facturi.android@exemplu.ro", org.json.JSONObject(URL("$server/test/email").readText()).getString("subject").take(6), false) }
         val d = Depozit(Evidenta(nume = "Marin Ana PFA", profil = Profil(Forma.pfa, Regim.real)), Zi.azi(), null, null, c)
         r.setContent { Tema { CompositionLocalProvider(LocalDepozit provides d) { Radacina() } } }
@@ -57,7 +60,7 @@ class FacturareEcraneTest {
         apasa("Țin și stocul"); apasa("Gata, pot factura"); astept("Nicio factură încă")
         simbol("Clienți, produse și setări"); apasa("Cum arată factura"); apasa("Modern"); simbol("Culoarea turcoaz"); poza("52-facturare-aspect"); apasa("Salvează"); astept("La fiecare factură"); assertEquals("modern" to "#0f766e", runBlocking { Facturare.dinJson(c.api("GET", "/facturare")) }.let { it.model to it.culoare })
         // Un produs cu stoc
-        apasa("Produse și stoc"); astept("Niciun produs"); simbol("Adaugă un produs"); scrie("Nume", "Cană pictată"); scrie("Preț, lei", "45"); apasa("Are stoc"); apasa("Salvează"); astept("0 buc în stoc"); apasa("Cană pictată"); simbol("A intrat"); astept("Ce a intrat"); scrie("Câte", "10"); da("Adaugă în stoc"); astept("+10"); astept("10 buc"); poza("53-produs"); simbol("Înapoi"); astept("10 buc în stoc"); inapoi("Emise")
+        mergi("Produse și stoc", "Niciun produs"); simbol("Adaugă un produs"); scrie("Nume", "Cană pictată"); scrie("Preț, lei", "45"); apasa("Are stoc"); apasa("Salvează"); astept("0 buc în stoc"); apasa("Cană pictată"); simbol("A intrat"); astept("Ce a intrat"); scrie("Câte", "10"); da("Adaugă în stoc"); astept("+10"); astept("10 buc"); poza("53-produs"); simbol("Înapoi"); astept("10 buc în stoc"); inapoi("Emise")
         // Factura
         apasa("Nouă"); astept("Nume sau CUI"); scrie("Nume sau CUI", "10000008"); apasa("Ia datele de la ANAF"); astept("EXEMPLU SRL"); apasa("Ce facturezi"); astept("Produs sau serviciu"); da("Cană pictată"); scrie("Cantitate", "3"); poza("54-rand"); da("Gata"); astept("3 buc × 45,00"); astept("135,00 lei"); poza("54-factura-noua"); apasa("Emite"); astept("Emiți factura TC 0014?"); da("Emite"); astept("Factura TC 0014"); astept("135,00 lei"); poza("55-factura-emisa")
         apasa("Trimite PDF-ul"); astept("WhatsApp sau altundeva"); da("Deschide PDF"); r.waitUntil(15_000) { File(ApplicationProvider.getApplicationContext<Context>().cacheDir, "exporturi/TC-0014.pdf").let { it.exists() && it.readBytes().estePDF } }

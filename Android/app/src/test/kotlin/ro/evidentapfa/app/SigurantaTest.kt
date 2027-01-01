@@ -76,9 +76,10 @@ class SigurantaTest {
         runBlocking { val j = launch(Dispatchers.IO) { d.cont.sincronizeaza(d) }; withContext(Dispatchers.IO) { aPlecat.await(10, TimeUnit.SECONDS) }; d.cont.iesi { d.golesteTelefonul(ctx) }; daDrumul.countDown(); j.join() }
         assertNull(d.evidenta); assertFalse(registru.exists()); assertFalse(proprietar.exists())
     }
-    @Test fun documentulOrfanSeStergeCuBaza() {
-        val d = intrat(); s.da("GET /documente", """{"documente":[{"id":9,"amprenta":"x"}]}"""); s.raspunsuri["DELETE /documente/9"] = { 409 to """{"eroare":"Registrul s-a schimbat."}""" }; runBlocking { d.cont.sincronizeaza(d) }
-        assertEquals("baza=1", s.cereri.last { it.ruta == "DELETE /documente/9" }.query); assertEquals("un refuz nu strică sincronizarea", Cont.Sincron.salvat, d.cont.sincron)
+    /** Documentul fără operațiune rămâne în cont până îl șterge omul. Cel șters aici pleacă doar dacă registrul din cont e cel știut. */
+    @Test fun documentulStersPleacaCuBaza() {
+        val d = intrat(); s.da("GET /documente", """{"documente":[{"id":9,"amprenta":"x"}]}"""); s.raspunsuri["DELETE /documente/9"] = { 409 to """{"eroare":"Registrul s-a schimbat."}""" }; runBlocking { d.cont.sincronizeaza(d) }; assertTrue(s.cereri.none { it.ruta == "DELETE /documente/9" }); assertEquals(Cont.Sincron.salvat, d.cont.sincron)
+        d.cont.documentSchimbat(9); runBlocking { d.cont.sincronizeaza(d) }; assertEquals("baza=1", s.cereri.last { it.ruta == "DELETE /documente/9" }.query); assertTrue("un refuz se mai încearcă", d.cont.nesalvat); s.da("DELETE /documente/9", "{}"); runBlocking { d.cont.sincronizeaza(d) }; assertFalse(d.cont.nesalvat); assertEquals(Cont.Sincron.salvat, d.cont.sincron)
     }
     @Test fun fisiereleTemporareSeSterg() {
         val f = listOf("exporturi/TC-1.pdf", "camera/bon.jpg", "citit123.pdf").map { File(ctx.cacheDir, it).apply { parentFile!!.mkdirs(); writeText("secret") } }; val alta = File(ctx.cacheDir, "altceva.txt").apply { writeText("x") }
