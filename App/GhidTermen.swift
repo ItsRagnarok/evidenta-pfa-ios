@@ -35,7 +35,7 @@ struct GhidTermen: View {
         case .inventar: "Scrii ce are activitatea ta la 31 decembrie: bani, bunuri, facturi neîncasate și neplătite. Semnezi documentul și îl păstrezi. Nu se trimite la ANAF."
         case .evidentaFiscala: "Un tabel cu totalul veniturilor și al cheltuielilor pe an. Aplicația îl face singură. Îl păstrezi, nu se trimite la ANAF."
         case .d212: "Declari cât ai câștigat și plătești impozitul, CAS și CASS. Se depune gratuit, online, din contul tău SPV."
-        case .d301: "Declari și plătești TVA pentru serviciile cumpărate din străinătate în \(luna)."
+        case .d301: "În \(luna) ai cumpărat servicii de la firme din străinătate. TVA-ul românesc pentru ele îl plătești tu, la ANAF, chiar dacă nu ești plătitor de TVA."
         case .d390: "Raportezi firmele din UE de la care ai cumpărat servicii în \(luna). Nu plătești nimic pentru ea, merge împreună cu D301."
         case .d204: "Declari venitul întreprinderii familiale sau al asocierii și cum se împarte între membri."
         }
