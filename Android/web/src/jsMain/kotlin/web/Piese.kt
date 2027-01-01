@@ -124,7 +124,7 @@ object Export {
         fun x(z: Zi) = z.iso.replace("-", "")
         fun c(s: String) = s.replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;")
         val alarma = { t: String, s: String -> listOf("BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:${c(s)}", "TRIGGER:-$t", "END:VALARM") }
-        descarca("termene-tincont.ics", "text/calendar", (listOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TinCont//RO") + l.flatMap { t ->
+        descarca("termene-tincont.ics", "text/calendar", (listOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TinCont//RO") + l.filter { it.data >= S.azi }.flatMap { t ->
             listOf("BEGIN:VEVENT", "UID:${t.cheie}@tincont", "DTSTAMP:${x(S.azi)}T000000Z", "DTSTART;VALUE=DATE:${x(t.data)}", "DTEND;VALUE=DATE:${x(t.data.plus(1))}", "SUMMARY:${c("ȚinCont: ${t.fel.titlu}")}", "DESCRIPTION:${c(t.fel.detaliu)}") + alarma("P6DT15H", t.fel.titlu) + alarma("PT15H", t.fel.titlu) + "END:VEVENT"
         } + "END:VCALENDAR").joinToString("\r\n") + "\r\n")
     }

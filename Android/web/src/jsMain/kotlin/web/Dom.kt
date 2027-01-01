@@ -18,9 +18,13 @@ class Nod(val tip: String, val cheie: String?) {
     var el: Node? = null
 }
 
+/** Cuvintele cu cratimă care, rupte la capăt de rând, se citesc greșit. Doar la afișare: în email, în linkuri și la copiere rămâne cratima obișnuită. */
+private val CU_CRATIMA = listOf("e-guvernare.ro", "deschide-l", "IBAN-ul")
+private val String.nerupt get() = if ('-' !in this) this else CU_CRATIMA.fold(this) { s, x -> s.replace(x, x.replace('-', '\u2011')) }
+
 @DslMarker annotation class Descriere
 @Descriere class Fel(val nod: Nod) {
-    operator fun String.unaryPlus() { nod.copii += this }
+    operator fun String.unaryPlus() { nod.copii += nerupt }
     fun e(tip: String, clasa: String? = null, vararg a: Pair<String, String?>, cheie: String? = null, f: Fel.() -> Unit = {}): Nod {
         val n = Nod(tip, cheie)
         if (clasa != null) n.atribute["class"] = clasa

@@ -16,7 +16,7 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
   const but = (p, n) => p.getByRole("button", { name: n, exact: true });
   const adauga = async (p, x) => {
     await p.goto(U + "/app/#/adauga/0"); if (x.plata) await p.getByRole("radio", { name: "Plată" }).click();
-    await camp(p, "Suma, lei").fill(x.suma); await camp(p, "Factură sau bon").fill(x.doc); await camp(p, x.plata ? "Furnizor" : "Client").fill(x.nume);
+    await camp(p, "Suma, lei").fill(x.suma); await camp(p, "Număr").fill(x.doc); await camp(p, x.plata ? "Furnizor" : "Client").fill(x.nume);
     if (x.data) await camp(p, "Data").fill(x.data); if (x.categorie) await camp(p, "Categorie").selectOption({ label: x.categorie });
     await p.getByRole("button", { name: /^Salvează (plata|încasarea)$/ }).click(); await p.getByText(x.nume).first().waitFor();
   };
@@ -47,14 +47,14 @@ const poza = (p, n, toata = false) => p.screenshot({ path: `${P}/${n}.png`, full
   const api = async (m, c, t, x) => { const r = await fetch(U + "/api" + c, { method: m, headers: t ? { Authorization: "Bearer " + t } : {}, body: x && JSON.stringify(x) }); return r.json(); };
   const tel = (await api("POST", "/google", null, { bilet: await (await fetch(U + "/test/bilet?email=ana@gmail.com")).text() })).token;
   const telefon = async (nume, id) => { const v = await api("GET", "/evidenta", tel), e = JSON.parse(v.date), o = structuredClone(e.registru.operatiuni[0]); Object.assign(o, { id, document: "TEL " + id, explicatie: nume, suma: { valoare: 100000 } }); e.registru.operatiuni.push(o); const r = await api("PUT", "/evidenta", tel, { baza: v.revizie, date: JSON.stringify(e) }); assert(r.revizie, JSON.stringify(r)); };
-  await p.goto(U + "/app/#/adauga/0"); await camp(p, "Suma, lei").fill("200"); await camp(p, "Factură sau bon").fill("AM 2"); await camp(p, "Client").fill("Din browser"); await camp(p, "Data").fill("2026-10-20");
+  await p.goto(U + "/app/#/adauga/0"); await camp(p, "Suma, lei").fill("200"); await camp(p, "Număr").fill("AM 2"); await camp(p, "Client").fill("Din browser"); await camp(p, "Data").fill("2026-10-20");
   await telefon("De pe telefon", 3); await but(p, "Salvează încasarea").click(); await p.getByText("Din browser").first().waitFor(); assert(await p.getByText("De pe telefon").first().isVisible(), "ce s-a adăugat pe telefon rămâne");
   const dupa = JSON.parse((await api("GET", "/evidenta", tel)).date).registru.operatiuni; assert.deepEqual(dupa.map((o) => o.id).sort(), [1, 2, 3, 4]); console.log("telefon și browser în același timp: nimic pierdut");
 
   // Facturi: PDF cu text, apoi poză citită cu OCR.
   const f = await nou(); await f.setContent(`<body style="font:18px Arial;padding:30px;background:#fff"><h2>FACTURA seria HX nr. 4471</h2><p>Furnizor: Hartie Exact SRL</p><p>CIF: RO12345674</p><p>Data emiterii: 12.10.2026</p><table width=100%><tr><td>Rechizite</td><td align=right>1.000,00</td></tr><tr><td>TVA 21%</td><td align=right>210,00</td></tr><tr><td><b>TOTAL DE PLATA</b></td><td align=right><b>1.210,00 lei</b></td></tr></table></body>`);
   const pdf = await f.pdf(), png = await f.screenshot(); await f.context().close();
-  const citit = async (fisier) => { await p.goto(U + "/app/#/registru"); await p.goto(U + "/app/#/adauga/0"); await p.getByRole("radio", { name: "Plată" }).click(); const t = Date.now(); await p.locator("input[type=file]").first().setInputFiles(fisier); await p.getByText(/Document atașat/).waitFor({ timeout: 45000 }); const r = [await camp(p, "Suma, lei").inputValue(), await camp(p, "Data").inputValue(), await camp(p, "Factură sau bon").inputValue(), await camp(p, "Furnizor").inputValue()]; console.log(fisier.name, (Date.now() - t) / 1000 + " s", r); return r; };
+  const citit = async (fisier) => { await p.goto(U + "/app/#/registru"); await p.goto(U + "/app/#/adauga/0"); await p.getByRole("radio", { name: "Plată" }).click(); const t = Date.now(); await p.locator("input[type=file]").first().setInputFiles(fisier); await p.getByText(/Document atașat/).waitFor({ timeout: 45000 }); const r = [await camp(p, "Suma, lei").inputValue(), await camp(p, "Data").inputValue(), await camp(p, "Număr").inputValue(), await camp(p, "Furnizor").inputValue()]; console.log(fisier.name, (Date.now() - t) / 1000 + " s", r); return r; };
   const r1 = await citit({ name: "factura.pdf", mimeType: "application/pdf", buffer: pdf }); assert.equal(r1[0], "1.210,00"); assert.equal(r1[1], "2026-10-12"); assert(/4471/.test(r1[2]) && r1[3] === "Hartie Exact SRL"); await poza(p, "06-document");
   await but(p, "Salvează plata").click(); await p.getByRole("button", { name: /^Hartie Exact SRL/ }).click(); await p.getByRole("button", { name: "Vezi documentul" }).waitFor(); assert.equal((await api("GET", "/documente", tel)).documente.length, 1);
   const [fila] = await Promise.all([p.context().waitForEvent("page"), p.getByRole("button", { name: "Vezi documentul" }).click()]); await fila.waitForURL(/^blob:/).catch(() => {}); await fila.close();

@@ -54,7 +54,7 @@ class TaxeEcran : Ecran() {
     // ---- pe telefon
     override fun Fel.continut() {
         val e = S.evidenta!!; val an = S.an; val s = e.situatie(an); val t = e.taxe(an); val r = ReguliFiscale.pentru(an)
-        fun Fel.termene() { rt("Termene", termeneViitoare(e).filter { it.fel != Termen.Fel.evidentaFiscala && !e.esteGata(it) }.minByOrNull { it.data.numar }?.let { "Urmează ${it.fel.titlu.let { n -> if (n[1].isDigit()) n else n.replaceFirstChar { c -> c.lowercase() } }}, ${scurta(it.data)}" } ?: "Totul e făcut", href = "termene", simbol = "event_available", fel = "o", sageata = true) }
+        fun Fel.termene() { rt("Termene", termeneNefacute(e).firstOrNull()?.let { "${if (it.data < S.azi) "Termen trecut:" else "Urmează"} ${it.fel.titlu.let { n -> if (n[1].isDigit()) n else n.replaceFirstChar { c -> c.lowercase() } }}, ${scurta(it.data)}" } ?: "Totul e făcut", href = "termene", simbol = "event_available", fel = "o", sageata = true) }
         if (t == null || r == null) { cart { if (r == null) gol("percent", "Nu avem regulile pentru $an", "Apar aici după ce se publică.") else { gol("percent", "Lipsește norma pe $an", "Adaug-o din Setări."); div("mijloc") { bt("Scrie norma", "edit", "p", "activitate") } } }; cart { termene() }; return }
         val salarii = if (t.bazaCAS == r.salarii(24)) 24 else 12; val la100 = if (s.venitBrut > Bani.zero) kotlin.math.round(t.total.valoare * 100.0 / s.venitBrut.valoare).toInt() else 0; val cass = t.cass + t.diferentaCASS
         e("section", "taxe4") {
@@ -77,7 +77,7 @@ class DeclaratieEcran(private val an: Int) : Ecran() {
     // ---- pe calculator
     override val sub get() = "Ține fereastra lângă SPV și apasă pe o valoare ca să o copiezi."
     private var copiat: String? = null
-    private val termen get() = termeneViitoare(S.evidenta!!).firstOrNull { it.fel == Termen.Fel.d212 && it.anulVenitului == an }
+    private val termen get() = S.evidenta!!.termeneDeAratat(S.azi).firstOrNull { it.fel == Termen.Fel.d212 && it.anulVenitului == an }
     override fun Fel.actiuniPc() { bt("Tipărește", "picture_as_pdf") { window.print() }; termen?.let { x -> val g = S.evidenta!!.esteGata(x); bt(if (g) "Depusă" else "Am depus-o", "check", if (g) "s" else "p") { S.fa { S.schimba { it.bifeaza(x, !g) } } } } }
     override fun Fel.continutPc() {
         val e = S.evidenta!!; val t = e.taxe(an) ?: run { cart { gol("percent", "Nu avem încă sumele pe $an", "Verifică norma în Setări.") }; return }; val s = e.situatie(an); val real = e.profil.regim == Regim.real
@@ -115,7 +115,7 @@ class TermeneEcran : Ecran() {
     // ---- pe calculator
     override val sub get() = "Doar ce ți se aplică ție."
     override fun Fel.continutPc() {
-        val e = S.evidenta!!; val toate = termeneViitoare(e); val (gata, urmeaza) = toate.partition { e.esteGata(it) }
+        val e = S.evidenta!!; val toate = e.termeneDeAratat(S.azi); val (gata, urmeaza) = toate.partition { e.esteGata(it) }
         class R(val cheie: String, val nume: String, val detaliu: String, val data: Zi, val ruta: String)
         val l = (urmeaza.map { R(it.cheie, it.fel.titlu, e.detaliuTVA(it) ?: it.fel.detaliu, it.data, "termen/${it.cheie}") } + S.netrimise.map { R("f${it.id}", "${it.document} în e-Factura", it.client, it.termen, if (it.id.startsWith("tc-")) "doc/${it.id.removePrefix("tc-")}" else "factura/${it.id}") }).sortedBy { it.data.numar }
         doua2("lat-mic", {
@@ -133,9 +133,9 @@ class TermeneEcran : Ecran() {
     } }
 
     override val inapoi get() = if (pc) null else "acasa"
-    override fun Fel.actiuni() { ib("event", "Pune termenele în calendar") { val e = S.evidenta!!; Export.calendar(termeneViitoare(e).filter { !e.esteGata(it) }) } }
+    override fun Fel.actiuni() { ib("event", "Pune termenele în calendar") { val e = S.evidenta!!; Export.calendar(e.termeneDeAratat(S.azi).filter { !e.esteGata(it) }) } }
     override fun Fel.continut() {
-        val e = S.evidenta!!; val (gata, urmeaza) = termeneViitoare(e).partition { e.esteGata(it) }
+        val e = S.evidenta!!; val (gata, urmeaza) = e.termeneDeAratat(S.azi).partition { e.esteGata(it) }
         class R(val cheie: String, val nume: String, val detaliu: String, val data: Zi, val ruta: String)
         val l = (urmeaza.map { R(it.cheie, it.fel.titlu, e.detaliuTVA(it) ?: it.fel.detaliu, it.data, "termen/${it.cheie}") } + S.netrimise.map { R("f${it.id}", "${it.document} în e-Factura", it.client, it.termen, if (it.id.startsWith("tc-")) "doc/${it.id.removePrefix("tc-")}" else "factura/${it.id}") }).sortedBy { it.data.numar }
         val sfarsit = S.azi.let { val m = it.an * 12 + it.luna; Zi(m / 12, m % 12 + 1, Zi.zileInLuna(m / 12, m % 12 + 1)) }
@@ -151,7 +151,8 @@ class TermeneEcran : Ecran() {
 
 /** Un termen, explicat: ce faci, unde, cu ce sume. */
 class GhidTermen(private val cheie: String) : Ecran() {
-    private val t get() = termeneViitoare(S.evidenta!!).firstOrNull { it.cheie == cheie }
+    /** Nu din lista de arătat: o declarație cu termenul trecut iese din ea când o bifezi, dar ecranul rămâne. */
+    private val t get() = S.evidenta!!.let { it.termene(S.azi.an - 1) + it.termene(S.azi.an) }.firstOrNull { it.cheie == cheie }
     /** D301 și D390 au ecranul lor: suma, căsuțele de copiat, pașii. */
     private val tva = t?.takeIf { it.fel == Termen.Fel.d301 || it.fel == Termen.Fel.d390 }?.let(::FormularTVA)
     override val titlu get() = t?.let { if (pc) it.fel.titlu else it.fel.scurt } ?: "Termen"
@@ -233,6 +234,7 @@ class SubiectEcran(id: String) : Ecran() {
         div("cap6") { e("span", "patrat plin3") { simbol(s.simbolul) }; t("h2", null, s.titlu); t("p", null, s.cand) }
         e("ol", "pasi4") { for (x in s.pasi) t("li", null, x) }; s.atentie?.let { div("atent") { simbol("warning"); t("span", null, it) } }
         legaturi(s.linkuri).let { l -> if (l.isNotEmpty()) cart { for ((n, h, i) in l) rt(n, href = h, simbol = i, sageata = true) } }
+        s.linkuri.mapNotNull { it.formular }.let { l -> if (l.isNotEmpty()) trimiteEmail(s.titlu, (listOf(s.titlu, "") + s.pasi.mapIndexed { i, x -> "${i + 1}. $x" } + listOfNotNull(s.atentie) + "" + l.map { "Formularul $it: ${formularANAF(it)}" }).joinToString("\n")) }
         nota("Sursa: ${s.sursa}.")
     }
 }

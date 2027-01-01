@@ -8,9 +8,11 @@ import ro.evidentapfa.core.*
 private external fun encodeURIComponent(s: String): String
 /** Formularul de la ANAF, ca descărcare. Serverul găsește versiunea de acum. */
 fun formularANAF(n: String) = "${window.location.origin}/api/formular/$n"
-private val LinkGhid.formular get() = Regex("/Declaratii_R/(\\d{3})\\.html$").find(adresa)?.groupValues?.get(1)
+val LinkGhid.formular get() = Regex("/Declaratii_R/(\\d{3})\\.html$").find(adresa)?.groupValues?.get(1)
 /** Legăturile din explicații: titlu, adresă, simbol. Formularele se deschid doar pe calculator, deci pe telefon lipsesc. */
 fun legaturi(l: List<LinkGhid>) = l.mapNotNull { x -> val n = x.formular; if (n == null) Triple(x.titlu, x.adresa, "open_in_new") else if (pc) Triple("Descarcă formularul $n", formularANAF(n), "download") else null }
+/** Formularele se completează pe calculator, deci de pe telefon omul își trimite acolo pașii și linkurile. */
+fun Fel.trimiteEmail(subiect: String, text: String) = bt("Trimite-mi pe email", "send", "p", "mailto:${encodeURIComponent(S.cont!!.email)}?subject=${encodeURIComponent(subiect)}&body=${encodeURIComponent(text.replace("\n", "\r\n"))}")
 
 /** Un rând care se deschide la apăsare. */
 fun Fel.plia(titlu: String, sub: String? = null, suma: String? = null, deschis: Boolean = false, simbol: String? = null, cheie: String? = null, f: Fel.() -> Unit) = e("details", "plia", "open" to if (deschis) "" else null, cheie = cheie) {
@@ -49,8 +51,9 @@ class FormularTVA(private val t: Termen) {
 
     /** Pe telefon omul își trimite totul pe calculator; pe calculator ia direct formularul. */
     fun Fel.pasii(x: FisaTVA) = cart("Cum depui", "depui", dreapta = { et("${pasiFacuti(t.cheie, x.pasi.size)} din ${x.pasi.size}", "b") }) { pasiBifati(t.cheie, x.pasi.map { it.titlu }, x.pasi.map { it.detaliu })
+        if (!pc && x.formular == "301") rt("Coduri IBAN", "Contul de TVA al trezoreriei tale", href = TexteTVA.CODURI_IBAN, simbol = "account_balance", sageata = true)
         div("butoane2") {
-            if (!pc) bt("Trimite-mi pe email", "send", "p", "mailto:${encodeURIComponent(S.cont!!.email)}?subject=${encodeURIComponent(x.subiect)}&body=${encodeURIComponent(x.rezumat(::formularANAF).replace("\n", "\r\n"))}")
+            if (!pc) trimiteEmail(x.subiect, x.rezumat(::formularANAF))
             else { bt("Descarcă formularul ${x.formular}", "download", "p", formularANAF(x.formular)); bt("e-guvernare.ro", "open_in_new", "s", TexteTVA.GUVERNARE); if (x.formular == "301") bt("Coduri IBAN", "open_in_new", "s", TexteTVA.CODURI_IBAN) }
         } }
 
