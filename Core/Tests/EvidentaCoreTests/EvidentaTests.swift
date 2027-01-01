@@ -11,9 +11,14 @@ final class EvidentaTests: XCTestCase {
     func testPraguriSiIncasari() throws {
         func cu(_ net: Int64, pensionar: Bool = false, an: Int = 2026) throws -> Evidenta { var e = Evidenta(nume: "Test", profil: .init(forma: .pfa, regim: .real)); e.persoana.pensionar = pensionar; try e.incasare(data: Zi(an, 3, 2), document: "F1", explicatie: "", suma: Bani(net), mod: .banca); return e }
         func p(_ net: Int64, pensionar: Bool = false) throws -> [String] { try cu(net, pensionar: pensionar).praguriTaxe(an: 2026).map { "\($0.titlu) \($0.procent)" } }
-        XCTAssertEqual(try p(1_712_741), ["Prag CAS 35%", "Prag CASS minimă 70%"]); XCTAssertEqual(try p(4_859_999), ["Prag CAS 99%", "Plafon CASS 16%"]); XCTAssertEqual(try p(4_860_000), ["Al doilea prag CAS 50%", "Plafon CASS 16%"])
-        XCTAssertEqual(try p(9_720_000), ["Al doilea prag CAS 100%", "Plafon CASS 33%"]); XCTAssertEqual(try p(30_000_000), ["Al doilea prag CAS 100%", "Plafon CASS 100%"]); XCTAssertEqual(try p(1_000_000, pensionar: true), ["Prag CASS minimă 41%"])
-        XCTAssertEqual(try cu(1_712_741).praguriTaxe(an: 2026).map(\.detaliu), ["17.127 din 48.600 lei câștig net. De acolo plătești pensie, 12.150 lei pe an.", "17.127 din 24.300 lei câștig net. CASS o plătești de la primul leu. Sub prag completezi până la 2.430 lei."])
+        XCTAssertEqual(try p(1_712_741), ["Pensie, CAS 35%", "Sănătate, CASS 70%"]); XCTAssertEqual(try p(4_859_999), ["Pensie, CAS 99%", "Sănătate, CASS 16%"]); XCTAssertEqual(try p(4_860_000), ["Pensie, CAS 50%", "Sănătate, CASS 16%"])
+        XCTAssertEqual(try p(9_720_000), ["Pensie, CAS 100%", "Sănătate, CASS 33%"]); XCTAssertEqual(try p(30_000_000), ["Pensie, CAS 100%", "Sănătate, CASS 100%"]); XCTAssertEqual(try p(1_000_000, pensionar: true), ["Sănătate, CASS 3%"])
+        XCTAssertEqual(try cu(1_712_741).praguriTaxe(an: 2026).map(\.detaliu), ["Nu plătești acum. Ai câștigat net 17.127 lei. De la 48.600 lei plătești 12.150 lei pe an.", "Plătești minimul, 2.430 lei pe an. Ai câștigat net 17.127 lei. Crește abia după 24.300 lei."])
+        // Cu salariu destul de mare în an, rămân doar cei 10%, fără completare.
+        var cuSalariu = try cu(1_712_741); cuSalariu.persoana.salarii = .lei(24_300); let s = cuSalariu.praguriTaxe(an: 2026)[1].detaliu
+        XCTAssertTrue(s.hasPrefix("Plătești 10% din câștig: 1.713 lei."), s)
+        XCTAssertEqual(try cu(4_860_000).praguriTaxe(an: 2026).map(\.detaliu), ["Plătești 12.150 lei pe an. Ai câștigat net 48.600 lei. De la 97.200 lei plătești 24.300 lei.", "Plătești 10% din câștig: 4.860 lei. Nu mai crește după 291.600 lei."])
+        XCTAssertEqual(try cu(30_000_000).praguriTaxe(an: 2026).map(\.detaliu), ["Plătești 24.300 lei pe an. Nu mai crește, oricât câștigi.", "Plătești 29.160 lei pe an. Nu mai crește, oricât câștigi."])
         var e = try cu(10_000, an: 2025); XCTAssertEqual(e.textIncasari(an: 2025), "Taxele sunt o estimare."); try e.incasare(data: Zi(2026, 5, 5), document: "B", explicatie: "", suma: .lei(250), mod: .banca)
         XCTAssertEqual(e.incasatTotal, .lei(350)); XCTAssertEqual(e.textIncasari(an: 2026), "Toți anii la un loc: 350,00 lei încasați. Taxele sunt o estimare.")
     }
@@ -21,7 +26,7 @@ final class EvidentaTests: XCTestCase {
     func testPragulDeTVAEPeAn() throws {
         var e = Evidenta(nume: "Ana PFA", profil: Profil(forma: .pfa, regim: .real))
         try e.incasare(data: Zi(2026, 12, 31), document: "A", explicatie: "x", suma: Bani(39_499_999), mod: .banca); try e.incasare(data: Zi(2027, 1, 1), document: "B", explicatie: "x", suma: .lei(3_950), mod: .banca)
-        XCTAssertEqual([2026, 2027, 2028].map { e.pragTVA(an: $0).procent }, ["99%", "1%", "0%"]); XCTAssertTrue(e.pragTVA(an: 2027).detaliu.hasPrefix("3.950 din 395.000 lei încasați în 2027."))
+        XCTAssertEqual([2026, 2027, 2028].map { e.pragTVA(an: $0).procent }, ["99%", "1%", "0%"]); XCTAssertTrue(e.pragTVA(an: 2027).detaliu.hasPrefix("Nu plătești TVA. Ai încasat 3.950 lei în 2027."))
     }
     /// La 1 ianuarie, anul încheiat rămâne la o apăsare distanță.
     func testAniiDeAles() throws {

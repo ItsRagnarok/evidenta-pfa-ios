@@ -25,16 +25,20 @@ class EvidentaTest {
     }
     @Test fun praguriSiIncasari() {
         fun p(net: String, e: Evidenta = gol) = e.venit(Zi(2026, 3, 2), "F1", Bani.citeste(net)!!).praguriTaxe(2026).map { "${it.titlu} ${it.procent}" }
-        assertEquals(listOf("Prag CAS 35%", "Prag CASS minimă 70%"), p("17127,41")); assertEquals(listOf("Prag CAS 99%", "Plafon CASS 16%"), p("48599,99")); assertEquals(listOf("Al doilea prag CAS 50%", "Plafon CASS 16%"), p("48600"))
-        assertEquals(listOf("Al doilea prag CAS 100%", "Plafon CASS 33%"), p("97200")); assertEquals(listOf("Al doilea prag CAS 100%", "Plafon CASS 100%"), p("300000")); assertEquals(listOf("Prag CASS minimă 41%"), p("10000", gol.copy(persoana = SituatiePersonala(pensionar = true))))
-        val (cas, cass) = gol.venit(Zi(2026, 3, 2), "F1", Bani(1_712_741)).praguriTaxe(2026); assertEquals("17.127 din 48.600 lei câștig net. De acolo plătești pensie, 12.150 lei pe an.", cas.detaliu); assertEquals("17.127 din 24.300 lei câștig net. CASS o plătești de la primul leu. Sub prag completezi până la 2.430 lei.", cass.detaliu)
-        assertEquals(listOf("Prag CAS 0%", "Prag CASS minimă 0%"), gol.praguriTaxe(2026).map { "${it.titlu} ${it.procent}" }); assertTrue(gol.praguriTaxe(2031).isEmpty())
+        assertEquals(listOf("Pensie, CAS 35%", "Sănătate, CASS 70%"), p("17127,41")); assertEquals(listOf("Pensie, CAS 99%", "Sănătate, CASS 16%"), p("48599,99")); assertEquals(listOf("Pensie, CAS 50%", "Sănătate, CASS 16%"), p("48600"))
+        assertEquals(listOf("Pensie, CAS 100%", "Sănătate, CASS 33%"), p("97200")); assertEquals(listOf("Pensie, CAS 100%", "Sănătate, CASS 100%"), p("300000")); assertEquals(listOf("Sănătate, CASS 3%"), p("10000", gol.copy(persoana = SituatiePersonala(pensionar = true))))
+        val (cas, cass) = gol.venit(Zi(2026, 3, 2), "F1", Bani(1_712_741)).praguriTaxe(2026); assertEquals("Nu plătești acum. Ai câștigat net 17.127 lei. De la 48.600 lei plătești 12.150 lei pe an.", cas.detaliu); assertEquals("Plătești minimul, 2.430 lei pe an. Ai câștigat net 17.127 lei. Crește abia după 24.300 lei.", cass.detaliu)
+        assertEquals(listOf("Pensie, CAS 0%", "Sănătate, CASS 0%"), gol.praguriTaxe(2026).map { "${it.titlu} ${it.procent}" }); assertTrue(gol.praguriTaxe(2031).isEmpty())
+        // Cu salariu destul de mare în an, rămân doar cei 10%, fără completare.
+        fun d(net: String, e: Evidenta = gol) = e.venit(Zi(2026, 3, 2), "F1", Bani.citeste(net)!!).praguriTaxe(2026).map { it.detaliu }
+        assertEquals("Plătești 10% din câștig: 1.713 lei. Nu trebuie să completezi până la minimul de 2.430 lei, fiindcă ai avut și salariu.", d("17127,41", gol.cuSalarii(lei(24_300), 2026))[1])
+        assertEquals(listOf("Plătești 12.150 lei pe an. Ai câștigat net 48.600 lei. De la 97.200 lei plătești 24.300 lei.", "Plătești 10% din câștig: 4.860 lei. Nu mai crește după 291.600 lei."), d("48600")); assertEquals(listOf("Plătești 24.300 lei pe an. Nu mai crește, oricât câștigi.", "Plătești 29.160 lei pe an. Nu mai crește, oricât câștigi."), d("300000"))
         val e = gol.venit(Zi(2025, 5, 5), "A", lei(100)).venit(Zi(2026, 5, 5), "B", lei(250)); assertEquals(lei(350), e.incasatTotal); assertEquals("Toți anii la un loc: 350,00 lei încasați. Taxele sunt o estimare.", e.textIncasari(2026)); assertEquals("Taxele sunt o estimare.", gol.venit(Zi(2026, 5, 5), "B", lei(250)).textIncasari(2026))
     }
     /** CF art. 310 alin. (2): plafonul de TVA e pe an calendaristic, nu pe ultimele 12 luni. */
     @Test fun pragulDeTvaEPeAn() {
         val e = gol.venit(Zi(2026, 12, 31), "A", Bani.citeste("394999,99")!!).venit(Zi(2027, 1, 1), "B", lei(3950)); val (v, n) = e.pragTVA(2026) to e.pragTVA(2027)
-        assertEquals("99%", v.procent); assertEquals("1%", n.procent); assertTrue(n.detaliu.startsWith("3.950 din 395.000 lei încasați în 2027.")); assertEquals("0%", e.pragTVA(2028).procent); assertEquals("200%", gol.venit(Zi(2026, 5, 5), "C", lei(790_000)).pragTVA(2026).procent)
+        assertEquals("99%", v.procent); assertEquals("1%", n.procent); assertTrue(n.detaliu.startsWith("Nu plătești TVA. Ai încasat 3.950 lei în 2027.")); assertEquals("0%", e.pragTVA(2028).procent); assertEquals("200%", gol.venit(Zi(2026, 5, 5), "C", lei(790_000)).pragTVA(2026).procent)
     }
     /** La 1 ianuarie, anul încheiat rămâne la o apăsare distanță. */
     @Test fun aniiDeAles() {

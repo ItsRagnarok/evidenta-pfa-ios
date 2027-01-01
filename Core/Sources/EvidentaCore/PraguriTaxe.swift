@@ -12,7 +12,9 @@ extension Evidenta {
     /// Plafonul de TVA se socotește pe an calendaristic (CF art. 310 alin. 2), deci pornește de la zero la 1 ianuarie. Nu are limită sus, ca depășirea să se vadă.
     public func pragTVA(an: Int) -> PragTaxe {
         let b = situatie(an: an).venitBrut
-        return PragTaxe(titlu: "Prag TVA", parte: max(0, Double(b.valoare) / Double(Praguri.tva.valoare)), detaliu: "\(intreg(b)) din \(intreg(Praguri.tva)) lei încasați în \(an). Legea numără facturile emise de la 1 ianuarie. Peste prag treci la TVA.")
+        return PragTaxe(titlu: "Prag TVA", parte: max(0, Double(b.valoare) / Double(Praguri.tva.valoare)), detaliu: b < Praguri.tva
+            ? "Nu plătești TVA. Ai încasat \(intreg(b)) lei în \(an). Treci la TVA când facturile dintr-un an ajung la \(intreg(Praguri.tva)) lei."
+            : "Ai încasat \(intreg(b)) lei în \(an), peste \(intreg(Praguri.tva)) lei. Trebuie să te înregistrezi în scopuri de TVA.")
     }
     /// Anii care se pot alege: cel de acum, cel dinainte și cei din registru, cel mult ultimii trei.
     public func ani(azi: Zi) -> [Int] {
@@ -24,18 +26,24 @@ extension Evidenta {
         guard let r = ReguliFiscale.pentru(an), let suma = real ? venitNetPropriu(an: an) : norme[an] else { return [] }
         // Fără câștig aici nu se datorează nimic aici, ca în calculul taxelor.
         let total = suma > .zero ? suma + persoana.alteVenituriIndependente : .zero
-        func prag(_ titlu: String, _ n: Int64, _ apoi: String) -> PragTaxe {
-            PragTaxe(titlu: titlu, parte: min(1, max(0, Double(total.valoare) / Double(r.salarii(n).valoare))), detaliu: "\(intreg(total)) din \(intreg(r.salarii(n))) lei \(real ? "câștig net" : "normă"). \(apoi)")
-        }
+        func prag(_ titlu: String, _ n: Int64, _ detaliu: String) -> PragTaxe { PragTaxe(titlu: titlu, parte: min(1, max(0, Double(total.valoare) / Double(r.salarii(n).valoare))), detaliu: detaliu) }
+        func lei(_ n: Int64) -> String { intreg(r.salarii(n)) }
         func cas(_ n: Int64) -> String { intreg(r.salarii(n).procent(25)) }
+        let cat = real ? "Ai câștigat net \(intreg(total)) lei" : "Norma ta e \(intreg(total)) lei"
         var l: [PragTaxe] = []
         if !persoana.pensionar, !persoana.sistemPropriuDePensii {
-            if total < r.salarii(12) { l.append(prag("Prag CAS", 12, "De acolo plătești pensie, \(cas(12)) lei pe an.")) }
-            else { l.append(prag("Al doilea prag CAS", 24, total < r.salarii(24) ? "De acolo pensia crește la \(cas(24)) lei pe an." : "L-ai atins. Pensia nu mai crește.")) }
+            if total < r.salarii(12) { l.append(prag("Pensie, CAS", 12, "Nu plătești acum. \(cat). De la \(lei(12)) lei plătești \(cas(12)) lei pe an.")) }
+            else if total < r.salarii(24) { l.append(prag("Pensie, CAS", 24, "Plătești \(cas(12)) lei pe an. \(cat). De la \(lei(24)) lei plătești \(cas(24)) lei.")) }
+            else { l.append(prag("Pensie, CAS", 24, "Plătești \(cas(24)) lei pe an. Nu mai crește, oricât câștigi.")) }
         }
-        let scutit = salarii(an: an) >= r.salarii(6) || persoana.pensionar || persoana.cassPasivLaMinim || persoana.elevSauStudent
-        if total < r.salarii(6) { l.append(prag("Prag CASS minimă", 6, "CASS o plătești de la primul leu. " + (scutit ? "Sub prag nu ai de completat." : "Sub prag completezi până la \(intreg(r.salarii(6).procent(10))) lei."))) }
-        else { l.append(prag("Plafon CASS", r.plafonCASS, total < r.salarii(r.plafonCASS) ? "Peste el, CASS nu mai crește." : "L-ai atins. CASS nu mai crește.")) }
+        // Cine are salariu, pensie sau e elev plătește doar cei 10%, fără completarea până la minim (CF art. 174 alin. (7)).
+        let scutit: String? = salarii(an: an) >= r.salarii(6) ? "fiindcă ai avut și salariu" : persoana.pensionar ? "fiindcă ești pensionar" : persoana.elevSauStudent ? "fiindcă ești elev sau student" : persoana.cassPasivLaMinim ? "fiindcă o plătești deja la alte venituri" : nil
+        let minim = intreg(r.salarii(6).procent(10)), zece = "Plătești 10% din \(real ? "câștig" : "normă"): \(intreg(total.procent(10))) lei."
+        if total < r.salarii(6), scutit == nil {
+            l.append(prag("Sănătate, CASS", 6, total > .zero ? "Plătești minimul, \(minim) lei pe an. \(cat). Crește abia după \(lei(6)) lei." : "Nu plătești cât nu ai câștig. De la primul leu plătești cel puțin \(minim) lei pe an."))
+        } else if total < r.salarii(r.plafonCASS) {
+            l.append(prag("Sănătate, CASS", r.plafonCASS, zece + (total < r.salarii(6) ? " Nu trebuie să completezi până la minimul de \(minim) lei, \(scutit ?? "")." : " Nu mai crește după \(lei(r.plafonCASS)) lei.")))
+        } else { l.append(prag("Sănătate, CASS", r.plafonCASS, "Plătești \(intreg(r.salarii(r.plafonCASS).procent(10))) lei pe an. Nu mai crește, oricât câștigi.")) }
         return l
     }
     /// Taxele anului dacă s-ar mai scădea o sumă. Doar la sistem real.
