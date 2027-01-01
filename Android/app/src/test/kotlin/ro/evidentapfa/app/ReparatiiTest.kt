@@ -102,6 +102,14 @@ class ReparatiiTest {
     @Test fun anulSeAlegeDePeAcasa() {
         val d = porneste(); astept("încasați în 2026"); apasa("2025"); astept("încasați în 2025"); assertEquals(2025, d.an); apasa("Taxe"); astept("2025"); apasa("2026"); apasa("Acasă"); astept("încasați în 2026")
     }
+    /** Clienții și produsele din Oblio vin singure o dată; a doua oară, doar la cerere. */
+    @Test fun clientiiSiProduseleVinDinOblio() {
+        s.da("POST /facturare/import", """{"aduse":2,"clienti":1,"produse":1,"sarite":0}"""); val cont = ContOblio("a", "cheie", FirmaOblio("1", "Demo"))
+        val d = porneste(oblio = Demo.oblio) { it.puneContOblio(cont); it.iaFacturare(); it.aduOdataDinOblio(); it.aduOdataDinOblio() }
+        val c = s.cereri.filter { it.cale == "POST /facturare/import" }.map { it.corp.decodeToString() }; assertEquals(1, c.size); assertTrue(c[0], "Studio Nord SRL" in c[0] && "Montare mobilă" in c[0] && "11900" in c[0] && "\"odata\":true" in c[0]); assertTrue(d.facturare!!.oblioAdus)
+        apasa("Facturi"); apasa("Clienți, produse și setări"); deruleaza(hasText("Adu clienții și produsele din Oblio")); apasa("Adu clienții și produsele din Oblio"); r.waitUntil(15_000) { s.cereri.count { it.cale == "POST /facturare/import" } == 2 }
+        assertTrue("\"odata\":false" in s.cereri.last { it.cale == "POST /facturare/import" }.corp.decodeToString())
+    }
     // 12
     @Test fun istoriculStoculuiSeVedeTot() {
         s.da("GET /facturare/miscari/p1", """{"miscari":[${(40 downTo 1).joinToString(",") { """{"id":"m$it","zi":"2026-11-${"%02d".format(it % 28 + 1)}","cant":-1000,"document":"AM ${1000 + it}"}""" }}]}"""); porneste(); apasa("Facturi"); apasa("Clienți, produse și setări"); apasa("Produse și stoc"); apasa("Cană pictată"); astept("Mișcări"); deruleaza(hasText("Arată toate mișcările")); assertFalse(are("AM 1001")); apasa("Arată toate mișcările"); deruleaza(hasText("AM 1001", substring = true))

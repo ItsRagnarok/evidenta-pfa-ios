@@ -83,7 +83,7 @@ class EcraneTest {
         val d = porneste { runBlocking { it.noiOblio = ImportOblio.din(it.oblio.facturi("x", "1", Demo.azi, Demo.azi), it.evidenta!!.registru, 2026, Demo.azi) } }
         r.onNodeWithText("Încasări noi în Oblio: 2").performScrollTo().performClick(); poza("22-oblio-conectare")
         r.onNode(hasSetTextAction() and hasText("Emailul din Oblio")).performTextInput("a@b.ro"); r.onNode(hasSetTextAction() and hasText("Cheia secretă API")).performTextInput("gresita"); apasa("Conectează"); r.waitForIdle(); exista("Oblio nu a acceptat"); apasa("OK")
-        r.onNode(hasSetTextAction() and hasText("Cheia secretă API")).performTextReplacement("cheie"); apasa("Conectează"); r.waitForIdle(); simbol("Caută din nou"); r.waitForIdle(); poza("23-oblio"); apasa("Importă 2 încasări"); r.waitForIdle()
+        r.onNode(hasSetTextAction() and hasText("Cheia secretă API")).performTextReplacement("cheie"); apasa("Conectează"); r.waitForIdle(); simbol("Caută din nou"); r.waitForIdle(); poza("23-oblio"); apasa("2025"); r.waitForIdle(); exista("Nu există încasări pentru 2025."); apasa("Toate"); r.waitForIdle(); apasa("Importă 2 încasări"); r.waitForIdle()
         assertEquals(2, d.evidenta!!.registru.operatiuni.count { it.sursa?.startsWith("oblio:") == true })
     }
     private fun cuFacturi(o: OblioDemo, plus: (Depozit) -> Unit = {}): Depozit {
