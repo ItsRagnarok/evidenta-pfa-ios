@@ -332,11 +332,13 @@ struct AtaseazaFactura: View {
     @State private var galerie = false
     @State private var poza: PhotosPickerItem?
     @State private var eroare: String?
+    @ViewBuilder private var butoane: some View {
+        Button { if Scaner.disponibil { camera = true } else { galerie = true } } label: { Label(scurt ? "Fotografiază factura" : "Fotografiază", systemImage: "camera") }.buttonStyle(StilButon(scurt || !tare ? .contur : .portocaliu, intins: !scurt))
+        Button { fisier = true } label: { if scurt { Image(systemName: "paperclip") } else { Label("Fișier", systemImage: "paperclip") } }.buttonStyle(StilButon(.contur, intins: !scurt)).accessibilityLabel("Alege un fișier")
+    }
     var body: some View {
-        HStack(spacing: 10) {
-            Button { if Scaner.disponibil { camera = true } else { galerie = true } } label: { Label(scurt ? "Fotografiază factura" : "Fotografiază", systemImage: "camera") }.buttonStyle(StilButon(scurt || !tare ? .contur : .portocaliu, intins: !scurt))
-            Button { fisier = true } label: { if scurt { Image(systemName: "paperclip") } else { Label("Fișier", systemImage: "paperclip") } }.buttonStyle(StilButon(.contur, intins: !scurt)).accessibilityLabel("Alege un fișier")
-        }
+        // Unul lângă altul cât încap pe un rând; altfel unul sub altul, ca textul să nu se rupă.
+        ViewThatFits(in: .horizontal) { HStack(spacing: 10) { butoane }.lineLimit(1); VStack(spacing: 10) { butoane } }
         .fullScreenCover(isPresented: $camera) { Scaner { d in camera = false; if let d { pune(d) } }.ignoresSafeArea() }
         .photosPicker(isPresented: $galerie, selection: $poza, matching: .images)
         .onChange(of: poza) { _, p in

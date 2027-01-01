@@ -1,6 +1,6 @@
 name: Un test de iPhone
 # Rulează repede un singur test, când se repară ceva: gh workflow run un-test.yml -f test=testFacturare
-on: { workflow_dispatch: { inputs: { test: { description: "Numele testului din Capturi", required: true } } } }
+on: { workflow_dispatch: { inputs: { test: { description: "Numele testelor din Capturi, cu spațiu între ele", required: true } } } }
 permissions: { contents: read }
 jobs:
   test:
@@ -30,7 +30,7 @@ jobs:
           echo "TEST_RUNNER_SERVER_PROBA=http://localhost:8790" >> "$GITHUB_ENV"
       - name: Test
         env: { UNUL: "${{ inputs.test }}" }
-        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath R.xcresult "-only-testing:EvidentaPFAUITests/Capturi/$UNUL" | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
+        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath R.xcresult $(for t in $UNUL; do printf -- "-only-testing:EvidentaPFAUITests/Capturi/%s " "$t"; done) | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
       - name: Capturi
         if: ${{ !cancelled() }}
         run: xcrun xcresulttool export attachments --path R.xcresult --output-path capturi || true

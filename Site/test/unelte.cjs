@@ -11,7 +11,7 @@ Object.assign(exports, { zi, luna, plata, incasare });
 exports.om = async (b, tel, U, P, erori) => {
   const F = tel ? "tel" : "pc", c = await b.newContext({ locale: "ro-RO", viewport: tel ? { width: 390, height: 844 } : { width: 1440, height: 980 }, hasTouch: tel });
   await c.route(/accounts\.google\.com/, (r) => r.fulfill({ contentType: "text/javascript", body: "window.google={accounts:{id:{disableAutoSelect(){},initialize(){},renderButton(){}}}}" }));
-  const p = await c.newPage(); p.setDefaultTimeout(9000); p.on("console", (m) => { if (m.type() === "error" && !/ERR_FAILED|400|401|403|409|412|422|502/.test(m.text())) erori.push(m.text()); }); p.on("pageerror", (e) => erori.push("pagina: " + e.message));
+  const p = await c.newPage(); p.setDefaultTimeout(process.env.CI ? 25000 : 9000); p.on("console", (m) => { if (m.type() === "error" && !/ERR_FAILED|400|401|403|409|412|422|502/.test(m.text())) erori.push(m.text()); }); p.on("pageerror", (e) => erori.push("pagina: " + e.message));
   const camp = (n) => p.getByLabel(n, { exact: true }).first(), but = (n) => p.getByRole("button", { name: n }).first(), scrie = (t) => p.getByText(t).first().waitFor(), dialog = p.locator("dialog[open]").last(), da = (n) => dialog.getByRole("button", { name: n, exact: true }).click(), nimic = async (t) => assert.equal(await p.getByText(t).count(), 0, `${F} nu trebuia: ${t}`);
   /** Prin Acasă, ca ecranul să se deschidă din nou. */
   const sel = (n) => p.locator("label.camp", { hasText: n }).locator("select").first(), du = async (r) => { await p.goto(`${U}/app/#/acasa`); await p.locator("main").waitFor(); await p.goto(`${U}/app/#/${r}`); await p.waitForTimeout(200); };

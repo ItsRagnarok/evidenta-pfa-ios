@@ -3,6 +3,7 @@ name: IPA
 # La fiecare modificare fișierul se face în App, pe același Mac cu testele. Aici se poate cere separat.
 on:
   workflow_dispatch:
+    inputs: { versiune: { description: "Numărul versiunii, mai mare decât cel dinainte", required: true } }
 permissions:
   contents: read
 concurrency:
@@ -27,7 +28,7 @@ jobs:
       - name: Build pentru iPhone
         run: |
           set -o pipefail
-          xcodebuild build -scheme EvidentaPFA -configuration Release -destination 'generic/platform=iOS' -derivedDataPath DD CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO | grep -E 'error|warning: |BUILD|\*\*' | sort -u
+          xcodebuild build -scheme EvidentaPFA -configuration Release -destination 'generic/platform=iOS' -derivedDataPath DD CURRENT_PROJECT_VERSION=${{ inputs.versiune }} CODE_SIGNING_ALLOWED=NO | grep -E 'error|warning: |BUILD|\*\*' | sort -u
       - name: Împachetează
         run: |
           mkdir Payload && cp -R DD/Build/Products/Release-iphoneos/EvidentaPFA.app Payload/
