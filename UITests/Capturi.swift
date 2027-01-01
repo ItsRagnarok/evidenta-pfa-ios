@@ -83,7 +83,9 @@ final class Capturi: XCTestCase {
         a.buttons["Situația ta"].firstMatch.tap(); apare(a.navigationBars["Situația ta"], 5); captura("Situatie"); let p = a.switches["Pensionar"].firstMatch; la(a, p); p.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); a.buttons["Salvează"].firstMatch.tap()
         // Pensionarul nu plătește CAS: taxele scad de la 44.670 lei.
         apare(a.navigationBars["Setări"], 5); XCTAssertTrue(buton(a, "Pensionar").exists); a.buttons["Închide"].firstMatch.tap(); fila(a, "Taxe"); apare(el(a, "Nu datorezi CAS"), 5); XCTAssertFalse(el(a, "44.670,00 lei").exists)
-        fila(a, "Registru"); a.buttons["Caută"].firstMatch.tap(); let s = a.searchFields.firstMatch; apare(s); s.prinde(); s.typeText("brad"); apare(buton(a, "Atelier Brad SRL")); captura("Cautare")
+        fila(a, "Registru"); a.buttons["Caută"].firstMatch.tap(); let s = a.searchFields.firstMatch; apare(s); s.prinde()
+        // Suma se găsește și scrisă fără punctul de la mii.
+        s.typeText("3500"); apare(buton(a, "Atelier Brad SRL")); s.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "brad"); apare(buton(a, "Atelier Brad SRL")); captura("Cautare")
         buton(a, "Atelier Brad SRL").tap(); apare(el(a, "3.500,00 lei"), 5); captura("Operatiune-incasare")
     }
 
@@ -162,6 +164,13 @@ final class Capturi: XCTestCase {
         r.swipeLeft(); apare(a.buttons["Șterge"], 5); a.buttons["Șterge"].tap()
         apare(a.buttons["Șterge definitiv"], 5); a.buttons["Șterge definitiv"].tap()
         XCTAssertTrue(r.waitForNonExistence(timeout: 5)); captura("Registru-dupa-stergere")
+    }
+
+    /// Ștearsă din formular, operațiunea nu lasă în urmă o foaie goală.
+    func testStergeDinFormular() {
+        let a = porneste("-demo"); fila(a, "Registru"); let r = buton(a, "Petrol Vest SRL"); apare(r, 5); r.tap(); apasa(a, a.buttons["Modifică"].firstMatch); apare(a.navigationBars["Modifică plata"], 5)
+        apasa(a, a.buttons["Șterge operațiunea"].firstMatch); apare(a.staticTexts["Ștergi operațiunea?"], 5); a.buttons.matching(identifier: "Șterge").allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        XCTAssertTrue(a.buttons["Închide"].firstMatch.waitForNonExistence(timeout: 10), "a rămas o foaie goală"); XCTAssertFalse(r.exists); XCTAssertTrue(buton(a, "Studio Nord SRL").isHittable)
     }
 
     func testStergeTot() {
@@ -381,9 +390,16 @@ final class Capturi: XCTestCase {
         apasa(a, a.buttons["Nu, intru cu altă adresă"].firstMatch); apare(g, 30); g.tap(); fila(a, "Registru"); apare(buton(a, "Clientul Anei"), 10)
         // Contul e șters și făcut din nou, cu aceeași adresă: omul alege ce se întâmplă cu registrul vechi.
         _ = try await cere(server, "DELETE", "/api/cont", nil, cheie); let nou = try await clientGratuit(server, ana); XCUIDevice.shared.press(.home); sleep(2); a.activate(); apare(g, 60); g.tap()
-        apare(el(a, "Contul acesta e nou"), 60); captura("LinkStrain-refacut"); let inainte = try await cere(server, "GET", "/api/evidenta", nil, nou); XCTAssertTrue(inainte["date"] is NSNull, "registrul vechi a urcat singur")
+        apare(el(a, "Contul acesta e nou"), 60); captura("LinkStrain-refacut")
+        // Pe telefon e ultima copie: se spune pe față și se poate salva întâi.
+        apare(buton(a, "Exportă întâi o copie"), 5); apasa(a, a.buttons["Șterge de pe telefon și intră"].firstMatch); apare(el(a, "pe telefon e ultima copie"), 5); captura("LinkStrain-ultima-copie"); a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap(); XCTAssertTrue(el(a, "pe telefon e ultima copie").waitForNonExistence(timeout: 5)); let inainte = try await cere(server, "GET", "/api/evidenta", nil, nou); XCTAssertTrue(inainte["date"] is NSNull, "registrul vechi a urcat singur")
         apasa(a, a.buttons["Pune registrul în contul acesta"].firstMatch); fila(a, "Registru"); apare(buton(a, "Clientul Anei"), 10)
         var ajuns = false; for _ in 0..<10 where !ajuns { sleep(2); let d = try await cere(server, "GET", "/api/evidenta", nil, nou); ajuns = (d["date"] as? String)?.contains("Clientul Anei") == true }; XCTAssertTrue(ajuns, "registrul ales nu a ajuns în cont")
+        // Încă o dată refăcut, dar fără abonament: registrul nu are cum să urce, deci ieșirea întreabă înainte să îl șteargă.
+        _ = try await cere(server, "DELETE", "/api/cont", nil, nou); XCUIDevice.shared.press(.home); sleep(2); a.activate(); apare(g, 60); g.tap(); apare(el(a, "Contul acesta e nou"), 60); apasa(a, a.buttons["Pune registrul în contul acesta"].firstMatch)
+        apare(el(a, "Azi plătești 0 lei."), 60); apasa(a, a.buttons["Ieși din cont"].firstMatch); apare(el(a, "Pe telefon ai schimbări care nu au ajuns în cont"), 60); XCTAssertTrue(buton(a, "Exportă întâi o copie").exists); captura("IesireCuPierdere")
+        a.buttons["Rămân"].firstMatch.tap(); XCTAssertTrue(a.buttons["Rămân"].waitForNonExistence(timeout: 5)); XCTAssertTrue(el(a, "Azi plătești 0 lei.").exists)
+        apasa(a, a.buttons["Ieși din cont"].firstMatch); apare(a.buttons["Ieși și șterge"].firstMatch, 60); a.buttons["Ieși și șterge"].firstMatch.tap(); apare(g, 60); XCTAssertFalse(a.staticTexts["Contul acesta e nou"].exists)
     }
 
     /// Administratorul vede conturile clienților și poate lucra cu ele, fără card și fără evidența lui.
@@ -403,7 +419,9 @@ final class Capturi: XCTestCase {
         apare(el(a, "Stare"), 60); captura("AdminClient"); for _ in 0..<4 where !(ca.exists && ca.isHittable) { a.swipeUp(); sleep(1) }; ca.tap(); apare(iesi, 60); apare(a.buttons["Începe gratuit"]); captura("AdminClient-ca-el"); iesi.tap(); XCTAssertTrue(iesi.waitForNonExistence(timeout: 10))
         let salveaza = a.buttons["Salvează zilele"]; for _ in 0..<4 where !(salveaza.exists && salveaza.isHittable) { a.swipeDown(); sleep(1) }
         a.buttons["3 zile"].tap(); captura("AdminClient-zile"); salveaza.tap(); apare(gata, 60); XCTAssertTrue(gata.label.hasPrefix("Acces gratuit până pe"), gata.label); gata.buttons["OK"].tap()
-        for _ in 0..<4 where !(ca.exists && ca.isHittable) { a.swipeUp(); sleep(1) }; ca.tap(); apare(iesi, 60); apare(el(a, "după taxe"), 60); captura("AdminClient-ca-el-gratuit"); iesi.tap(); XCTAssertTrue(iesi.waitForNonExistence(timeout: 10))
+        for _ in 0..<4 where !(ca.exists && ca.isHittable) { a.swipeUp(); sleep(1) }; ca.tap(); apare(iesi, 60); apare(a.tabBars.buttons["Acasă"], 60)
+        // În primele zile din ianuarie exemplul nu are încă nimic, deci se vede prima zi.
+        XCTAssertTrue(el(a, "după taxe").waitForExistence(timeout: 10) || el(a, "Bine ai venit").exists); captura("AdminClient-ca-el-gratuit"); iesi.tap(); XCTAssertTrue(iesi.waitForNonExistence(timeout: 10))
         actiune("Șterge contul"); apare(gata, 60); XCTAssertEqual(gata.label, "Contul este șters."); gata.buttons["OK"].tap()
         apare(a.navigationBars["Administrare"], 60); XCTAssertTrue(c.waitForNonExistence(timeout: 60))
         // Fără niciun client, panoul se poate vedea cu date de exemplu.
@@ -435,7 +453,10 @@ final class Capturi: XCTestCase {
         try apas("Setările facturilor"); try astept("Pentru facturi"); captura("Facturare"); try apas("Cum arată factura"); try apas("Modern"); sleep(4); captura("Model"); try apas("Salvează"); try cer(a.navigationBars["Pentru facturi"].waitForExistence(timeout: 60)); try astept("Modern")
         try apas("SPV, e-Factura"); try astept("O faci o dată, de pe calculator"); captura("SPV"); inapoi(); try apas("Datele tale și seriile"); try astept("Urmează TC 0014"); captura("SetariFacturi"); try apas("Renunță"); try cer(a.navigationBars["Pentru facturi"].waitForExistence(timeout: 30)); inapoi()
         // Factura după CUI, văzută înainte cum o primește clientul
-        try apas("Factură nouă"); pune("Nume sau CUI", "10000008"); try apas("Ia datele de la ANAF"); try astept("EXEMPLU SRL"); try apas("Adaugă un rând"); pune("Produs sau serviciu", "Creare site"); pune("Preț, lei", "1250,50"); try astept("1.250,50 lei"); captura("Rand"); try apas("Gata"); try cer(a.navigationBars["Factură nouă"].waitForExistence(timeout: 10)); try astept("1.250,50 lei"); captura("FacturaNoua")
+        try apas("Factură nouă"); pune("Nume sau CUI", "10000008"); try apas("Ia datele de la ANAF"); try astept("EXEMPLU SRL")
+        // Un rând început nu se pierde fără întrebare.
+        try apas("Adaugă un rând"); pune("Produs sau serviciu", "Ceva"); try apas("Închide"); let rl = a.buttons["Renunță la ele"].firstMatch; try cer(rl.waitForExistence(timeout: 5), "rândul s-a pierdut fără întrebare"); rl.tap(); try cer(a.navigationBars["Ce facturezi"].waitForNonExistence(timeout: 5))
+        try apas("Adaugă un rând"); pune("Produs sau serviciu", "Creare site"); pune("Preț, lei", "1250,50"); try astept("1.250,50 lei"); captura("Rand"); try apas("Gata"); try cer(a.navigationBars["Factură nouă"].waitForExistence(timeout: 10)); try astept("1.250,50 lei"); captura("FacturaNoua")
         try apas("previzualizare"); try cer(a.navigationBars["Așa o vede clientul"].waitForExistence(timeout: 10)); sleep(4); captura("Previzualizare"); try cer(!el(a, "Nu ai internet").exists); try apas("Înapoi la factură"); try emite("TC 0014"); try astept("1.250,50 lei"); captura("Factura")
         try apas("Vezi PDF-ul"); sleep(4); captura("Factura-pdf"); let sub = a.buttons["Vezi PDF-ul"].firstMatch
         // Previzualizarea e a sistemului și nu își spune mereu butoanele, deci X-ul se apasă după loc; dacă barele sunt ascunse, o atingere le aduce.
@@ -458,8 +479,14 @@ final class Capturi: XCTestCase {
         // Banii intrați din extras fără factură: factura se face din ei, rămâne plătită, iar încasarea îi ia numărul
         adauga(a, "Extras bancar"); try cer(a.buttons["importa-extras"].waitForExistence(timeout: 30)); let sn = a.buttons["Importă Studio Nord SRL"].firstMatch; la(a, sn); try cer(sn.exists, "încasarea din extras"); sn.tap(); try apas("importa-extras"); try cer(a.buttons["importa-extras"].waitForNonExistence(timeout: 30))
         fila(a, "Facturi"); try parte("Plăți"); try astept("Încasări fără factură", 60); let fa = buton(a, "Fă factura"); la(a, fa); try cer(fa.exists, "nu se poate face factura"); captura("FacturiPlati-banca"); fa.tap(); try astept("Pentru încasarea de 6.500,00 lei", 60); pune("Nume sau CUI", "10000008"); try apas("Ia datele de la ANAF"); try astept("EXEMPLU SRL"); try apas("rand-"); pune("Produs sau serviciu", "Avans proiect"); try apas("Gata"); try astept("factura rămâne plătită"); captura("FacturaNoua-din-banca"); try emite("TC 0017"); let pp = el(a, "Prin bancă"); _ = pp.waitForExistence(timeout: 20); la(a, pp); try cer(pp.exists, "plata nu e pe factură"); a.navigationBars.buttons["Gata"].tap()
-        fila(a, "Registru"); try astept("CN 88"); try astept("TC 0014"); for _ in 0..<2 where !el(a, "TC 0017").exists { a.swipeUp(); sleep(1); if !el(a, "TC 0017").exists { a.swipeDown(); a.buttons["Luna precedentă"].tap(); sleep(1) } }
-        try cer(el(a, "TC 0017").exists, "încasarea din bancă nu a luat numărul facturii"); try cer(!el(a, "TC 0015").exists, "factura stornată e în registru")
+        fila(a, "Registru"); _ = a.buttons["Luna precedentă"].waitForExistence(timeout: 20)
+        /// Caută în luna de acum și în cea dinainte: la început de lună, datele de acum câteva zile sunt acolo.
+        func inRegistru(_ t: String) -> Bool {
+            func vad() -> Bool { if el(a, t).waitForExistence(timeout: 4) { return true }; a.swipeUp(); sleep(1); let b = el(a, t).exists; a.swipeDown(); a.swipeDown(); return b }
+            if vad() { return true }
+            a.buttons["Luna precedentă"].tap(); sleep(1); let b = vad(); let inainte = a.buttons["Luna următoare"]; for _ in 0..<3 where !inainte.isHittable { a.swipeDown() }; inainte.tap(); sleep(1); return b
+        }
+        try cer(inRegistru("CN 88"), "cheltuiala din factura primită"); try cer(inRegistru("TC 0014"), "încasarea facturii"); try cer(inRegistru("TC 0017"), "încasarea din bancă nu a luat numărul facturii"); try cer(!inRegistru("TC 0015"), "factura stornată e în registru")
     }
 
     /// Contul, cu serverul adevărat pornit lângă simulator: intrare, salvare, telefon golit, datele revin, ștergerea contului.
