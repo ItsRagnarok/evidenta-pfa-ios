@@ -464,7 +464,7 @@ async function raspunde(cerere, env) {
     case "POST /google": return intraGoogle(cerere, env);
     case "POST /stripe": return anuntStripe(cerere, env);
   }
-  // Public: un link spre ANAF, fără nimic despre cont.
+  // Public: formularul gol de la ANAF, fără nimic despre cont.
   if (ruta.startsWith("GET /formular/")) { const r = await formular(u.pathname.slice(10)); if (r) return r; throw new Eroare(404, "Adresa nu există."); }
   const c = await autentifica(cerere, env);
   switch (ruta) {
