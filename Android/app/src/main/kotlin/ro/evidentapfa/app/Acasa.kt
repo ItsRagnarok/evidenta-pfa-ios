@@ -49,13 +49,15 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
                 Column(Modifier.weight(1f)) { T(e.nume, Modifier.semantics { heading() }, 21, 800, Color.White, 1.15, -.025, randuri = 2); T("${ziuaSaptamanii(d.azi)}, ${d.azi.text}", marime = 14, c = PeCerneala) }
                 IB(Icons.Outlined.Search, "Caută", fond = Color(0x1AFFFFFF), c = Color.White, contur = false) { nav.du("cautare") }
             }
-            if (e.profil.regim == Regim.real) {
-                Incasati(e, s.venitBrut, d.an); val taxe = t?.total ?: Bani.zero
-                Impartit(s.venitBrut, s.venitNet - taxe, taxe, s.cheltuieliDeductibile, t != null)
+            if (e.regim(d.an) == Regim.real) {
+                // La IF și la cabinete asociate taxele sunt doar pe partea ta, deci și restul pătratului: partea ta din încasări și din cheltuieli.
+                val parte = e.cota < 100; val net = e.venitNetPropriu(d.an); val brut = if (parte) s.venitBrut.procent(e.cota) else s.venitBrut
+                Incasati(e, s.venitBrut, d.an); ParteaTa(e, "${net.text} lei din venitul net")
+                Impartit(brut, e.ramas(d.an), t?.total ?: Bani.zero, brut - net, t != null, parte)
             } else {
                 // Curs mediu estimat, până când BNR publică media anului.
                 val parte = s.venitBrut.valoare.toDouble() / Bani.lei(130_000).valoare
-                Incasati(e, s.venitBrut, d.an)
+                Incasati(e, s.venitBrut, d.an); ParteaTa(e, "${s.venitBrut.procent(e.cota).text} lei din încasări")
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Cobalt).padding(18.dp, 16.dp)) {
                     Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x40FFFFFF))) { Box(Modifier.fillMaxWidth(parte.coerceIn(0.0, 1.0).toFloat()).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(Portocaliu)) }
                     T("${Math.round(parte * 100)}% din plafonul de 25.000 euro, la un curs estimat de 5,20. Peste el treci la sistem real anul următor.", Modifier.padding(top = 10.dp), 14, c = Color.White)
@@ -64,7 +66,7 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
             T(e.textIncasari(d.an), Modifier.padding(4.dp, 12.dp, 4.dp, 0.dp), 13.5, c = PeCerneala)
         }
         Column(Modifier.padding(16.dp, 16.dp, 16.dp, 28.dp), Arrangement.spacedBy(14.dp)) {
-            if (e.profil.regim == Regim.norma) { if (t != null) Cart { Rand("Taxe pe an, estimate", null, "${t.total.text} lei", ico = { Patrat(Icons.Outlined.Percent) }) { nav.sari("taxe") } } else Cart { Rand("Adaugă norma pe ${d.an}", "Fără ea nu putem socoti taxele", ico = { Patrat(Icons.Outlined.Percent, 1) }, sageata = true) { nav.du("activitate") } } }
+            if (e.regim(d.an) == Regim.norma) { if (t != null) Cart { Rand("Taxe pe an, estimate", null, "${t.total.text} lei", ico = { Patrat(Icons.Outlined.Percent) }) { nav.sari("taxe") } } else Cart { Rand("Adaugă norma pe ${d.an}", "Fără ea nu putem socoti taxele", ico = { Patrat(Icons.Outlined.Percent, 1) }, sageata = true) { nav.du("activitate") } } }
             Anunturi(nav)
             DeFacut(nav, e)
             Datori(nav)
@@ -78,12 +80,14 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
     Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }) { SumaMare(b, 33, Color.White); T("încasați în $an", Modifier.padding(top = 2.dp), 15, 600, PeCerneala) }
     AlegeAnul(e, inchis = true)
 }
+/** La întreprinderea familială și la cabinete asociate. */
+@Composable private fun ParteaTa(e: Evidenta, t: String) { if (e.cota < 100) T("Partea ta, ${e.cota}%: $t", Modifier.padding(4.dp, 0.dp, 4.dp, 12.dp), 15, 650, PeCerneala) }
 /** Anul arătat pe Acasă și în Taxe. */
 @Composable fun AlegeAnul(e: Evidenta, inchis: Boolean = false) { val d = LocalDepozit.current; val ani = e.ani(d.azi)
     Segmente(d.an, ani.map { it to "$it" }, Modifier.width(if (ani.size > 2) 186.dp else 136.dp), inchis) { d.an = it } }
 
 /** Banii încasați, împărțiți ca suprafață: sus ce rămâne, jos taxele și cheltuielile. Fiecare bucată păstrează loc pentru textul ei. */
-@Composable private fun Impartit(brut: Bani, ramas: Bani, taxe: Bani, chelt: Bani, cuTaxe: Boolean) {
+@Composable private fun Impartit(brut: Bani, ramas: Bani, taxe: Bani, chelt: Bani, cuTaxe: Boolean, parteaTa: Boolean) {
     // La început de an, taxele minime pot trece de încasări: atunci procentele nu spun nimic.
     fun la100(b: Bani) = if (brut <= Bani.zero || ramas < Bani.zero) "" else "${(Math.round(b.valoare * 1000.0 / brut.valoare) / 10.0).toString().replace('.', ',')}%"
     val sus = if (brut <= Bani.zero) .52f else (ramas.valoare.toFloat() / brut.valoare).coerceIn(.42f, .6f); val jos = taxe + chelt
@@ -93,7 +97,7 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
         parte(ramas, if (ramas < Bani.zero) "minus după taxe" else "îți rămân după taxe", 56, Cobalt, Color.White, 326.dp * sus, Modifier.fillMaxWidth())
         Row(Modifier.height(IntrinsicSize.Min)) {
             parte(taxe, if (cuTaxe) "pui deoparte pentru taxe" else "taxe, când apar regulile anului", if (st >= .5f) 31 else 25, Portocaliu, Cerneala, 326.dp * (1 - sus), Modifier.weight(st).fillMaxHeight())
-            parte(chelt, "cheltuieli deductibile", if (st > .5f) 22 else 27, Pal, Cerneala, 326.dp * (1 - sus), Modifier.weight(1 - st).fillMaxHeight())
+            parte(chelt, if (parteaTa) "partea ta din cheltuieli" else "cheltuieli deductibile", if (st > .5f) 22 else 27, Pal, Cerneala, 326.dp * (1 - sus), Modifier.weight(1 - st).fillMaxHeight())
         }
     }
 }
@@ -112,13 +116,16 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
     val luna = if (azi.zi >= 5) e.lunaDeInchis(azi) else null
     val brut = e.situatie(azi.an).venitBrut; val tva = brut >= Praguri.tva.procent(80); val net = d.netrimise
     val gresite = d.probleme.filter { it.fel != Problema.Fel.faraDocument }   // plățile fără factură au rândul lor
-    val n = listOf(net.isNotEmpty(), tva, gresite.isNotEmpty(), fara.isNotEmpty(), luna != null).count { it }; if (n == 0) return
+    // Inventarul se face după 31 decembrie, deci rămâne de făcut și în anul nou.
+    val inventar = e.termeneDeAratat(azi).firstOrNull { it.fel == Termen.Fel.inventar && it.data < azi && !e.esteGata(it) }
+    val n = listOf(net.isNotEmpty(), tva, gresite.isNotEmpty(), fara.isNotEmpty(), inventar != null, luna != null).count { it }; if (n == 0) return
     Cart("De făcut", act = { Et("$n", 'o') }) {
-        net.firstOrNull()?.let { f -> Rand(if (net.size == 1) "Trimite ${f.document} în SPV" else "Trimite ${cate(net.size, "facturi")} în SPV", (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", ico = { Patrat(Icons.AutoMirrored.Outlined.Send, 1) }, sageata = true) { if (net.size == 1) nav.du(rutaFacturii(f.id)) else nav.laFacturi(d, "emise") } }
+        net.firstOrNull()?.let { f -> Rand(if (net.size == 1) "Trimite ${f.document} în SPV" else "Trimite ${cate(net.size, "facturi")} în SPV", (if (f.termen < azi) "Termenul a trecut pe " else "Până pe ") + "${f.termen.zi} ${f.termen.numeLuna}", ico = { Patrat(Icons.AutoMirrored.Outlined.Send, 1) }, sageata = true) { if (net.size == 1) nav.du(rutaFacturii(f.id)) else nav.laFacturi(d, "emise", "netrimise") } }
         if (tva) Rand(if (brut >= Praguri.tva) "Ai trecut de plafonul de TVA" else "Te apropii de plafonul de TVA", "${brut.lei} din ${Praguri.tva.lei} lei", ico = { Patrat(Icons.Outlined.Speed, if (brut >= Praguri.tva) 1 else 0) }, sageata = true) { nav.du("subiect/tva") }
         if (gresite.isNotEmpty()) Rand("De verificat în registru: ${gresite.size}", if (gresite.size == 1) gresite[0].titlu else "Le rezolvi pe rând", ico = { Patrat(Icons.AutoMirrored.Outlined.FactCheck) }, sageata = true) { nav.du("verificare") }
         if (fara.isNotEmpty()) Rand(if (fara.size == 1) "O plată fără factură" else "Plăți fără factură: ${fara.size}", if (fara.size == 1) "${fara[0].explicatie}, ${fara[0].suma.text} lei" else "Fără factură nu sunt cheltuială", ico = { Patrat(Icons.AutoMirrored.Outlined.NoteAdd) }, sageata = true) { if (fara.size == 1) nav.laOperatiune(d, fara[0]) else nav.laFacturi(d, "plati") }
-        luna?.let { (a, l) -> Rand("Închide luna ${Zi.luni[l - 1]}", "După ce ai verificat-o", ico = { Patrat(Icons.Outlined.Lock) }, sageata = true) { d.lunaRegistru = a * 12 + l - 1; nav.sari("registru") } }
+        inventar?.let { Rand("Fă inventarul pe ${it.data.an}", "Cu extrasul din 31 decembrie. Îl păstrezi, nu se trimite.", ico = { Patrat(Icons.Outlined.Inventory2) }, sageata = true) { nav.du("termen/${it.cheie}") } }
+        luna?.let { (a, l) -> Rand("Închide luna ${Zi.luni[l - 1]} $a", "După ce ai verificat-o", ico = { Patrat(Icons.Outlined.Lock) }, sageata = true) { d.lunaRegistru = a * 12 + l - 1; nav.sari("registru") } }
     }
 }
 

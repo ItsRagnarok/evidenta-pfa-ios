@@ -38,7 +38,7 @@ class EcraneTest {
         exista("${t.text} lei"); exista("${(Demo.evidenta.situatie(2026).venitNet - t).text} lei"); exista("Închide luna ianuarie"); exista("Încasări noi în Oblio: 2")
         poza("01-acasa")
         r.onNodeWithText("Urmează").performScrollTo(); poza("02-acasa-jos")
-        r.onNodeWithText("Închide luna ianuarie").performScrollTo().performClick(); r.waitForIdle(); exista("Ianuarie 2026"); exista("15.800,00")
+        r.onNodeWithText("Închide luna ianuarie 2026").performScrollTo().performClick(); r.waitForIdle(); exista("Ianuarie 2026"); exista("15.800,00")
     }
     @Test fun intunecat() { porneste(inchis = true); poza("04-intunecat-acasa"); apasa("Registru"); poza("05-intunecat-registru"); apasa("Taxe"); poza("07-intunecat-taxe"); apasa("Termene"); poza("06-intunecat-termene") }
     @Test fun registruSiModificare() {
@@ -48,7 +48,7 @@ class EcraneTest {
         assertEquals(Bani(30_050), d.evidenta!!.registru.operatiuni.first { it.document == "BON-7" }.suma); exista("Registru")
         deruleaza("Petrol Vest SRL"); r.onAllNodesWithText("Petrol Vest SRL").onFirst().performClick(); r.waitForIdle(); exista("300,50"); simbol("Șterge"); exista("Ștergi operațiunea?"); poza("10-sterge"); r.onAllNodes(hasText("Șterge") and hasClickAction()).onLast().performClick(); r.waitForIdle()
         assertTrue(d.evidenta!!.registru.operatiuni.none { it.document == "BON-7" })
-        simbol("Luna precedentă"); exista("Noiembrie 2026"); simbol("Acțiuni"); apasa("Închide luna"); exista("Închizi luna noiembrie?"); r.onAllNodes(hasText("Închide luna") and hasClickAction()).onLast().performClick(); r.waitForIdle()
+        simbol("Luna precedentă"); exista("Noiembrie 2026"); simbol("Acțiuni"); apasa("Închide luna"); exista("Închizi luna noiembrie 2026?"); r.onAllNodes(hasText("Închide luna") and hasClickAction()).onLast().performClick(); r.waitForIdle()
         assertTrue(d.evidenta!!.registru.esteInchisa(2026, 11)); exista("lună închisă")
     }
     @Test fun adaugaIncasare() {

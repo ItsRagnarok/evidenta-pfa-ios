@@ -111,7 +111,7 @@ private fun necitite(n: Int) = if (n == 1) "Un document nu s-a putut citi" else 
     // După o reparație lista urcă sub deget: a doua atingere a aceluiași buton nu are voie să nimerească altă problemă.
     var ocupat by remember { mutableStateOf(false) }; if (ocupat) LaunchedEffect(Unit) { delay(400); ocupat = false }
 
-    fun fa(x: Reparatie) { if (erori.incearca { d.repara(x) }) { ocupat = true; c.spune(when (x) { is Reparatie.Sterge -> "Am șters-o din registru"; is Reparatie.Muta -> "Am mutat-o pe ${x.zi.text}"; is Reparatie.Depusa -> "Am notat că ai depus-o"; else -> "Am notat" }) } }
+    fun fa(x: Reparatie) { if (erori.incearca { d.repara(x) }) { ocupat = true; c.spune(when (x) { is Reparatie.Sterge -> "Am șters-o din registru"; is Reparatie.Muta -> "Am mutat-o pe ${x.zi.text}"; is Reparatie.Depusa -> "Am notat că ai depus-o"; else -> "Nu te mai întreb" }) } }
     fun deschide(p: Problema, o: Operatiune) { val inchisa = e.registru.esteInchisa(o.data.an, o.data.luna)
         // Documentul se pune din fișă, oricum ar fi luna. Ce se schimbă la plată cere luna deschisă.
         if (p.fel == Problema.Fel.faraDocument || p.fel == Problema.Fel.peCNP) fisa = o.id else if (inchisa) deDeschis = o else nav.du("adauga/${o.id}") }

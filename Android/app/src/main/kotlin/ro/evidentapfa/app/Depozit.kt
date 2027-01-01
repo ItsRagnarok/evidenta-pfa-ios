@@ -30,12 +30,19 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     var pentruIncasare: Operatiune? = null; var pentruClient: ParteFactura? = null
     /** Fila deschisă în Facturi: emise, primite sau plati. */
     var filaFacturi by mutableStateOf("emise")
+    /** Filtrul facturilor emise. Îl alege și rândul „Trimite în SPV” de pe Acasă. */ var filtruFacturi by mutableStateOf("")
     /** Luna din Registru, ca an * 12 + luna - 1, și operațiunea ale cărei detalii se arată. */
     var lunaRegistru by mutableIntStateOf(azi.an * 12 + azi.luna - 1); var deAratat by mutableStateOf<Int?>(null)
     /** Operațiunea la care se derulează registrul și care se luminează o clipă. */
     var deEvidentiat by mutableStateOf<Int?>(null)
+    /** „Registru” apăsat când ești deja acolo: înapoi la luna de acum. */
+    fun lunaDeAcum() { lunaRegistru = azi.an * 12 + azi.luna - 1 }
     /** Duce registrul la operațiune, fără să-i deschidă fișa. */
     fun evidentiaza(id: Int) { val o = evidenta?.registru?.cu(id) ?: return; lunaRegistru = o.data.an * 12 + o.data.luna - 1; deEvidentiat = id }
+    /** Face un import și duce registrul la cea mai nouă operațiune adusă, oricare ar fi luna de azi. Întoarce ce s-a adus, de spus omului; null dacă erau toate deja acolo. */
+    fun adu(una: String, multe: String, f: (Evidenta) -> Evidenta): String? { val inainte = evidenta?.registru?.operatiuni.orEmpty().map { it.id }.toSet(); modifica(f)
+        val noi = evidenta?.registru?.operatiuni.orEmpty().filter { it.id !in inainte }; val ultima = noi.maxWithOrNull(compareBy({ it.data }, { it.id })) ?: return null
+        evidentiaza(ultima.id); return "Am adăugat ${if (noi.size == 1) una else cate(noi.size, multe)}, ${interval(noi.minOf { it.data }, ultima.data)}" }
     fun arata(o: Operatiune) { evidentiaza(o.id); deAratat = o.id }
     /** Ecranul cerut de butonul dintr-un email. */
     var ecranCerut by mutableStateOf<String?>(null)
@@ -55,15 +62,19 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     }
     /** Evidența venită din cont: se scrie pe telefon, dar nu pleacă înapoi. */
     fun dinCont(noua: Evidenta) { fisier?.writeBytes(noua.json().encodeToByteArray()); eroareCitire = null; evidenta = noua }
-    fun modifica(f: (Evidenta) -> Evidenta) = inlocuieste(f(checkNotNull(evidenta)))
+    fun modifica(f: (Evidenta) -> Evidenta) = inlocuieste(f(checkNotNull(evidenta).dupaDocumente(documentePeTelefon + cont.documenteleDinCont)))
     /** O copie pusă în locul evidenței. Documentele nu sunt în ea: rămân la operațiunile care sunt aceleași. Un număr care e acum al altei operațiuni pierde documentul celei vechi, și aici, și în cont. */
-    fun restaureaza(copie: Evidenta) { val veche = evidenta; inlocuieste(veche?.let(copie::inLocul) ?: copie)
-        for (o in veche?.registru?.operatiuni.orEmpty()) copie.registru.cu(o.id)?.takeIf { !it.eAceeasiCu(o) }?.let { stergeDocumentul(o.id); cont.documentSchimbat(o.id) } }
+    fun restaureaza(copie: Evidenta) { val veche = evidenta; inlocuieste((veche?.let(copie::inLocul) ?: copie).dupaDocumente(documentePeTelefon))
+        for (o in veche?.registru?.operatiuni.orEmpty()) { val x = copie.registru.cu(o.id); if (x == null) { if (areDocument(o.id)) cont.documentSchimbat(o.id) } else if (!x.eAceeasiCu(o)) { stergeDocumentul(o.id); cont.documentSchimbat(o.id) } } }
+    /** Registrul a venit din cont, de pe alt dispozitiv. Un număr care e acum al altei operațiuni, de exemplu după o copie restaurată acolo, nu păstrează documentul celei vechi, altfel ar pleca înapoi în cont. O operațiune corectată păstrează cel puțin două din zi, număr, nume și sumă. Întoarce numerele lor. */
+    fun desparteDocumentele(veche: Evidenta): List<Int> = veche.registru.operatiuni.filter { o -> evidenta?.registru?.cu(o.id)?.let { x -> x.fel.esteIncasare != o.fel.esteIncasare || listOf(x.data == o.data, x.document == o.document, x.explicatie == o.explicatie, x.suma == o.suma).count { it } < 2 } == true }.map { it.id }.onEach(::stergeDocumentul)
+    /** Operațiunile cu document care nu mai sunt în copie: documentele lor nu se mai văd după restaurare. */
+    fun documenteFaraLoc(copie: Evidenta) = evidenta?.registru?.operatiuni.orEmpty().count { o -> areDocument(o.id) && copie.registru.cu(o.id)?.eAceeasiCu(o) != true }
     private fun Operatiune.eAceeasiCu(o: Operatiune) = fel.esteIncasare == o.fel.esteIncasare && (document == o.document && (suma == o.suma || explicatie == o.explicatie) || suma == o.suma && data == o.data && explicatie == o.explicatie)
-    /** Banii primiți pe o factură intră și în registru, deci luna lor trebuie să fie deschisă înainte să se schimbe ceva pe factură. */
-    fun cereLunaDeschisa(z: Zi) { if (evidenta?.registru?.esteInchisa(z.an, z.luna) == true) throw EroareCuMesaj("Luna ${Zi.luni[z.luna - 1]} ${z.an} e închisă, deci încasarea nu poate intra în registru. Deschide luna din Registru, la Acțiuni, apoi încearcă din nou.") }
 
     // Documente atașate
+    /** Un document rămas fără operațiune își ține și el numărul, ca să nu ajungă la una nouă. */
+    private val documentePeTelefon get() = bonuri?.list().orEmpty().mapNotNull { it.substringBefore('.').toIntOrNull() }.toSet()
     private val bonuri get() = dosar?.let { File(it, "bonuri") }
     /** Crește la fiecare document adăugat sau șters, ca listele să se redeseneze. */
     var versiuneDocumente by mutableIntStateOf(0); private set
@@ -98,7 +109,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     val probleme: List<Problema> by derivedStateOf { this.evidenta?.verifica(this.azi, citiri.bune, ::areDocument).orEmpty() }
     /** Aceeași operațiune, rămasă în registru fără document, dacă cea ștearsă are unul pe telefon. */
     fun primesteDocumentul(sters: Int): Int? { val r = evidenta?.registru ?: return null; val o = r.cu(sters) ?: return null; if (document(sters) == null) return null
-        return r.dublura(!o.fel.esteIncasare, o.document, o.explicatie, o.suma, o.data, sters)?.takeIf { it.fel != Dublura.Fel.altaSuma }?.operatiune?.id?.takeIf { !areDocument(it) } }
+        return r.dublura(!o.fel.esteIncasare, o.document, o.explicatie, o.suma, o.data, sters, o.valuta?.takeIf { it.eBuna }?.let { it.suma to it.moneda })?.takeIf { it.fel != Dublura.Fel.altaSuma }?.operatiune?.id?.takeIf { !areDocument(it) } }
     /** Face ce a ales omul. La ștergere, luna închisă se deschide și documentul pleacă odată cu operațiunea, dacă cea rămasă îl are pe al ei. */
     fun repara(r: Reparatie) {
         cereAcces(); if (r !is Reparatie.Sterge) return modifica { it.repara(r) }
@@ -136,9 +147,9 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     /** Listele din Facturi, ca să nu clipească la fiecare intrare: documentele emise, pe tip, cu locul de unde continuă, și facturile primite. */
     val emise = androidx.compose.runtime.mutableStateMapOf<String, Pair<List<DocumentFactura>, String?>>(); var primite by mutableStateOf<List<FacturaPrimita>?>(null)
     suspend fun iaEmise(tip: String, maiMult: Boolean = false) { val v = emise[tip].takeIf { maiMult }; val (l, dupa) = DocumentFactura.lista(cont.api("GET", "/facturi?tip=$tip" + (v?.second?.let { "&dupa=${java.net.URLEncoder.encode(it, "UTF-8")}" } ?: ""))); emise[tip] = v?.first.orEmpty() + l to dupa }
-    /** Toate facturile emise, cel mult ultima mie: din ele se adună cât i s-a facturat fiecărui client. */
-    suspend fun toateEmise(): List<DocumentFactura> { val l = mutableListOf<DocumentFactura>(); var dupa: String? = null
-        if (facturare?.gata == true) do { val (x, y) = DocumentFactura.lista(cont.api("GET", "/facturi?tip=factura" + (dupa?.let { "&dupa=${java.net.URLEncoder.encode(it, "UTF-8")}" } ?: ""))); l += x; dupa = y } while (dupa != null && x.isNotEmpty() && l.size < 1_000)
+    /** Toate facturile emise, cel mult ultima mie: din ele se adună cât i s-a facturat fiecărui client, iar fără [tip], și proformele, și chitanțele, se caută. [vine] primește ce s-a strâns după fiecare pagină și dacă sunt toate. */
+    suspend fun toateEmise(tip: String? = "factura", vine: (List<DocumentFactura>, Boolean) -> Unit = { _, _ -> }): List<DocumentFactura> { val l = mutableListOf<DocumentFactura>(); var dupa: String? = null
+        if (facturare?.gata == true) do { val q = listOfNotNull(tip?.let { "tip=$it" }, dupa?.let { "dupa=${java.net.URLEncoder.encode(it, "UTF-8")}" }); val (x, y) = DocumentFactura.lista(cont.api("GET", "/facturi" + if (q.isEmpty()) "" else "?" + q.joinToString("&"))); l += x; dupa = y.takeIf { x.isNotEmpty() }; vine(l.toList(), dupa == null) } while (dupa != null && l.size < 1_000)
         return l }
     suspend fun iaPrimite() { val l = mutableListOf<FacturaPrimita>(); var dupa: String? = null
         if (facturare?.gata == true && facturare?.anaf?.disponibil == true) do { val x = FacturaPrimita.lista(cont.api("GET", "/primite" + (dupa?.let { "?dupa=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""))); l += x.facturi; dupa = x.dupa } while (dupa != null && x.facturi.isNotEmpty() && l.size < 1_000)
@@ -148,6 +159,13 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
     suspend fun iaFacturare() { facturare = if (cont.areFacturare && !cont.previzualizare) Facturare.dinJson(cont.api("GET", "/facturare")) else Facturare() }
     suspend fun reiaProprii() { if (facturare?.gata != true) { proprii = emptyList(); netrimiseAici = emptyList(); return }; val t = cont.api("GET", "/facturi/lista"); proprii = FacturaOblio.lista(t); netrimiseAici = FacturaNetrimisa.gaseste(FacturaOblio.netrimise(t), azi) }
     private fun uitaOblio() { noiOblio = null; facturi = null; netrimiseOblio = emptyList(); ultimaVerificare = 0 }
+    /** Facturile, dacă nu au venit încă. Fără internet rămâne cum era. */
+    suspend fun aduFacturile() {
+        if (proprii == null) try { iaFacturare(); reiaProprii() } catch (_: java.io.IOException) { }
+        if (facturi == null) try { reiaFacturi() } catch (_: java.io.IOException) { }
+    }
+    /** Omul are facturi aici sau în Oblio, dar lista lor nu a venit: nu știm dacă vreuna e netrimisă. */
+    val facturiNestiute get() = cont.areFacturare && !cont.previzualizare && proprii == null || facturi == null && runCatching { contOblio() }.getOrNull() != null
     suspend fun reiaFacturi() {
         val c = contOblio() ?: return
         primeste(facturiOblio(c, azi.an))
@@ -173,17 +191,27 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         aduceDinOblio = true
         try { if (facturare == null) iaFacturare(); facturare?.let { if (it.gata && !it.oblioAdus) aduDinOblio(true) } } catch (_: java.io.IOException) { } finally { aduceDinOblio = false }
     }
-    /** Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe. */
-    suspend fun marcheaza(toate: List<IncasareOblio>): String? {
+    /** Câte încasări la fel, din aceeași zi, are deja factura: a doua rată egală nu e o repetare. */
+    fun laFel(id: String, z: Zi, suma: Bani) = (facturi.orEmpty() + proprii.orEmpty()).firstOrNull { it.id == id }?.laFel(z, suma) ?: 0
+    /** Câte la fel are registrul; cea de acum e printre ele. */
+    private fun laFel(i: IncasareOblio) = evidenta?.registru?.incasariLaFel(listOf(i.serie, i.numar).filter { it.isNotEmpty() }.joinToString(" "), i.data, i.suma) ?: 0
+    /** Încasarea e deja în registru; aici ajunge și pe factură, dacă ea nu le are deja pe toate cele la fel din registru. */
+    private suspend fun treceAici(i: IncasareOblio) { val f = proprii.orEmpty().first { it.serie == i.serie && it.numar == i.numar }; val j = cont.api("GET", "/facturi/${f.id.removePrefix("tc-")}"); val x = try { DetaliiFactura.dinJson(j).second } catch (_: Exception) { throw EroareCuMesaj("Serverul a trimis un răspuns neașteptat. Încearcă mai târziu.") }
+        if (x.laFel(i.data, i.suma) >= maxOf(1, laFel(i))) return
+        // Serverul primește 30 de caractere, deci un număr lung se scurtează ca să încapă și „plata 2”.
+        val nr = i.document.trim().ifEmpty { "Banca" }.take(30); fun liber(n: String) = x.documentLiber(n, i.data, i.suma)
+        cont.api("POST", "/facturi/incasare", i.copy(document = liber(nr).takeIf { it.length <= 30 } ?: liber(nr.take(20))).json()) }
+    /** Încasările sunt deja în registru; aici se marchează și în Oblio. Întoarce ce nu a mers, ca omul să știe. [stiute]: câte la fel avea factura când omul a cerut-o. */
+    suspend fun marcheaza(toate: List<IncasareOblio>, stiute: Int = 0): String? {
         if (toate.isEmpty()) return null
         val picate = mutableListOf<Pair<IncasareOblio, String>>()
         val (aici, l) = toate.partition { i -> proprii.orEmpty().any { it.serie == i.serie && it.numar == i.numar } }
-        for (i in aici) try { cont.api("POST", "/facturi/incasare", i.json()) } catch (e: java.io.IOException) { picate += i to e.mesaj }
+        for (i in aici) try { treceAici(i) } catch (e: java.io.IOException) { picate += i to e.mesaj }
         if (aici.isNotEmpty()) try { reiaProprii() } catch (_: java.io.IOException) { }
         if (l.isNotEmpty()) try {
             val c = contOblio() ?: throw EroareCuMesaj("Contul Oblio nu mai e legat.")
             val t = oblio.autentifica(c.email, c.cheie)
-            for (i in l) try { oblio.incaseaza(t, c.firma.cif, i) } catch (e: java.io.IOException) { picate += i to e.mesaj }
+            for (i in l) try { oblio.incaseaza(t, c.firma.cif, i, maxOf(stiute, laFel(i) - 1)) } catch (e: java.io.IOException) { picate += i to e.mesaj }
         } catch (e: java.io.IOException) { picate.removeAll { it.first in l }; picate += l.map { it to e.mesaj } }
         if (l.isNotEmpty()) try { reiaFacturi() } catch (_: java.io.IOException) { }
         return if (picate.isEmpty()) null else "Încasarea e în registru, dar pe factură nu s-a marcat: ${picate.joinToString { "${it.first.serie} ${it.first.numar}" }}. ${picate[0].second} Încearcă din nou din Facturi."
@@ -235,7 +263,7 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         seif?.sterge(); citiri.sterge()
         fisier?.let { it.delete(); check(!it.baseFile.exists()) { "Registrul nu a putut fi șters." } }
         context?.takeIf { !cont.previzualizare }?.let { Export.curata(it); Amintiri.anuleaza(it) }
-        golit++; primit = null; dinPrimita = null; categoriePrimita = null; dupaEmitere = null; pentruIncasare = null; pentruClient = null; ecranCerut = null; deAratat = null; deEvidentiat = null; filaFacturi = "emise"; lunaRegistru = azi.an * 12 + azi.luna - 1; uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; emise.clear(); primite = null; an = azi.an; versiuneDocumente++; evidenta = null
+        golit++; primit = null; dinPrimita = null; categoriePrimita = null; dupaEmitere = null; pentruIncasare = null; pentruClient = null; ecranCerut = null; deAratat = null; deEvidentiat = null; filaFacturi = "emise"; filtruFacturi = ""; lunaRegistru = azi.an * 12 + azi.luna - 1; uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; emise.clear(); primite = null; an = azi.an; versiuneDocumente++; evidenta = null
     }
 
     companion object {
@@ -250,6 +278,19 @@ class Depozit(evidenta: Evidenta?, azi: Zi, private val dosar: File?, private va
         }
     }
 }
+
+/** „1–31 decembrie 2026”, „3 noiembrie – 22 decembrie 2026”. */
+internal fun interval(a: Zi, b: Zi) = if (a == b) a.text else if (a.an == b.an && a.luna == b.luna) "${a.zi}–${b.text}" else (if (a.an == b.an) "${a.zi} ${a.numeLuna}" else a.text) + " – " + b.text
+/** Câte încasări egale are factura în ziua dată. */
+internal fun FacturaOblio.laFel(z: Zi, suma: Bani) = incasari.orEmpty().count { it.data == z && it.valoare == suma }
+internal fun DetaliiFactura.laFel(z: Zi, suma: Bani) = incasari.count { it.data == z.iso && it.suma == suma.valoare }
+/** Serverul ia aceeași zi, sumă și document drept aceeași plată trimisă din nou. A doua rată egală are deci alt document. */
+internal fun DetaliiFactura.documentLiber(document: String, z: Zi, suma: Bani): String { val puse = incasari.filter { it.data == z.iso && it.suma == suma.valoare }.map { it.document }; return generateSequence(1) { it + 1 }.map { if (it == 1) document else "$document, plata $it" }.first { it !in puse } }
+/** Trecută dintr-o factură, deci omul știe că e o plată a ei: două rate egale nu sunt copii și nu se mai întreabă de ele. [alta]: încasarea din extras despre care a spus că e alta. */
+internal fun Evidenta.incasareDinFactura(z: Zi, document: String, client: String, suma: Bani, mod: Mod, alta: Int?): Pair<Evidenta, Int> =
+    incasare(z, document, client, suma, mod).let { (r, i) -> r.altaPlata(i).suntDoua(i).let { if (alta != null) it.altaDecatInExtras(alta, i) else it } to i }
+/** Vreunul din anii de acum e la sistem real? Întrebările despre cheltuieli ajută doar atunci. */
+internal fun Evidenta.areReal(azi: Zi) = (azi.an - 1..azi.an).any { regim(it) == Regim.real }
 
 val ByteArray.estePDF get() = size > 4 && decodeToString(0, 4) == "%PDF"
 

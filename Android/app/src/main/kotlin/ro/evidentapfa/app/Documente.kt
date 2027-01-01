@@ -147,7 +147,7 @@ object Export {
     }
     fun evidentaFiscala(c: Context, e: Evidenta, an: Int, azi: Zi): File = scrie(c, "evidenta-fiscala-$an") { p ->
         p.titlu("Registrul de evidență fiscală", "${e.antet}, anul $an")
-        p.text("Venituri din activități independente, ${if (e.profil.regim == Regim.real) "sistem real" else "normă de venit"}. Sursa: ${e.nume}.")
+        p.text("Venituri din activități independente, ${if (e.regim(an) == Regim.real) "sistem real" else "normă de venit"}. Sursa: ${e.nume}.")
         p.randuri("Elemente de calcul pentru stabilirea venitului net anual/pierderii nete anuale", "Valoare (lei)", e.randuriEvidentaFiscala(an))
         p.text("Întocmit la ${azi.text}.")
         p.semnatura()

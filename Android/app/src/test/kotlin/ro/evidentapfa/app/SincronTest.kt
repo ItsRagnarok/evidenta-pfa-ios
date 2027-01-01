@@ -70,4 +70,16 @@ class SincronTest {
         c.date = c.evidenta!!.cu("SOFTWARE").json(); c.revizie++; c.documente[3] = altPDF; d.modifica { it.cu("MOTORINĂ") }; assertEquals(Cont.Sincron.conflict, sincron(d)); runBlocking { d.cont.alege(d, true) }
         assertEquals(Cont.Sincron.salvat, sincron(d)); assertEquals(listOf("1", "2", "MOTORINĂ"), c.evidenta.documente); assertNull("factura din browser nu e a motorinei", d.document(3)); assertFalse(c.documente.containsKey(3)); assertArrayEquals(pdf, d.document(1)!!.readBytes())
     }
+    private fun Evidenta.plati(doc: String, nume: String, zi: Int, lei: Long) = plata(Zi(2026, 2, zi), doc, nume, Bani.lei(lei), Mod.banca, Categorie.servicii).first
+    /** Pe alt dispozitiv s-a restaurat o copie în care numărul e al altei plăți: documentul celei vechi nu pleacă înapoi din telefonul acesta. */
+    @Test fun copiaRestaurataPeAltDispozitivNuLipesteDocumente() {
+        val d = intrat(); d.modifica { it.plati("FF 2", "Doi SRL", 2, 20).plati("FF 3", "Trei SRL", 3, 30) }; d.salveazaDocument(pdf, 2); d.salveazaDocument(altPDF, 3); sincron(d); assertEquals(2, c.documente.size)
+        c.date = gol.cu("1").plati("ALTA 9", "Alta Firma SRL", 9, 77).plati("FF 3", "Trei SRL", 3, 30).json(); c.revizie++; c.documente -= 2; assertEquals(Cont.Sincron.salvat, sincron(d)); assertNull("factura veche nu e a plății noi", d.document(2)); assertFalse(c.documente.containsKey(2)); assertArrayEquals(altPDF, d.document(3)!!.readBytes())
+    }
+    /** Documentele rămase după o restaurare făcută în browser se văd acolo; telefonul nu le șterge la prima sincronizare și nici nu dă numărul lor altei plăți. */
+    @Test fun documenteleRamaseInContNuSeStergSingure() {
+        val d = intrat(); c.documente[2] = pdf; assertEquals(Cont.Sincron.salvat, sincron(d)); assertArrayEquals(pdf, c.documente[2]); d.modifica { it.plati("FF 3", "Trei SRL", 3, 30) }; assertEquals(3, d.evidenta!!.registru.operatiuni.last().id); sincron(d); assertEquals(setOf(2), c.documente.keys.toSet())
+        // La restaurarea făcută aici, cu avertisment, pleacă odată cu operațiunile lor.
+        d.salveazaDocument(altPDF, 3); sincron(d); assertEquals(setOf(2, 3), c.documente.keys.toSet()); val copie = gol.cu("1"); assertEquals(1, d.documenteFaraLoc(copie)); d.restaureaza(copie); assertEquals(Cont.Sincron.salvat, sincron(d)); assertEquals(setOf(2), c.documente.keys.toSet())
+    }
 }

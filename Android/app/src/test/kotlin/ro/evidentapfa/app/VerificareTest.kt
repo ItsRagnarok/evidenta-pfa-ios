@@ -61,7 +61,7 @@ class VerificareTest {
         // Mută: fără lună închisă și fără declarație depusă, pe loc.
         atinge("Mut-o pe 1 ianuarie 2027"); assertEquals(azi, d.op(a)!!.data); assertEquals("Am mutat-o pe 1 ianuarie 2027", mesaj); sus(); assertTrue("rămâne pe ecran", are("Verificare") && are("5 lucruri de văzut"))
         // Factura pe CNP și cea care lipsește se văd în fișă, peste același ecran.
-        atinge("Vezi plata"); astept("Se scade"); assertTrue(are("Vezi documentul")); inchideFoaia(); atinge("E bine așa"); assertEquals("Am notat", mesaj)
+        atinge("Vezi plata"); astept("Se scade"); assertTrue(are("Vezi documentul")); inchideFoaia(); atinge("E bine așa"); assertEquals("Nu te mai întreb", mesaj)
         // Suma: se modifică plata, apoi te întorci unde erai.
         atinge("Modifică plata"); astept("Modifică plata"); scrie("Suma, lei", "121,50"); apasa("Salvează"); astept("Verificare"); assertEquals(Bani(12_150), d.op(b)!!.suma); nuE("Suma e alta pe document")
         atinge("Pune documentul"); astept("Lipsește factura"); assertTrue(are("Fotografiază")); inchideFoaia(); assertNotNull(d.op(f))

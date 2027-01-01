@@ -267,7 +267,7 @@ private fun Modifier.panaLaMargine() = layout { m, c -> val p = 16.dp.roundToPx(
     Column(Modifier.weight(1f).padding(top = 2.dp)) { T(t, gros = 600); if (!d.isNullOrEmpty()) T(d, marime = 14, c = cul.stins) }
 } } }
 @Composable fun Gol(simbol: ImageVector, titlu: String, text: String) = Column(Modifier.fillMaxWidth().padding(24.dp, 36.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-    Patrat(simbol, s = 58.dp); T(titlu, Modifier.padding(top = 6.dp), 19, 800, aliniat = TextAlign.Center, strans = -.02, rand = 1.2); T(text, c = cul.stins, aliniat = TextAlign.Center)
+    Patrat(simbol, s = 58.dp); T(titlu, Modifier.padding(top = 6.dp), 19, 800, aliniat = TextAlign.Center, strans = -.02, rand = 1.2); if (text.isNotEmpty()) T(text, c = cul.stins, aliniat = TextAlign.Center)
 }
 @Composable fun Roata(m: Modifier = Modifier) = Box(m.fillMaxWidth().padding(48.dp), Alignment.Center) { CircularProgressIndicator(color = cul.prim, modifier = Modifier.semantics { contentDescription = "Se încarcă" }) }
 /** Bloc colorat cu o sumă mare. */

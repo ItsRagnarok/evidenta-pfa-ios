@@ -45,7 +45,7 @@ import java.nio.charset.Charset
 private fun Context.numeFisier(u: Uri) = try { contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } } catch (_: Exception) { null }.orEmpty()
 
 @Composable fun OblioEcran(nav: NavHostController) {
-    val d = LocalDepozit.current
+    val d = LocalDepozit.current; val context = LocalContext.current
     val c = rememberCoroutineScope()
     val erori = rememberErori()
     var cont by remember { mutableStateOf<ContOblio?>(null) }
@@ -73,7 +73,7 @@ private fun Context.numeFisier(u: Uri) = try { contentResolver.query(u, arrayOf(
         val z = citeste(f, an); rezultat = z; alese = z.noi.map { it.id }.toSet(); cautat = true
     }
     Ecran("Import din Oblio", { if (!lucreaza) nav.inapoi() }, act = { if (x != null && r != null) IB(Icons.Outlined.Refresh, "Caută din nou", !lucreaza) { cauta(x) } }, jos = if (x == null) null else if (r == null) ({ Buton(if (an == 0) "Caută toate încasările" else "Caută încasările din $an", Icons.Outlined.Search, 'p', Modifier.weight(1f), lucreaza = lucreaza) { cauta(x) } })
-        else if (r.propuneri.isEmpty()) null else ({ Buton("Importă ${incasari(alese.size)}", Icons.Outlined.Check, 'p', Modifier.weight(1f), alese.isNotEmpty(), lucreaza) { if (erori.incearca { d.modifica { e -> e.importa(r.propuneri.filter { it.id in alese }) } }) { d.noiOblio = null; nav.popBackStack() } } })) {
+        else if (r.propuneri.isEmpty()) null else ({ Buton("Importă ${incasari(alese.size)}", Icons.Outlined.Check, 'p', Modifier.weight(1f), alese.isNotEmpty(), lucreaza) { erori.incearca { val adus = d.adu("o încasare", "încasări") { e -> e.importa(r.propuneri.filter { it.id in alese }) }; d.noiOblio = null; nav.dupaImport(context, adus) } } })) {
         if (x == null && firme.isEmpty()) {
             cart("Leagă contul Oblio", linie = false) { Campuri(2.dp) { T("Cheia este în Oblio, la Setări, Date Cont. Nu este parola ta.", marime = 14, c = cul.stins)
                 CampText("Emailul din Oblio", email, KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email)) { email = it }
@@ -103,6 +103,8 @@ private fun Context.numeFisier(u: Uri) = try { contentResolver.query(u, arrayOf(
         item { Nota("Vine doar ce ți s-a plătit, la data încasării. Autofacturile, alte încasări și cheltuielile le adaugi manual.") }
     }
 }
+/** Registrul se deschide pe luna celei mai noi operațiuni aduse, oricare ar fi luna de azi, și spune ce a intrat. */
+private fun NavHostController.dupaImport(c: Context, adus: String?) { c.spune(adus ?: "Erau deja în registru"); if (adus != null && currentDestination != null) sari("registru") else popBackStack() }
 private fun incasari(n: Int) = if (n == 1) "o încasare" else if (n % 100 in 1..19 || n == 0) "$n încasări" else "$n de încasări"
 private fun miscari(n: Int) = if (n == 1) "o mișcare" else if (n % 100 in 1..19 || n == 0) "$n mișcări" else "$n de mișcări"
 private val Categorie.simbol: ImageVector get() = when (this) { Categorie.servicii -> Icons.Outlined.Handshake; Categorie.materiale -> Icons.Outlined.Inventory2; Categorie.software -> Icons.Outlined.Cloud; Categorie.publicitate -> Icons.Outlined.Campaign; Categorie.chirie -> Icons.Outlined.Business; Categorie.telefon -> Icons.Outlined.PhoneAndroid; Categorie.utilitati -> Icons.Outlined.Lightbulb; Categorie.auto -> Icons.Outlined.DirectionsCar; Categorie.deplasari -> Icons.Outlined.Flight; Categorie.comisioane -> Icons.Outlined.AccountBalance
@@ -113,14 +115,14 @@ private val ORDINE = listOf(Categorie.materiale, Categorie.servicii, Categorie.a
 private fun Categorie.pescurt(b: Bani) = when (this) { Categorie.telefon, Categorie.utilitati, Categorie.chirie, Categorie.software -> "Alegi cât e pentru activitate"; Categorie.auto -> "Se scade jumătate"; Categorie.protocol_ -> "Se scade în limita a 2% pe an"; Categorie.echipament -> if (b >= Praguri.mijlocFix) "Se scade treptat, prin amortizare" else "Se scade tot"; Categorie.taxePlatite, Categorie.amenzi, Categorie.retragere -> "Nu se scade"; else -> "Se scade tot" }
 
 /** O variantă din foaia „Ce este”. */
-@Composable private fun Varianta(i: ImageVector, t: String, s: String, ales: Boolean, apasa: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (ales) cul.pal else cul.card2).then(if (ales) Modifier.border(2.5.dp, cul.prim, RoundedCornerShape(16.dp)) else Modifier).selectable(ales, role = Role.RadioButton, onClick = apasa).padding(14.dp, 11.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) { Patrat(i, s = 40.dp, fond = cul.card, c = cul.prim); Column(Modifier.weight(1f)) { T(t, gros = 700, rand = 1.3); T(s, marime = 13.5, c = if (ales) cul.text else cul.stins) }; if (ales) Icon(Icons.Outlined.CheckCircle, null, Modifier.size(24.dp), cul.prim) }
+@Composable private fun Varianta(i: ImageVector, t: String, s: String?, ales: Boolean, apasa: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (ales) cul.pal else cul.card2).then(if (ales) Modifier.border(2.5.dp, cul.prim, RoundedCornerShape(16.dp)) else Modifier).selectable(ales, role = Role.RadioButton, onClick = apasa).padding(14.dp, 11.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) { Patrat(i, s = 40.dp, fond = cul.card, c = cul.prim); Column(Modifier.weight(1f)) { T(t, gros = 700, rand = 1.3); if (s != null) T(s, marime = 13.5, c = if (ales) cul.text else cul.stins) }; if (ales) Icon(Icons.Outlined.CheckCircle, null, Modifier.size(24.dp), cul.prim) }
 
 /** Extrasul citit și ce a ales omul. Rămân la rotirea telefonului, iar ce a pornit merge până la capăt. */
 internal class ExtrasVM : androidx.lifecycle.ViewModel() {
     var propuneri by mutableStateOf<List<PropunereExtras>>(emptyList()); var alese by mutableStateOf<Set<String>>(emptySet()); var deschisa by mutableStateOf<String?>(null); var fisier by mutableStateOf("")
     var lucreaza by mutableStateOf(false); private set
     /** Mișcările sunt în registru; ce nu a mers pe facturi se spune înainte de plecare. */
-    var importat by mutableStateOf(false); var ramas by mutableStateOf<String?>(null); val erori = Erori()
+    var importat by mutableStateOf(false); /** Ce a intrat, de spus în registru. */ var adus: String? = null; var ramas by mutableStateOf<String?>(null); val erori = Erori()
     fun fa(f: suspend () -> Unit) { if (lucreaza) return; lucreaza = true; viewModelScope.launch { try { erori.incearca { f() } } finally { lucreaza = false } } }
 }
 @Composable fun ExtrasEcran(nav: NavHostController, pornire: String? = null) {
@@ -137,8 +139,8 @@ internal class ExtrasVM : androidx.lifecycle.ViewModel() {
         if (d.facturi == null) try { d.reiaFacturi() } catch (_: java.io.IOException) { }
         s.propuneri = ReguliExtras.propuneri(l, d.evidenta!!, d.deIncasat); s.alese = s.propuneri.filter { it.stare == PropunereExtras.Stare.noua && it.sigura }.map { it.id }.toSet()
     }
-    LaunchedEffect(s.importat) { if (s.importat) { context.spune("Mișcările sunt în registru"); nav.popBackStack() } }
-    s.ramas?.let { m -> Mesaj(m) { s.ramas = null; nav.popBackStack() } }
+    LaunchedEffect(s.importat) { if (s.importat) nav.dupaImport(context, s.adus) }
+    s.ramas?.let { m -> Mesaj(m) { s.ramas = null; nav.dupaImport(context, s.adus) } }
     val alege = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) s.fa {
             val b = context.citesteOcteti(u); s.fisier = context.numeFisier(u)
@@ -154,9 +156,10 @@ internal class ExtrasVM : androidx.lifecycle.ViewModel() {
         fun pune(n: PropunereExtras) { s.propuneri = s.propuneri.map { if (it.id == p.id) n else it } }
         Foaie({ s.deschisa = null }, { ButonLat("Gata", fel = 'p') { bifeaza(p.id); s.deschisa = null } }) {
             H2(p.nume, "${ziLunga(p.linie.data, d.azi)}${p.linie.detalii.takeIf { it.isNotEmpty() }?.let { ", $it" } ?: ""}") { SumaMare(p.linie.suma, 24, semn = if (p.estePlata) "" else "+") }
-            if (p.estePlata) {
-                if (p.categorie.cereProcent) Cart { Pas("Pentru activitate: ${p.procent}%", p.procent, 0..100, 5) { pune(p.copy(procent = it)) } }
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) { for (k in ORDINE) Varianta(k.simbol, k.nume, k.pescurt(p.linie.suma.abs), k == p.categorie && (p.id in alese || k != Categorie.altele || p.sigura)) { pune(p.copy(categorie = k)); bifeaza(p.id) } }
+            if (p.estePlata) { val norma = d.evidenta?.regim(p.linie.data.an) == Regim.norma
+                if (norma) Nota("La normă, cheltuielile nu scad taxele.")
+                if (!norma && p.categorie.cereProcent) Cart { Pas("Pentru activitate: ${p.procent}%", p.procent, 0..100, 5) { pune(p.copy(procent = it)) } }
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) { for (k in ORDINE) Varianta(k.simbol, k.nume, if (norma) null else k.pescurt(p.linie.suma.abs), k == p.categorie && (p.id in alese || k != Categorie.altele || p.sigura)) { pune(p.copy(categorie = k)); bifeaza(p.id) } }
                 Alegere("Furnizor din", p.origine, ORIGINI) { pune(p.copy(origine = it)) }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -172,10 +175,9 @@ internal class ExtrasVM : androidx.lifecycle.ViewModel() {
     val zile = propuneri.map { it.linie.data }
     Ecran("Extras bancar", { if (!lucreaza) nav.inapoi() }, if (propuneri.isEmpty()) null else (if (s.fisier.isEmpty()) "" else "${s.fisier}, ") + "${scurta(zile.min(), d.azi)} – ${scurta(zile.max(), d.azi)}", jos = if (propuneri.isEmpty()) null else ({ Buton("Importă ${miscari(alese.size)}", Icons.Outlined.Check, 'p', Modifier.weight(1f), alese.isNotEmpty(), lucreaza) { s.fa {
         val a = s.propuneri.filter { it.id in s.alese }
-        d.modifica { e -> e.importaExtras(a) }
+        s.adus = d.adu("o mișcare", "mișcări") { e -> e.importaExtras(a) }
         // Odată trecută în registru, încasarea se marchează și pe factura ei, chiar dacă omul pleacă din aplicație.
         val m = withContext(NonCancellable) { d.marcheaza(IncasareOblio.din(a)) }
-        val z = a.maxOf { it.linie.data }; d.lunaRegistru = z.an * 12 + z.luna - 1
         if (m == null) s.importat = true else s.ramas = m
     } } })) {
         if (propuneri.isEmpty()) {
@@ -190,7 +192,7 @@ internal class ExtrasVM : androidx.lifecycle.ViewModel() {
             RandAles(p.nume, "${p.linie.data.zi} ${p.linie.data.lunaScurta}" + (p.linie.detalii.takeIf { it.isNotEmpty() && it != p.nume }?.let { ", ${it.take(48).lowercase()}" } ?: ""), (if (p.estePlata) "−" else "+") + p.linie.suma.abs.text, p.id in alese, p.sePoateAlege, { if (p.id in s.alese) bifeaza(p.id, false) else if (p.estePlata && p.categorie == Categorie.altele) s.deschisa = p.id else bifeaza(p.id) }, { s.deschisa = p.id }) {
                 if (lipsa) Row(verticalAlignment = Alignment.CenterVertically) { T(if (p.estePlata) "Alege categoria" else "Alege ce este", marime = 14, gros = 700, c = cul.atent); Icon(Icons.Outlined.ChevronRight, null, Modifier.size(17.dp), cul.atent) }
                 else when (p.stare) {
-                    PropunereExtras.Stare.noua -> if (p.seLeaga) Et("Plătește ${p.factura!!.document}", 'b') else Et(if (!p.estePlata) (if (p.esteVenit) "Venit" else "Bani puși de tine") else p.categorie.nume + if (p.categorie == Categorie.auto) ", 50%" else if (p.categorie.cereProcent && p.procent < 100) ", ${p.procent}%" else "")
+                    PropunereExtras.Stare.noua -> if (p.seLeaga) Et("Plătește ${p.factura!!.document}", 'b') else Et(if (!p.estePlata) (if (p.esteVenit) "Venit" else "Bani puși de tine") else p.categorie.nume + if (d.evidenta?.regim(p.linie.data.an) == Regim.norma) "" else if (p.categorie == Categorie.auto) ", 50%" else if (p.categorie.cereProcent && p.procent < 100) ", ${p.procent}%" else "")
                     PropunereExtras.Stare.inRegistru -> Et("E deja în registru"); PropunereExtras.Stare.seamana -> Et("Pare să fie deja în registru", 'a'); PropunereExtras.Stare.lunaInchisa -> Et("Luna este închisă"); PropunereExtras.Stare.valuta -> Et("În ${p.linie.moneda}, adaug-o manual în lei")
                 } } }
         val deTine = neclare.count { it.id !in alese }
