@@ -10,6 +10,8 @@ public struct BonCitit: Equatable, Sendable {
     /// Moneda totalului; "RON" dacă pe document nu apare alta.
     public var moneda = "RON"
     public var origine: Origine?
+    /// TVA-ul pus de furnizor, în moneda totalului; `nil` dacă nu e clar. Se folosește doar la furnizorii din străinătate.
+    public var tva: Bani?
 
     public init(fragmente: [Fragment]) {
         var randuri: [[Fragment]] = []
@@ -34,7 +36,12 @@ public struct BonCitit: Equatable, Sendable {
         let partial = ["TVA", "VAT", "SUBTOTAL", "SUB TOTAL", "SUB-TOTAL", "TOTAL TAXE", "TOTAL TAX", "EXCLUDING", "EXCL", "FARA", "WITHOUT"]
         let siguri = mari.indices.filter { i in dePlata.contains { mari[i].contains($0) } }
         let restul = mari.indices.filter { i in mari[i].contains("TOTAL") && !partial.contains { mari[i].contains($0) } }
-        for i in siguri + restul {
+        // „Total (incl. VAT)” e chiar totalul, nu TVA-ul.
+        let cuTVA = mari.indices.filter { i in
+            let c = Self.litere(mari[i])
+            return c.contains("TOTAL") && c.contains { Self.cuvinteTVA.contains($0) } && (c.contains { Self.inclus.contains($0) } || mari[i].contains("CU TVA")) && !partial.contains { $0 != "TVA" && $0 != "VAT" && mari[i].contains($0) }
+        }
+        for i in siguri + cuTVA + restul {
             guard let (s, rand) = Self.suma(mari[i]).map({ ($0, i) }) ?? (i + 1 < mari.count ? Self.suma(mari[i + 1]).map { ($0, i + 1) } : nil) else { continue }
             total = s; moneda = Self.moneda(mari[rand]) ?? Self.moneda(mari[i]) ?? "RON"; break
         }
@@ -43,6 +50,46 @@ public struct BonCitit: Equatable, Sendable {
         let emitere = mari.filter { l in ["DATE OF ISSUE", "ISSUE DATE", "INVOICE DATE", "DATE PAID", "DATA EMITERII", "DATA FACTURII"].contains { l.contains($0) } }
         data = (emitere + mari).lazy.compactMap(Self.data).first
         origine = Self.origine(mari)
+        tva = total.flatMap { Self.tva(mari, $0, moneda) }
+    }
+
+    private static func litere(_ l: String) -> [String] { l.split { !$0.isLetter }.map(String.init) }
+    private static let cuvinteTVA: Set<String> = ["VAT", "TVA", "TAX", "TAXES", "MWST", "UST", "IVA", "BTW", "GST"]
+    private static let inclus: Set<String> = ["INCL", "INC", "INCLUDES", "INCLUDING", "INCLUDED", "INCLUSIVE", "INKL", "INCLUS"]
+    /// Rânduri care pomenesc TVA-ul, dar au altă sumă sau un număr: baza, codul firmei, titlul facturii.
+    private static let altceva: Set<String> = ["EXCL", "EXCLUDING", "EXCLUSIVE", "EX", "WITHOUT", "BEFORE", "FARA", "CU", "SUBTOTAL", "SUB", "TAXABLE", "BASE", "BAZA", "EXEMPT", "INVOICE", "DATE", "ID", "IDNR", "NUMBER", "NO", "NR", "REG", "REGISTRATION", "COD"]
+    /// Sumele cu zecimale de pe un rând, de la dreapta la stânga, fără procente și fără baza din „21% on €100.00”.
+    private static func sume(_ l: String) -> [Bani] {
+        func cifra(_ c: Character) -> Bool { ("0"..."9").contains(c) }
+        var r: [Bani] = [], i = l.startIndex
+        while i < l.endIndex {
+            guard cifra(l[i]) else { i = l.index(after: i); continue }
+            let j = l[i...].firstIndex { !cifra($0) && $0 != "." && $0 != "," } ?? l.endIndex
+            let t = String(l[i..<j].reversed().drop { $0 == "." || $0 == "," }.reversed())
+            let inainte = String(l[..<i].reversed().drop { !$0.isLetter && !$0.isNumber }.reversed())
+            if t.contains(where: { $0 == "." || $0 == "," }), l[j...].first(where: { !$0.isWhitespace }) != "%", !inainte.hasSuffix(" ON"), let b = Bani(text: t) { r.append(b) }
+            i = j
+        }
+        return r.reversed()
+    }
+    /// Doar când e clar: o singură sumă, de cel mult 27% din preț, cea mai mare cotă din UE. Altfel o scrie omul.
+    private static func tva(_ mari: [String], _ total: Bani, _ moneda: String) -> Bani? {
+        for l in mari { let c = litere(l).joined(separator: " "); if c.contains("REVERSE CHARGE") || c.contains("TAXARE INVERSA") { return nil } }
+        func buna(_ l: String) -> Bani? { sume(l).first { $0 > .zero && $0.valoare * 100 <= (total - $0).valoare * 27 + 100 } }
+        let semn = ["EUR": "€", "GBP": "£", "USD": "$"][moneda]
+        func altaMoneda(_ l: String) -> Bool { let m = Self.moneda(l); return m != nil && m != moneda && !litere(l).contains(moneda) && !(semn.map { l.contains($0) } ?? false) }
+        var gasite: [(total: Bool, suma: Bani)] = []
+        for i in mari.indices {
+            let c = litere(mari[i])
+            // „VAT included 21.00” și „Includes VAT of 21.00” spun TVA-ul; „Hosting incl. VAT 12.10” spune un preț.
+            guard let k = c.firstIndex(where: { cuvinteTVA.contains($0) }), !c.contains(where: { altceva.contains($0) }), !c.contains(where: { inclus.contains($0) }) || k == 0 || (k == 1 && inclus.contains(c[0])) else { continue }
+            // Uneori suma e singură, pe rândul de dedesubt.
+            let l = sume(mari[i]).isEmpty && i + 1 < mari.count && mari[i + 1].filter(\.isLetter).count <= 3 ? mari[i + 1] : mari[i]
+            if !altaMoneda(l), !altaMoneda(mari[i]), let b = buna(l) { gasite.append((c.contains("TOTAL"), b)) }
+        }
+        // Mai multe cote, fără un total al lor: mai bine nimic decât o sumă greșită.
+        let t = gasite.filter(\.total), s = Set((t.isEmpty ? gasite : t).map(\.suma))
+        return s.count == 1 ? s.first : nil
     }
 
     /// Majuscule fără diacritice.

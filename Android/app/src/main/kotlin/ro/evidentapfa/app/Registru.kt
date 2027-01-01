@@ -91,11 +91,10 @@ fun operatiuni(n: Int) = if (n == 1) "o operațiune" else if (n % 100 in 1..19 |
 
 /** Un rând din registru. Atingerea deschide fișa operațiunii. */
 @Composable fun RandOperatiune(o: Operatiune, e: Evidenta, areDocument: Boolean, detaliuLung: String? = null, apasa: () -> Unit) { val stornata = e.registru.esteStornata(o.id); val plus = o.fel.esteIncasare == (o.suma > Bani.zero)
-    val lipsa = o.cereFactura && !stornata && !areDocument; val extern = o.origine != Origine.romania && o.storneaza == null && !stornata
+    val lipsa = o.cereFactura && !stornata && !areDocument; val extern = o.termenD301?.takeIf { !stornata }
     Rand(o.explicatie, detaliuLung ?: o.document.let { x -> val y = pescurt(o); if (y.isEmpty()) x else "$x, $y" }, (if (plus) "+" else "−") + o.suma.abs.text, ico = { Patrat(if (o.fel.esteIncasare) Icons.Outlined.Download else Icons.Outlined.Payments, if (o.fel.esteIncasare) 0 else 2, 40.dp) }, plus = plus, taiat = stornata, eticheta = "Vezi detaliile",
-        sub2 = if (lipsa || extern || stornata) ({ Etichete { if (stornata) Et("Stornată"); if (extern) Et("D301 până pe ${termenD301(o.data)}", 'a'); if (lipsa) Et("Lipsește factura", 'o') } }) else null, apasa = apasa)
+        sub2 = if (lipsa || extern != null || stornata) ({ Etichete { if (stornata) Et("Stornată"); if (extern != null) Et("D301 până pe ${extern.zi} ${extern.lunaScurta}", 'a'); if (lipsa) Et("Lipsește factura", 'o') } }) else null, apasa = apasa)
 }
-private fun termenD301(z: Zi) = (if (z.luna == 12) Zi(z.an + 1, 1, 25) else Zi(z.an, z.luna + 1, 25)).mutatInZiLucratoare.let { "${it.zi} ${it.lunaScurta}" }
 /** Categoria în câteva litere, cât încape pe rând. */
 private val Categorie.scurta get() = when (this) { Categorie.servicii -> "servicii"; Categorie.materiale -> "materiale"; Categorie.software -> "software"; Categorie.telefon -> "telefon"; Categorie.auto -> "combustibil"; Categorie.deplasari -> "transport"; Categorie.comisioane -> "comision"; Categorie.taxePlatite -> "taxe"; Categorie.altele -> "altele"; else -> nume.lowercase() }
 private fun pescurt(o: Operatiune) = when (val f = o.fel) {

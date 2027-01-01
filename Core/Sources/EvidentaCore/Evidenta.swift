@@ -34,8 +34,11 @@ public struct Evidenta: Codable, Sendable {
     }
 
     /// Un pas dintr-un termen, bifat separat. Stă lângă termenele bifate, cu numărul pasului la capăt: „cheie#0”. La fel ca în Kotlin.
-    public func pasGata(_ cheie: String) -> Bool { termeneBifate?.contains(cheie) ?? false }
+    public func pasGata(_ cheie: String) -> Bool { termeneBifate?.contains(Self.cheiePas(cheie)) ?? false }
+    /// Pașii D301 și D390 s-au schimbat, deci au chei noi: o bifă veche nu se potrivește altui pas.
+    private static func cheiePas(_ k: String) -> String { k.hasPrefix("d301-") || k.hasPrefix("d390-") ? k.split(separator: "#", omittingEmptySubsequences: false).joined(separator: "#2.") : k }
     public mutating func bifeazaPas(_ cheie: String, gata: Bool) {
+        let cheie = Self.cheiePas(cheie)
         termeneBifate = termeneBifate ?? []
         if gata { termeneBifate?.insert(cheie) } else { termeneBifate?.remove(cheie) }
     }
@@ -78,10 +81,10 @@ public struct Evidenta: Codable, Sendable {
     public mutating func plata(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie,
                                procent: Int = 100, autoExclusiv: Bool = false, origine: Origine = .romania,
                                luniAmortizare: Int = 36, sursa: String? = nil,
-                               valuta: Valuta? = nil, tvaFactura: Bani? = nil) throws(EroareRegistru) -> Int {
+                               valuta: Valuta? = nil, tvaFactura: Bani? = nil, dataFactura: Zi? = nil) throws(EroareRegistru) -> Int {
         let id = try registru.adauga(data: data, document: document, explicatie: explicatie, suma: suma, mod: mod,
                                      fel: categorie.fel(suma: suma, procent: procent, autoExclusiv: autoExclusiv),
-                                     categorie: categorie, origine: origine, sursa: sursa, valuta: valuta, tvaFactura: tvaFactura)
+                                     categorie: categorie, origine: origine, sursa: sursa, valuta: valuta, tvaFactura: tvaFactura, dataFactura: dataFactura)
         amortizeaza(id, categorie, explicatie, suma, data, luniAmortizare)
         return id
     }
@@ -91,16 +94,18 @@ public struct Evidenta: Codable, Sendable {
                               fel: esteVenit ? .venit : .incasareNeimpozabila)
         mijloaceFixe.removeAll { $0.operatiune == id }
     }
-    /// Valuta și TVA-ul de pe factură se dau și aici: fără ele, cele vechi se șterg.
+    /// Valuta, TVA-ul și data facturii se dau și aici: fără ele, cele vechi se șterg. Alegerea pentru D301 rămâne.
     public mutating func modificaPlata(_ id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie,
                                        procent: Int = 100, autoExclusiv: Bool = false, origine: Origine = .romania,
-                                       luniAmortizare: Int = 36, valuta: Valuta? = nil, tvaFactura: Bani? = nil) throws(EroareRegistru) {
+                                       luniAmortizare: Int = 36, valuta: Valuta? = nil, tvaFactura: Bani? = nil, dataFactura: Zi? = nil) throws(EroareRegistru) {
         try registru.modifica(id, data: data, document: document, explicatie: explicatie, suma: suma, mod: mod,
                               fel: categorie.fel(suma: suma, procent: procent, autoExclusiv: autoExclusiv), categorie: categorie, origine: origine,
-                              valuta: valuta, tvaFactura: tvaFactura)
+                              valuta: valuta, tvaFactura: tvaFactura, dataFactura: dataFactura)
         mijloaceFixe.removeAll { $0.operatiune == id }
         amortizeaza(id, categorie, explicatie, suma, data, luniAmortizare)
     }
+    /// Ce sumă treci în D301 și D390 pentru facturile care au deja TVA.
+    public mutating func alegeTVA(_ ids: [Int], inBaza: Bool?) throws(EroareRegistru) { try registru.alegeTVA(ids, inBaza: inBaza) }
     public mutating func sterge(_ id: Int) throws(EroareRegistru) {
         try registru.sterge(id)
         mijloaceFixe.removeAll { $0.operatiune == id }
@@ -129,7 +134,8 @@ public struct Evidenta: Codable, Sendable {
         }
     }
     public func termene(anVenit an: Int) -> [Termen] {
-        let a = registru.cronologic(an: an).filter { $0.origine != .romania && $0.storneaza == nil && !registru.esteStornata($0.id) }
-        return Termene.pentru(profil, anVenit: an, achizitii: a.map { AchizitieExterna(data: $0.data, dinUE: $0.origine == .ue) })
+        Termene.pentru(profil, anVenit: an, achizitii: deDeclarat.map { AchizitieExterna(data: $0.ziuaTVA, dinUE: $0.origine == .ue) })
     }
+    /// Serviciile din străinătate, fără cele stornate.
+    var deDeclarat: [Operatiune] { registru.operatiuni.filter { $0.intraInD301 && !registru.esteStornata($0.id) } }
 }

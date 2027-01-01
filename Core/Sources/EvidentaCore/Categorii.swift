@@ -24,6 +24,8 @@ public enum Categorie: String, Codable, Sendable, CaseIterable {
     }
     /// Categoriile folosite des și în scop personal cer partea din activitate.
     public var cereProcent: Bool { [.telefon, .utilitati, .chirie, .software].contains(self) }
+    /// La produsele din străinătate TVA-ul are alte reguli (plafon de 10.000 euro, vamă), deci nu intră în D301 și D390.
+    public var eProdus: Bool { self == .echipament || self == .materiale }
 
     public func fel(suma: Bani, procent: Int = 100, autoExclusiv: Bool = false) -> FelOperatiune {
         switch self {

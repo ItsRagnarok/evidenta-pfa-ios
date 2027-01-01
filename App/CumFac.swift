@@ -79,12 +79,12 @@ enum CumFac {
                 "Durata o iei din catalogul oficial, HG 2139/2004. La calculatoare e de 2 până la 4 ani.",
                 "Aplicația calculează singură partea fiecărui an și trece bunul în inventar."],
                 sursa: "Codul fiscal, art. 28; OUG 8/2026; HG 2139/2004", doarReal: true),
-            Subiect(id: "strain", titlu: "Cumpăr din străinătate", simbol: "globe.europe.africa", cand: "Declari și plătești până pe 25 a lunii următoare.", pasi: [
+            Subiect(id: "strain", titlu: "Cumpăr din străinătate", simbol: "globe.europe.africa", cand: "La servicii și abonamente. Declari și plătești până pe 25 a lunii următoare.", pasi: [
                 "Furnizor din UE: ceri codul special de TVA prin formularul 700, înainte de prima achiziție. Nu te face plătitor de TVA.",
                 "Dai codul furnizorului, ca să primești factura fără TVA.",
                 "Depui D301, plătești 21% TVA și depui D390.",
                 "Furnizor din afara UE, de exemplu SUA: depui doar D301, pe CUI, și plătești 21% TVA.",
-                "În aplicație alege „Furnizor din: UE” sau „Afara UE”. Termenele și sumele apar singure."],
+                "În aplicație alege „Furnizor din: UE” sau „Afara UE”. Termenele și sumele apar singure. La produse regula e alta, deci nu apar."],
                 atentie: "Contează unde e firma de pe factură, nu codul de TVA afișat. Un cod care începe cu EU aparține unei firme din afara UE.",
                 sursa: "ANAF, decontul special D301; Codul fiscal, art. 307 și 317", linkuri: [formular("700"), formular("301"), formular("390")]),
         ]),

@@ -34,7 +34,7 @@ class FormularTVA(private val t: Termen) {
     private class Grup(val randuri: List<RandTVA>) { val r = randuri.first(); val areTVA = randuri.any { it.faraTVA != null }; val cheie = "r${r.operatiune}"
         fun baza(fara: Boolean) = randuri.totalDe { if (fara) it.faraTVA?.baza ?: it.baza else it.baza } }
     private fun grupe(d: DeclaratieTVA) = if (ue) d.randuriUE.groupBy { it.furnizor.simplificat.trim() }.values.map(::Grup) else d.randuri.map { Grup(listOf(it)) }
-    private fun casute(g: Grup, f: Boolean) = if (!ue) g.r.casute(f) else listOf("Tip" to "S", "Țara și codul de TVA" to DE_PE_FACTURA, "Denumire" to g.r.furnizor, "Bază impozabilă" to "${g.baza(f).valoare / 100}")
+    private fun casute(g: Grup, f: Boolean) = if (!ue) g.r.casute(f).map { it.nume to it.valoare } else listOf("Tip" to "S", "Țara și codul de TVA" to DE_PE_FACTURA, "Denumire" to g.r.furnizor, "Bază impozabilă" to "${g.baza(f).valoare / 100}")
 
     fun Fel.suma() { val d = d; val g = grupe(d); val (mic, mare) = g.totalDe { it.baza(true) } to g.totalDe { it.baza(false) }
         e("section", "bloc oranj deplata") {

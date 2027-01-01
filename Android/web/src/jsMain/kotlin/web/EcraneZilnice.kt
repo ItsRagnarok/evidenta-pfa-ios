@@ -177,7 +177,7 @@ class RegistruEcran(luna: Int?, private var ales: Int? = null) : Ecran() {
         if (lista.isEmpty()) cart { gol("search_off", "Nimic găsit", if (c.isEmpty()) "Nicio operațiune de felul acesta în lună." else "Încearcă alt nume, număr sau sumă.") }
         for ((z, x) in lista.groupBy { it.data }) e("section", "zi4", cheie = z.iso) {
             t("h2", null, (if (z == S.azi) "Azi" else ziuaSaptamanii(z)) + ", ${z.zi} ${z.numeLuna}")
-            cart { for (o in x) { val st = r.esteStornata(o.id); val plus = o.fel.esteIncasare == (o.suma > Bani.zero); val lipsa = o.cereFactura && !st && o.id !in S.documente; val strain = o.origine != Origine.romania && o.storneaza == null
+            cart { for (o in x) { val st = r.esteStornata(o.id); val plus = o.fel.esteIncasare == (o.suma > Bani.zero); val lipsa = o.cereFactura && !st && o.id !in S.documente; val strain = o.intraInD301
                 rt(o.explicatie, listOf(o.document, detaliu(o)).filter { it.isNotEmpty() }.joinToString(", "), (if (plus) "+" else "−") + o.suma.abs.text, simbol = if (o.fel.esteIncasare) "download" else "payments", fel = if (o.fel.esteIncasare) "" else "n", plus = plus, cheie = "${o.id}",
                     jos = if (lipsa || strain || st) ({ if (st) et("Stornată"); if (lipsa) et("Lipsește factura", "o"); if (strain) et("De declarat în D301", "a") }) else null) { arata(o.id) } } }
         }
@@ -233,7 +233,7 @@ class RegistruEcran(luna: Int?, private var ales: Int? = null) : Ecran() {
                 div("unelte") { segmente(fel, listOf(0 to "Toate", 1 to "Încasări", 2 to "Plăți"), "Ce vezi") { fel = it }; cauta2("Caută în lună", cauta) { cauta = it } }
                 if (lista.isEmpty()) gol("search_off", "Nimic găsit", "Încearcă alt nume sau altă sumă.") else tabel("Registrul lunii ${Zi.luni[l - 1]}", listOf(Col("Data", 10), Col("Partener", 26), Col("Document", 14), Col("Categorie", 20), Col("Mod", 10), Col("Act", 6), Col("Suma, lei", 14, true))) {
                     for (x in lista) { val st = r.esteStornata(x.id); val plus = x.fel.esteIncasare == (x.suma > Bani.zero); rd("${x.id}", listOfNotNull(if (x.id == o.id) "ales" else null, if (st) "taiat2" else null).joinToString(" "), { ales = x.id }) {
-                        c("${x.data.zi} ${x.data.lunaScurta}", "nw"); nume(x.explicatie, if (x.origine != Origine.romania && x.storneaza == null) "De declarat în D301" else null) { ales = x.id }; c(x.document); c(felul(x), "sters"); c(if (x.mod == Mod.banca) "Bancă" else "Numerar")
+                        c("${x.data.zi} ${x.data.lunaScurta}", "nw"); nume(x.explicatie, if (x.intraInD301) "De declarat în D301" else null) { ales = x.id }; c(x.document); c(felul(x), "sters"); c(if (x.mod == Mod.banca) "Bancă" else "Numerar")
                         cel { if (x.id in S.documente) ib("attach_file", "Vezi documentul") { Export.document(x.id) } else if (x.cereFactura && !st) e("span", "lipsa2", "title" to "Lipsește factura") { simbol("warning"); t("span", "ascuns", "Lipsește factura") } }
                         cd((if (plus) "+" else "−") + x.suma.abs.text, if (plus) "g plus" else "g")
                     } }

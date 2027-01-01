@@ -8,8 +8,8 @@ extension Termen.Fel {
         case .d212: "Declarația unică și plata"
         case .inventar: "Inventar la final de an"
         case .evidentaFiscala: "Registrul de evidență fiscală"
-        case .d301: "D301, TVA pentru servicii externe"
-        case .d390: "D390, achiziții din UE"
+        case .d301: TexteTVA.d301
+        case .d390: TexteTVA.d390
         case .d204: "D204, împărțirea venitului în IF"
         }
     }

@@ -36,8 +36,11 @@ object Termene {
     /** 5 zile lucrătoare de la emitere, fără ziua emiterii. */
     fun eFactura(emisa: Zi) = emisa.plusLucratoare(5)
 
+    /** D301 și D390 se depun până pe 25 a lunii următoare. */
+    fun tva(z: Zi) = (if (z.luna == 12) Zi(z.an + 1, 1, 25) else Zi(z.an, z.luna + 1, 25)).mutatInZiLucratoare
+
     /** Obligațiile pentru un an de venit, pentru un neplătitor de TVA fără angajați. */
-    fun pentru(p: Profil, an: Int, /** data plății, din UE? */ achizitii: List<Pair<Zi, Boolean>> = emptyList()): List<Termen> {
+    fun pentru(p: Profil, an: Int, /** ziua facturii sau a plății, din UE? */ achizitii: List<Pair<Zi, Boolean>> = emptyList()): List<Termen> {
         val d212 = Zi(an + 1, 5, 25).mutatInZiLucratoare
         val t = mutableListOf(Termen(Termen.Fel.d212, d212), Termen(Termen.Fel.evidentaFiscala, d212))
         if (p.regim == Regim.real) {
@@ -47,7 +50,7 @@ object Termene {
         for (luna in 1..12) {
             val a = achizitii.filter { it.first.an == an && it.first.luna == luna }
             if (a.isEmpty()) continue
-            val data = (if (luna == 12) Zi(an + 1, 1, 25) else Zi(an, luna + 1, 25)).mutatInZiLucratoare
+            val data = tva(Zi(an, luna, 1))
             t += Termen(Termen.Fel.d301, data)
             if (a.any { it.second }) t += Termen(Termen.Fel.d390, data)
         }
@@ -86,9 +89,11 @@ data class Evidenta(
 
     fun inventar(an: Int) = inventare?.get(an) ?: Inventar()
     fun cuInventar(i: Inventar, an: Int) = copy(inventare = inventare.orEmpty() + (an to i))
-    /** Un pas dintr-un termen, bifat pe calculator. Stă lângă termenele bifate, cu numărul pasului la capăt. */
-    fun pasGata(cheie: String) = termeneBifate?.contains(cheie) ?: false
-    fun bifeazaPas(cheie: String, gata: Boolean) = copy(termeneBifate = if (gata) termeneBifate.orEmpty() + cheie else termeneBifate.orEmpty() - cheie)
+    /** Un pas dintr-un termen, bifat separat. Stă lângă termenele bifate, cu numărul pasului la capăt: „cheie#0”. */
+    fun pasGata(cheie: String) = termeneBifate?.contains(cheiePas(cheie)) ?: false
+    fun bifeazaPas(cheie: String, gata: Boolean) = cheiePas(cheie).let { k -> copy(termeneBifate = if (gata) termeneBifate.orEmpty() + k else termeneBifate.orEmpty() - k) }
+    /** Pașii D301 și D390 s-au schimbat, deci au chei noi: o bifă veche nu se potrivește altui pas. */
+    private fun cheiePas(k: String) = if (k.startsWith("d301-") || k.startsWith("d390-")) k.replace("#", "#2.") else k
     fun esteGata(t: Termen) = termeneBifate?.contains(t.cheie) ?: false
     fun bifeaza(t: Termen, gata: Boolean) = copy(termeneBifate = if (gata) termeneBifate.orEmpty() + t.cheie else termeneBifate.orEmpty() - t.cheie)
 
@@ -109,16 +114,18 @@ data class Evidenta(
     internal fun areSursa(s: String) = registru.operatiuni.any { it.sursa == s && !registru.esteStornata(it.id) }
     private fun felIncasare(v: Boolean) = if (v) FelOperatiune.Venit else FelOperatiune.IncasareNeimpozabila
 
-    fun plata(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie, procent: Int = 100, autoExclusiv: Boolean = false, origine: Origine = Origine.romania, luniAmortizare: Int = 36, sursa: String? = null, valuta: Valuta? = null, tvaFactura: Bani? = null): Pair<Evidenta, Int> {
-        val (r, id) = registru.adauga(data, document, explicatie, suma, mod, categorie.fel(suma, procent, autoExclusiv), categorie, origine, sursa, valuta, tvaFactura)
+    fun plata(data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie, procent: Int = 100, autoExclusiv: Boolean = false, origine: Origine = Origine.romania, luniAmortizare: Int = 36, sursa: String? = null, valuta: Valuta? = null, tvaFactura: Bani? = null, dataFactura: Zi? = null): Pair<Evidenta, Int> {
+        val (r, id) = registru.adauga(data, document, explicatie, suma, mod, categorie.fel(suma, procent, autoExclusiv), categorie, origine, sursa, valuta, tvaFactura, dataFactura)
         return copy(registru = r, mijloaceFixe = mijloaceFixe + amortizat(id, categorie, explicatie, suma, data, luniAmortizare)) to id
     }
     fun modificaIncasare(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, esteVenit: Boolean) =
         copy(registru = registru.modifica(id, data, document, explicatie, suma, mod, felIncasare(esteVenit)), mijloaceFixe = faraMijloc(id))
-    /** Valuta și TVA-ul de pe factură se dau și aici: fără ele, cele vechi se șterg. */
-    fun modificaPlata(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie, procent: Int = 100, autoExclusiv: Boolean = false, origine: Origine = Origine.romania, luniAmortizare: Int = 36, valuta: Valuta? = null, tvaFactura: Bani? = null) =
-        copy(registru = registru.modifica(id, data, document, explicatie, suma, mod, categorie.fel(suma, procent, autoExclusiv), categorie, origine, valuta, tvaFactura),
+    /** Valuta, TVA-ul și data facturii se dau și aici: fără ele, cele vechi se șterg. Alegerea pentru D301 rămâne. */
+    fun modificaPlata(id: Int, data: Zi, document: String, explicatie: String, suma: Bani, mod: Mod, categorie: Categorie, procent: Int = 100, autoExclusiv: Boolean = false, origine: Origine = Origine.romania, luniAmortizare: Int = 36, valuta: Valuta? = null, tvaFactura: Bani? = null, dataFactura: Zi? = null) =
+        copy(registru = registru.modifica(id, data, document, explicatie, suma, mod, categorie.fel(suma, procent, autoExclusiv), categorie, origine, valuta, tvaFactura, dataFactura),
             mijloaceFixe = faraMijloc(id) + amortizat(id, categorie, explicatie, suma, data, luniAmortizare))
+    /** Ce sumă treci în D301 și D390 pentru facturile care au deja TVA. */
+    fun alegeTVA(ids: List<Int>, inBaza: Boolean?) = copy(registru = registru.alegeTVA(ids, inBaza))
     fun sterge(id: Int) = copy(registru = registru.sterge(id), mijloaceFixe = faraMijloc(id))
     private fun faraMijloc(id: Int) = mijloaceFixe.filter { it.operatiune != id }
     private fun amortizat(id: Int, c: Categorie, denumire: String, suma: Bani, data: Zi, luni: Int) =
@@ -138,8 +145,9 @@ data class Evidenta(
             Regim.norma -> norme[an]?.let { CalculTaxe.norma(it, reguli, p) }
         }
     }
-    fun termene(an: Int) = Termene.pentru(profil, an, registru.cronologic(an)
-        .filter { it.origine != Origine.romania && it.storneaza == null && !registru.esteStornata(it.id) }.map { it.data to (it.origine == Origine.ue) })
+    fun termene(an: Int) = Termene.pentru(profil, an, deDeclarat.map { it.ziuaTVA to (it.origine == Origine.ue) })
+    /** Serviciile din străinătate, fără cele stornate. */
+    private val deDeclarat get() = registru.operatiuni.filter { it.intraInD301 && !registru.esteStornata(it.id) }
 
     /** Rândurile Registrului-inventar (cod 14-1-2/b). */
     fun randuriInventar(an: Int): List<RandDocument> {
@@ -165,10 +173,9 @@ data class Evidenta(
             RandDocument(if (s.venitNet < Bani.zero) "Pierdere netă anuală" else "Venit net anual", s.venitNet.abs, true))
     }
 
-    /** Serviciile din străinătate plătite într-o lună, fără cele stornate. */
-    fun achizitiiExterne(an: Int, luna: Int, doarUE: Boolean = false) = registru.cronologic(an, luna).filter {
-        !it.fel.esteIncasare && it.origine != Origine.romania && (!doarUE || it.origine == Origine.ue) && it.storneaza == null && !registru.esteStornata(it.id)
-    }
+    /** Serviciile din străinătate care se declară pentru o lună, fără cele stornate. */
+    fun achizitiiExterne(an: Int, luna: Int, doarUE: Boolean = false) = deDeclarat.filter { o -> o.ziuaTVA.let { it.an == an && it.luna == luna } && (!doarUE || o.origine == Origine.ue) }
+        .sortedWith(compareBy({ it.ziuaFacturii }, { it.id }))
     /** Cât ar trebui să fie în bancă și în casă după registru, de comparat cu extrasul. */
     fun soldDinRegistru(pana: Zi) = registru.operatiuni.filter { it.data <= pana }.fold(Total()) { t, o -> t.adauga(if (o.fel.esteIncasare) o.suma else -o.suma, o.mod) }
 
