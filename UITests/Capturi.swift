@@ -31,11 +31,14 @@ final class Capturi: XCTestCase {
             usleep(300_000)
         }
     }
-    private func apasa(_ a: XCUIApplication, _ e: XCUIElement, linie: UInt = #line) { apare(e, 10, linie: linie); la(a, e); e.tap() }
+    private func apasa(_ a: XCUIApplication, _ e: XCUIElement, linie: UInt = #line) {
+        // Listele își fac rândurile abia când ajung pe ecran: întâi se derulează, apoi se cere să existe.
+        _ = e.waitForExistence(timeout: 3); la(a, e); apare(e, 5, linie: linie); e.tap()
+    }
     private func fila(_ a: XCUIApplication, _ n: String, linie: UInt = #line) { let b = a.tabBars.buttons[n]; apare(b, 60, n, linie: linie); b.tap() }
     /// Butonul din mijlocul barei, apoi ce s-a cerut din „Ce adaugi?”. Fila de dinainte rămâne aleasă.
     private func adauga(_ a: XCUIApplication, _ ce: String, linie: UInt = #line) { fila(a, "Adaugă", linie: linie); let b = a.buttons["ce-\(ce)"].firstMatch; apare(b, 10, ce, linie: linie); b.tap() }
-    private func scrie(_ a: XCUIApplication, _ c: String, _ t: String, linie: UInt = #line) { let x = a.textFields[c].firstMatch; apare(x, 10, c, linie: linie); la(a, x); x.prinde(); x.typeText(t) }
+    private func scrie(_ a: XCUIApplication, _ c: String, _ t: String, linie: UInt = #line) { let x = a.textFields[c].firstMatch; _ = x.waitForExistence(timeout: 3); la(a, x); apare(x, 5, c, linie: linie); x.prinde(); x.typeText(t) }
     private func setari(_ a: XCUIApplication, linie: UInt = #line) { let b = a.buttons["Setări"].firstMatch; apare(b, 60, "Setări", linie: linie); b.tap(); apare(a.navigationBars["Setări"], linie: linie) }
     /// Pornirea fără cont: numele, forma și impozitarea.
     private func pornire(_ nume: String, _ capturi: Bool = false) -> XCUIApplication {

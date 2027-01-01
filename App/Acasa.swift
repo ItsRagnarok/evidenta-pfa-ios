@@ -40,9 +40,13 @@ private struct BaraAcasa: ViewModifier {
     @Environment(Drum.self) private var drum
     func body(content: Content) -> some View {
         content
-            .navigationTitle(nume).navigationSubtitle(azi.cuZiua).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(nume).navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(fond, for: .navigationBar).toolbarBackgroundVisibility(.visible, for: .navigationBar).toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
+                // Data sub nume, în alb: subtitlul sistemului nu se citește pe fondul colorat.
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) { Text(nume).font(.headline).lineLimit(1); Text(azi.cuZiua).font(.caption).opacity(0.85) }.foregroundStyle(.white).accessibilityElement(children: .combine)
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button { drum.foaie = .setari } label: { Initiala(nume: nume, latura: 36) }.accessibilityLabel("Setări")
                 }.sharedBackgroundVisibility(.hidden)

@@ -186,7 +186,7 @@ private struct AltCont: View {
             Marca(); TitluUsa("O secundă.").foregroundStyle(.white)
         } jos: {
             Text(strain.refacut ? "Contul acesta e nou" : "Intri în contul acesta?").font(.title.weight(.heavy)).foregroundStyle(Color.scris).accessibilityAddTraits(.isHeader)
-            HStack(spacing: 14) { Initiala(nume: strain.email, latura: 46); Text(strain.email).fontWeight(.semibold).foregroundStyle(Color.scris) }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.card2, in: .rect(cornerRadius: 18))
+            HStack(spacing: 14) { Initiala(nume: strain.email, latura: 46); Text(strain.email).adresa().fontWeight(.semibold).foregroundStyle(Color.scris) }.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.card2, in: .rect(cornerRadius: 18))
             Text(strain.refacut ? "Adresa e aceeași, dar contul a fost șters și făcut din nou. Registrul de pe telefon, cu \(numar), e din contul vechi. Tu alegi ce se întâmplă cu el."
                  : "Pe telefon e registrul contului \(strain.proprietar). Ca să nu se amestece, se șterge de pe telefonul acesta și rămâne în contul lui." + (nesalvat ? " Pe telefon ai însă schimbări care nu au ajuns în cont. Ele se pierd." : "")).foregroundStyle(Color.stins)
             if strain.refacut { ButonPlin("Pune registrul în contul acesta") { fa { try depozit.cont.continuaIntrarea(goleste: nil) } } }
@@ -509,7 +509,7 @@ struct ContInchis: View {
                     legatura("Șterge contul", "trash") { sterge = true }
                 }
                 legatura("Ieși din cont", "rectangle.portrait.and.arrow.right") { fa { if try await depozit.pregatesteIesirea() { try await depozit.iesiDinCont() } else { pierde = true } } }
-                Text(s.email).font(.footnote).foregroundStyle(Color.stins).frame(maxWidth: .infinity)
+                Text(s.email).adresa().font(.footnote).foregroundStyle(Color.stins).frame(maxWidth: .infinity)
             }
             .disabled(lucreaza).modifier(Plata(eroare: $eroare))
             .sheet(isPresented: $sterge) { NavigationStack { StergeTotView() } }
@@ -539,7 +539,7 @@ struct SectiuneCont: View {
         Section {
             if let s = depozit.cont.stare {
                 Button { Task { await depozit.cont.sincronizeaza(depozit) } } label: {
-                    VStack(alignment: .leading, spacing: 2) { Text(s.email).font(.body.weight(.semibold)).foregroundStyle(Color.scris); Text(starea).font(.subheadline).foregroundStyle(Color.stins).accessibilityIdentifier("stare-cont") }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                    VStack(alignment: .leading, spacing: 2) { Text(s.email).adresa().font(.body.weight(.semibold)).foregroundStyle(Color.scris); Text(starea).font(.subheadline).foregroundStyle(Color.stins).accessibilityIdentifier("stare-cont") }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                 }
                 Link(destination: URL(string: "https://tincont.electrofield.ro/app/")!) { Rand("Deschide în browser", "Același cont, pe calculator", simbol: "globe", nuanta: .neutru, sageata: true) }
                 Button { iesi = true } label: { Rand("Ieși din cont", "Datele rămân în cont", simbol: "rectangle.portrait.and.arrow.right", nuanta: .neutru, sageata: true) }.buttonStyle(.plain).disabled(lucreaza).accessibilityIdentifier("Ieși din cont")

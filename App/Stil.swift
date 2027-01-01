@@ -156,7 +156,9 @@ struct ButonPlin: View {
 
 extension View {
     /// Fondul aplicației sub o listă sau un formular al sistemului.
-    func fondulListei() -> some View { scrollContentBackground(.hidden).background(Color.fond).headerProminence(.increased) }
+    func fondulListei() -> some View { scrollContentBackground(.hidden).background(Color.fond).headerProminence(.increased).contentMargins(.top, 8, for: .scrollContent) }
+    /// O adresă de email stă pe un rând: se scurtează la mijloc, nu se rupe cu cratimă.
+    func adresa() -> some View { lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.8) }
     /// Acțiunea principală, jos, la degetul mare. Stă deasupra tastaturii, iar bara de file se dă la o parte.
     func baraJos<C: View>(@ViewBuilder _ continut: () -> C) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {

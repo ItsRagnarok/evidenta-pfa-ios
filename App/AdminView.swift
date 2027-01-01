@@ -92,7 +92,7 @@ struct AdminView: View {
             ForEach(conturi) { c in
                 NavigationLink { ClientView(id: c.id, email: c.email) { Task { await ia() } } } label: {
                     HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) { Text(c.email).font(.body.weight(.semibold)).foregroundStyle(Color.scris); Text(c.detaliu).font(.subheadline).foregroundStyle(Color.stins) }
+                        VStack(alignment: .leading, spacing: 2) { Text(c.email).adresa().font(.body.weight(.semibold)).foregroundStyle(Color.scris); Text(c.detaliu).font(.subheadline).foregroundStyle(Color.stins) }
                         Spacer(minLength: 6); Chip(c.stareText, c.stare == "activ" ? .bine : c.stare == "picata" ? .urgent : ["proba", "gratuit"].contains(c.stare) ? .pal : .neutru)
                     }.accessibilityElement(children: .combine)
                 }

@@ -40,7 +40,7 @@ struct SetariView: View {
             Initiala(nume: e.nume, latura: 54)
             VStack(alignment: .leading, spacing: 3) {
                 Text(e.nume).font(.headline.weight(.bold)).foregroundStyle(.white)
-                if let s = depozit.cont.stare { Text(s.email).font(.subheadline).foregroundStyle(Color(hex: "#c9cdf0")) }
+                if let s = depozit.cont.stare { Text(s.email).adresa().font(.subheadline).foregroundStyle(Color(hex: "#c9cdf0")) }
             }
             Spacer(minLength: 6)
             if let s = depozit.cont.stare, s.admin != true { Chip(s.abonare == .activ ? s.anual ? "Anual" : "Lunar" : "Gratuit", .plin) }

@@ -36,6 +36,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "EvidentaPFA-ipa-${{ matrix.os }}", path: EvidentaPFA.ipa, retention-days: 30, if-no-files-found: error }
       - name: Build
+        id: build
         run: |
           set -o pipefail
           ID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone 17"))][-1].udid')
@@ -52,9 +53,12 @@ jobs:
           echo "TEST_RUNNER_SERVER_PROBA=http://localhost:8790" >> "$GITHUB_ENV"
       - name: Contul, întâi
         run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath RC.xcresult -only-testing:EvidentaPFAUITests/Capturi/testContCuEmail -only-testing:EvidentaPFAUITests/Capturi/testAdministrare -only-testing:EvidentaPFAUITests/Capturi/testCont -only-testing:EvidentaPFAUITests/Capturi/testFacturare | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
+      # Rulează și când probele contului pică, ca o singură rulare să arate tot.
       - name: Test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath R.xcresult | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
       - name: Registrul nu se blochează
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testRegistrulRaspunde -test-iterations 8 | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
       - name: Capturi
         if: ${{ !cancelled() }}
