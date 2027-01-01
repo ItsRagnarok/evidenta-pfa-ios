@@ -52,6 +52,9 @@ object Macheta {
         p(12, 15, "IE 77120", "Adobe Systems", 38_000, Categorie.software, o = Origine.ue); i(12, 18, "AM 0036", "Studio Nord SRL", 400_000); i(12, 18, "Extras 18.12", "Client Nou SRL", 250_000, "banca:2"); p(12, 19, "BON-77", "Omv Petrom", 31_000, Categorie.auto); p(12, 31, "ORG 5521", "Orange România", 5_520, Categorie.telefon)
         e
     }
+    /** Trei furnizori din străinătate în decembrie; unul din UE și unul din afara ei au pus TVA pe factură. */
+    val cuStraini: Evidenta by lazy { fun Evidenta.p(z: Int, d: String, x: String, b: Long, o: Origine, v: Valuta?, tva: Long?) = plata(Zi(2026, 12, z), d, x, Bani(b), Mod.banca, Categorie.software, origine = o, valuta = v, tvaFactura = tva?.let(::Bani)).first
+        evidenta.p(16, "INV-2026-000118", "Exemplu Ireland, Limited", 61_710, Origine.ue, Valuta(Bani(12_100), "EUR", 51_000), 10_710).p(20, "US-7731", "Nor Albastru Inc.", 9_000, Origine.afaraUE, Valuta(Bani(2_000), "USD", 45_012), 1_500) }
     val acum get() = System.currentTimeMillis() / 1000
     fun cont(s: ServerFals) = Cont(null, s.adresa).apply { stare = StareCont("ana@exemplu.ro", acum + 73 * 86_400, false, true, false, "activ", true, acum + 73 * 86_400, id = "cont-a") }
     private fun doc(id: Int, client: String, emisa: String, scad: String, total: Long, rest: Long, stare: String, anaf: String?, cui: String = "") = """{"id":"f$id","tip":"factura","serie":"AM","numar":"00$id","document":"AM 00$id","emisa":"$emisa","scadenta":"$scad","client":"$client","cui":"$cui","total":$total,"moneda":"RON","rest":$rest,"stare":"$stare","trimisa":${if (id == 38) """{"la":1798633200,"catre":"a@exemplu.ro"}""" else "null"},"spv":${anaf != null},"anaf":${anaf?.let { "\"$it\"" }}}"""

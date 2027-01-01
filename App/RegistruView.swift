@@ -215,6 +215,7 @@ struct OperatiuneView: View {
             l.append(("Categorie", o.categorie?.nume ?? "Plată"))
             l.append(("Se scade", scade(o, e.profil.regim)))
             if o.origine != .romania { l.append(("Furnizor din", o.origine == .ue ? "UE" : "Afara UE")) }
+            if let z = o.dataFactura { l.append((TexteTVA.dataFacturii, z.text)) }
             if let t = o.termenD301, !stornata { l.append(("D301", "până pe \(t.text)")) }
         }
         if stornata { l.append(("Stare", "Stornată")) }

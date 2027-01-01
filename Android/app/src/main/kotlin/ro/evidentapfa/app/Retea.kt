@@ -133,8 +133,9 @@ class ClientOblio(private val trimite: suspend (CerereOblio) -> Raspuns = { c ->
 
 /** Ia cursul de la BNR. Trimite doar anul, nimic despre factură. */
 object ClientBNR {
+    /** Textul de la o adresă sau null. Se schimbă doar în teste, ca să nu plece nicio cerere. */
+    internal var ia: suspend (String) -> String? = { u -> try { Retea.cere(u, urmeaza = true).takeIf { it.cod == 200 }?.text } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
     suspend fun curs(moneda: String, zi: Zi): CursBNR? {
-        suspend fun ia(u: String) = try { Retea.cere(u, urmeaza = true).takeIf { it.cod == 200 }?.text } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         // Fișierul zilei e mic; cel anual acoperă plățile mai vechi.
         for (f in listOf("nbrfxrates.xml", "files/xml/years/nbrfxrates${zi.an}.xml", "files/xml/years/nbrfxrates${zi.an - 1}.xml")) for (incercare in 0..1) {
             // BNR răspunde uneori cu o pagină de eroare; a doua încercare trece de obicei.

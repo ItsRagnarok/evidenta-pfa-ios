@@ -49,9 +49,10 @@ enum EroareDocument: LocalizedError {
 
 /// Citește textul din document direct pe telefon.
 enum CititorBon {
-    @concurrent static func citeste(_ d: Data) async -> BonCitit {
-        guard d.estePDF else { return BonCitit(fragmente: dinImagine(d)) }
-        guard let doc = PDFDocument(data: d) else { return BonCitit(linii: []) }
+    @concurrent static func citeste(_ d: Data) async -> BonCitit { BonCitit(fragmente: fragmente(d)) }
+    private static func fragmente(_ d: Data) -> [Fragment] {
+        guard d.estePDF else { return dinImagine(d) }
+        guard let doc = PDFDocument(data: d) else { return [] }
         var f: [Fragment] = []
         for i in 0..<min(doc.pageCount, 5) {
             guard let p = doc.page(at: i) else { continue }
@@ -65,7 +66,7 @@ enum CititorBon {
         }
         // PDF scanat, fără text: îl citim ca pe o poză.
         if f.reduce(0, { $0 + $1.text.filter(\.isLetter).count }) < 20, let j = primaPagina(doc) { f = dinImagine(j) }
-        return BonCitit(fragmente: f)
+        return f
     }
 
     static func primaPagina(_ doc: PDFDocument) -> Data? {
@@ -101,7 +102,7 @@ enum ClientBNR {
     static func curs(_ moneda: String, la zi: Zi) async -> CursBNR? {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-demo") {
-            return CursBNR(xml: "<Cube date=\"2026-12-21\"><Rate currency=\"EUR\">5.3493</Rate></Cube>", moneda: moneda, pana: zi)
+            return CursBNR(xml: "<Cube date=\"2026-12-18\"><Rate currency=\"EUR\">5.3000</Rate></Cube><Cube date=\"2026-12-21\"><Rate currency=\"EUR\">5.3493</Rate></Cube>", moneda: moneda, pana: zi)
         }
         #endif
         // Fișierul zilei e mic; cel anual acoperă plățile mai vechi.

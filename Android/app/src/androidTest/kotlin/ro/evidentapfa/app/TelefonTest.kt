@@ -40,7 +40,7 @@ class TelefonTest {
         d.finishPage(p); return ByteArrayOutputStream().also { d.writeTo(it); d.close() }.toByteArray()
     }
     @Test fun citesteFacturaPDF() = runBlocking {
-        val b = CititorBon.citeste(c, Atasament.pregateste(c, factura()))
+        val b = CititorBon.citeste(c, Atasament.pregateste(c, factura())); assertEquals(Bani(105), b.tva)
         assertEquals(Bani(605), b.total); assertEquals("EUR", b.moneda); assertEquals(Zi(2026, 12, 21), b.data); assertEquals("AB12CD34-0007", b.numar); assertEquals(Origine.ue, b.origine); assertTrue(b.furnizor!!.startsWith("Exemplu Ireland"))
     }
     @Test fun citesteBonulDinPoza() = runBlocking {

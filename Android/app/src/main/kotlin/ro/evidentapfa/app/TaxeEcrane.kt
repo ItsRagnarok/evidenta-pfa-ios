@@ -16,14 +16,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import ro.evidentapfa.core.*
 
 fun Context.copiaza(nume: String, text: String) { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(nume, text)); if (android.os.Build.VERSION.SDK_INT < 33) spune("$nume: copiat") }
+/** O valoare pentru formular: se atinge și e copiată. */
+@Composable fun RandCopiat(nume: String, valoare: String, copiat: Boolean, explicatie: String? = null, apasa: () -> Unit) = Row(Modifier.fillMaxWidth().background(if (copiat) cul.pal else Color.Transparent).clickable(onClickLabel = "Copiază", role = Role.Button, onClick = apasa).heightIn(min = 56.dp).padding(18.dp, 8.dp).semantics(mergeDescendants = true) { if (copiat) stateDescription = "Copiat" }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) { Layout({ T(nume); T(valoare, marime = 18, gros = 700, rand = 1.25, aliniat = TextAlign.End, cifre = true) }) { m, c ->
+        // Numele are loc măcar pentru cel mai lung cuvânt al lui; valoarea ia restul cât îi trebuie.
+        val loc = 12.dp.roundToPx(); val v = m[1].measure(Constraints(maxWidth = maxOf(c.maxWidth / 3, c.maxWidth - loc - m[0].minIntrinsicWidth(Constraints.Infinity)))); val n = m[0].measure(Constraints(maxWidth = maxOf(0, c.maxWidth - loc - v.width))); val h = maxOf(v.height, n.height)
+        layout(c.maxWidth, h) { n.place(0, (h - n.height) / 2); v.place(c.maxWidth - v.width, (h - v.height) / 2) } }
+        if (explicatie != null) T(explicatie, Modifier.padding(top = 2.dp), 14, c = cul.stins) }
+    Icon(if (copiat) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.padding(start = 8.dp).size(21.dp), cul.prim) }
 /** „29 de lei”, scris corect. */
 fun leiIntregi(n: Int) = if (n == 1) "un leu" else if (n % 100 in 1..19) "$n lei" else "$n de lei"
 
@@ -33,8 +45,8 @@ fun leiIntregi(n: Int) = if (n == 1) "un leu" else if (n % 100 in 1..19) "$n lei
     val an = d.an; val s = e.situatie(an); val t = e.taxe(an); val r = ReguliFiscale.pentru(an); val real = e.profil.regim == Regim.real
     var inPlus by rememberSaveable { mutableStateOf("") }
     Ecran("Taxe", act = { AlegeAnul(e) }) {
-        val urm = d.termeneViitoare(e).firstOrNull { !e.esteGata(it) }
-        @Composable fun Termene() = Rand("Termene", urm?.let { val z = it.data.numar - d.azi.numar; "Următorul e ${if (z == 0) "azi" else if (z == 1) "mâine" else "peste ${zile(z)}"}: ${it.fel.scurt}" } ?: "Totul e făcut", ico = { Patrat(Icons.Outlined.CalendarMonth, if (urm != null && urm.data.numar - d.azi.numar <= 3) 1 else 0) }, sageata = true) { nav.du("termene") }
+        val urm = e.termeneDeAratat(d.azi).firstOrNull { !e.esteGata(it) }
+        @Composable fun Termene() = Rand("Termene", urm?.let { val z = it.data.numar - d.azi.numar; if (z < 0) "${it.fel.scurt}: termenul a trecut" else "Următorul e ${if (z == 0) "azi" else if (z == 1) "mâine" else "peste ${zile(z)}"}: ${it.fel.scurt}" } ?: "Totul e făcut", ico = { Patrat(Icons.Outlined.CalendarMonth, if (urm != null && urm.data.numar - d.azi.numar <= 3) 1 else 0) }, sageata = true) { nav.du("termene") }
         if (t == null || r == null) { item { if (r == null) Gol(Icons.Outlined.Percent, "Nu avem regulile pentru $an", "Actualizează aplicația când apar.") else Gol(Icons.Outlined.Percent, "Lipsește norma pe $an", "Fără ea nu putem socoti taxele.") }; if (r != null) item { ButonLat("Scrie norma", Icons.Outlined.Edit, 'p') { nav.du("activitate") } }; cart { Termene() }; return@Ecran }
         val salarii = if (t.bazaCAS == r.salarii(24)) 24 else 12; val la100 = if (s.venitBrut > Bani.zero) Math.round(t.total.valoare * 100.0 / s.venitBrut.valoare).toInt() else 0
         item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Portocaliu)) {
@@ -78,15 +90,14 @@ fun leiIntregi(n: Int) = if (n == 1) "un leu" else if (n % 100 in 1..19) "$n lei
     val t = e.taxe(an); val s = e.situatie(an)
     val real = e.profil.regim == Regim.real
     val erori = rememberErori(); var copiat by remember { mutableStateOf<String?>(null) }
-    val termen = remember(e, an) { d.termeneViitoare(e).firstOrNull { it.fel == Termen.Fel.d212 && it.anulVenitului == an } }
+    val termen = remember(e, an) { e.termeneDeAratat(d.azi).firstOrNull { it.fel == Termen.Fel.d212 && it.anulVenitului == an } }
     Ecran("Declarația unică", { nav.inapoi() }, "Pentru anul $an", jos = {
         Buton("SPV", Icons.Outlined.OpenInNew, m = Modifier.weight(if (termen == null) 1f else .7f)) { erori.incearca { Export.pagina(c, CumFac.spv.adresa) } }
         termen?.let { x -> val g = e.esteGata(x); Buton(if (g) "Depusă" else "Am depus-o", Icons.Outlined.Check, if (g) 's' else 'p', Modifier.weight(1f)) { erori.incearca { d.modifica { it.bifeaza(x, !g) } } } }
     }) {
         if (t == null) { item { Gol(Icons.Outlined.Percent, "Nu avem încă sumele pe $an", "Verifică norma în Activitatea, din Setări.") }; return@Ecran }
         item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Portocaliu).padding(20.dp, 16.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Column(Modifier.weight(1f)) { T("Total de plată", gros = 700, c = Cerneala); T("până pe ${Zi(an + 1, 5, 25).mutatInZiLucratoare.text}", marime = 14, c = Cerneala) }; SumaMare(t.total, 31, Cerneala) } }
-        fun valori(titlu: String, l: List<Pair<String, Bani>>) = cart(titlu, act = { if (l.any { it.first == copiat }) Et("Copiat", 'v') }) { for ((n, b) in l) { val a = n == copiat
-            Row(Modifier.fillMaxWidth().background(if (a) cul.pal else Color.Transparent).clickable(onClickLabel = "Copiază", role = Role.Button) { c.copiaza(n, "${b.rotunjitLaLeu.valoare / 100}"); copiat = n }.heightIn(min = 56.dp).padding(18.dp, 8.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { T(n, Modifier.weight(1f)); T(b.lei, marime = 18, gros = 700, cifre = true); Icon(if (a) Icons.Outlined.Check else Icons.Outlined.ContentCopy, null, Modifier.padding(start = 8.dp).size(21.dp), cul.prim) } } }
+        fun valori(titlu: String, l: List<Pair<String, Bani>>) = cart(titlu, act = { if (l.any { it.first == copiat }) Et("Copiat", 'v') }) { for ((n, b) in l) RandCopiat(n, b.lei, n == copiat) { c.copiaza(n, "${b.rotunjitLaLeu.valoare / 100}"); copiat = n } }
         if (real) valori("Venit din activitate", listOf("Venit brut" to s.venitBrut, "Cheltuieli deductibile" to s.cheltuieliDeductibile, (if (s.venitNet < Bani.zero) "Pierdere" else "Venit net") to s.venitNet.abs))
         valori("Contribuții și impozit", listOfNotNull("Bază CAS" to t.bazaCAS, "CAS" to t.cas, "Bază CASS" to t.bazaCASS, "CASS" to t.cass, if (t.diferentaCASS > Bani.zero) "Diferență CASS" to t.diferentaCASS else null, if (t.pierdereFolosita > Bani.zero) "Pierdere reportată" to t.pierdereFolosita else null, (if (real) "Venit impozabil" else "Normă ajustată") to t.venitImpozabil, "Impozit" to t.impozit))
         if (termen != null) { val p = termen.pasi(e); cart("Ce faci", act = { Et("${e.pasiFacuti(termen.cheie, p.size)} din ${p.size}", 'b') }) { PasiBifati(termen.cheie, p, erori) } }

@@ -70,10 +70,10 @@ class FluxuriTest {
         val chei = s.cereri.filter { it.ruta == "POST /facturi" }.map { JSONObject(it.corp).getString("cheie") }; assertEquals(2, chei.size); assertEquals(1, chei.toSet().size); assertEquals("Extras 18.12", d.evidenta!!.registru.operatiuni.single { it.explicatie == "Client Nou SRL" }.document)
     }
     @Test fun pasiiBifati() {
-        val d = porneste(); apasa("Taxe"); apasa("Termene"); r.onNode(hasText("D301, TVA", substring = true) and hasClickAction()).performClick(); r.waitForIdle(); astept("0 din 4"); val t = d.termeneViitoare(d.evidenta!!).first { it.fel == Termen.Fel.d301 }
+        val d = porneste(); apasa("Taxe"); apasa("Termene"); r.onNode(hasText("D301, TVA", substring = true) and hasClickAction()).performClick(); r.waitForIdle(); deruleaza("Fă-o de pe calculator"); astept("0 din 4"); val t = d.evidenta!!.termeneDeAratat(d.azi).first { it.fel == Termen.Fel.d301 }
         r.onAllNodes(isToggleable()).onFirst().performClick(); r.waitForIdle(); astept("1 din 4"); assertTrue(d.evidenta!!.pasGata("${t.cheie}#0")); assertFalse("un pas nu înseamnă că e gata", d.evidenta!!.esteGata(t))
         // Rămân bifați după ce evidența se scrie și se citește.
-        assertEquals(d.evidenta, Evidenta.dinJson(d.evidenta!!.json())); apasa("Înapoi"); r.onNode(hasText("D301, TVA", substring = true) and hasClickAction()).performClick(); r.waitForIdle(); r.onAllNodes(isToggleable()).onFirst().assertIsOn().performClick(); r.waitForIdle(); astept("0 din 4"); assertFalse(d.evidenta!!.pasGata("${t.cheie}#0"))
+        assertEquals(d.evidenta, Evidenta.dinJson(d.evidenta!!.json())); apasa("Înapoi"); r.onNode(hasText("D301, TVA", substring = true) and hasClickAction()).performClick(); r.waitForIdle(); deruleaza("Fă-o de pe calculator"); r.onAllNodes(isToggleable()).onFirst().assertIsOn().performClick(); r.waitForIdle(); astept("0 din 4"); assertFalse(d.evidenta!!.pasGata("${t.cheie}#0"))
         apasa("Am făcut tot"); assertTrue(d.evidenta!!.esteGata(t))
     }
 }

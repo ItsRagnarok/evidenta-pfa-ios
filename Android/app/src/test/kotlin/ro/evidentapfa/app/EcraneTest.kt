@@ -65,7 +65,7 @@ class EcraneTest {
     }
     @Test fun taxeSiDeclaratie() { porneste(); apasa("Taxe"); exista("${Demo.evidenta.taxe(2026)!!.total.text} lei"); poza("13-taxe"); deruleaza("Declarația unică"); apasa("Declarația unică"); exista("Bază CASS"); poza("14-declaratie") }
     @Test fun termeneSiGhiduri() {
-        val d = porneste(); apasa("Taxe"); apasa("Termene"); poza("15-termene"); r.onNode(hasText("D301, TVA", substring = true) and hasClickAction()).performClick(); r.waitForIdle(); poza("16-d301"); deruleaza("TVA de plătit, 21%"); exista("66,00 lei"); r.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(0)
+        val d = porneste(); apasa("Taxe"); apasa("Termene"); poza("15-termene"); r.onNode(hasText("D301, TVA", substring = true) and hasClickAction()).performClick(); r.waitForIdle(); poza("16-d301"); exista("65,52 lei"); deruleaza("TVA datorat"); exista("65,52"); r.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(0)
         apasa("Am făcut tot"); r.waitForIdle(); assertTrue(d.evidenta!!.termene(2026).any { it.fel == Termen.Fel.d301 && d.evidenta!!.esteGata(it) })
         simbol("Înapoi"); deruleaza("Cum fac?"); apasa("Cum fac?"); r.waitForIdle(); apasa("Ce fac în fiecare lună"); exista("Importă extrasul bancar al lunii"); poza("03-subiect"); simbol("Înapoi"); r.waitForIdle(); poza("17-cum-fac"); r.onNode(hasSetTextAction()).performTextInput("strainatate"); r.waitForIdle(); exista("Cumpăr din străinătate"); r.onAllNodesWithText("Abia am început").assertCountEquals(0)
     }

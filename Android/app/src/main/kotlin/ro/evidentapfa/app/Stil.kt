@@ -170,9 +170,9 @@ private val sus: WindowInsets @Composable get() = WindowInsets.safeDrawing.only(
 fun LazyListScope.cart(titlu: String? = null, act: (@Composable RowScope.() -> Unit)? = null, linie: Boolean = true, cheie: Any? = null, continut: @Composable () -> Unit) = item(cheie) { Cart(titlu, act = act, linie = linie, continut = continut) }
 /** Câmpurile unui formular, în card. */
 @Composable fun Campuri(sus: Dp = 16.dp, jos: Dp = 16.dp, continut: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().padding(18.dp, sus, 18.dp, jos), Arrangement.spacedBy(13.dp), content = continut)
-/** Două câmpuri alături. La text mărit se așază unul sub altul, ca să nu se taie. */
-@Composable fun Doua(a: @Composable (Modifier) -> Unit, b: @Composable (Modifier) -> Unit) = if (literaMare()) { a(Modifier.fillMaxWidth()); b(Modifier.fillMaxWidth()) } else Row(horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.Bottom) { a(Modifier.weight(1f)); b(Modifier.weight(1f)) }
-@Composable fun literaMare() = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.45f
+/** Două câmpuri alături. La text mărit se așază unul sub altul, ca să nu se taie. [prag]: de la ce mărime a literei. */
+@Composable fun Doua(a: @Composable (Modifier) -> Unit, prag: Float = 1.45f, b: @Composable (Modifier) -> Unit) = if (literaMare(prag)) { a(Modifier.fillMaxWidth()); b(Modifier.fillMaxWidth()) } else Row(horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.Bottom) { a(Modifier.weight(1f)); b(Modifier.weight(1f)) }
+@Composable fun literaMare(prag: Float = 1.45f) = androidx.compose.ui.platform.LocalDensity.current.fontScale > prag
 
 /** v bine, a atenție, o urgent, b ales, n neutru. */
 @Composable fun Et(text: String, fel: Char = 'n', m: Modifier = Modifier) { val (f, c) = when (fel) { 'b' -> cul.pal to cul.text; 'v' -> cul.verdeF to cul.verde; 'a' -> cul.atentF to cul.atent; 'o' -> Portocaliu to Cerneala; else -> cul.card2 to cul.text }
@@ -197,7 +197,8 @@ fun LazyListScope.cart(titlu: String? = null, act: (@Composable RowScope.() -> U
 /** Mai multe etichete pe același rând; trec pe următorul când nu încap. */
 @Composable fun Etichete(continut: @Composable () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) { continut() }
 /** Nume și valoare, ca într-o fișă. */
-@Composable fun Pereche(a: String, b: String) = Layout({ T(a, c = cul.stins); T(b, gros = 650, aliniat = TextAlign.End, cifre = true) }, Modifier.fillMaxWidth().padding(18.dp, 12.dp).semantics(mergeDescendants = true) { }) { m, c ->
+/** [valoareStinsa]: valoarea nu se ia de aici, deci numele e cel care se vede. */
+@Composable fun Pereche(a: String, b: String, valoareStinsa: Boolean = false) = Layout({ T(a, c = if (valoareStinsa) cul.text else cul.stins); T(b, c = if (valoareStinsa) cul.stins else Color.Unspecified, gros = if (valoareStinsa) 400 else 650, aliniat = TextAlign.End, cifre = true) }, Modifier.fillMaxWidth().padding(18.dp, 12.dp).semantics(mergeDescendants = true) { }) { m, c ->
     // Valoarea ia cât îi trebuie, cel mult două treimi; numele, restul.
     val loc = 16.dp.roundToPx(); val nume = minOf(m[0].maxIntrinsicWidth(Constraints.Infinity), (c.maxWidth - loc) * 38 / 100); val v = m[1].measure(Constraints(maxWidth = c.maxWidth - loc - nume)); val n = m[0].measure(Constraints(maxWidth = c.maxWidth - loc - v.width)); val h = maxOf(v.height, n.height)
     layout(c.maxWidth, h) { n.place(0, 0); v.place(c.maxWidth - v.width, 0) } }

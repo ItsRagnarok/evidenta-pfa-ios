@@ -7,7 +7,11 @@ struct Subiect: Identifiable, Hashable {
     var atentie: String?
     let sursa: String
     var linkuri: [LinkGhid] = []
+    /// Formularele ANAF de care e nevoie. Se deschid doar pe calculator, deci pleacă pe email.
+    var formulare: [String] = []
     var doarReal = false
+    /// Pașii și formularele, ca text de trimis pe calculator.
+    var rezumat: String { ([titlu, ""] + pasi.enumerated().map { "\($0 + 1). \($1)" } + [atentie, ""].compactMap { $0 } + formulare.map { "Formularul \($0): \(CumFac.adresaFormular($0))" }).joined(separator: "\n") }
     func contine(_ t: String) -> Bool { t.isEmpty || ([titlu, cand, atentie ?? ""] + pasi).contains { $0.localizedStandardContains(t) } }
 }
 struct LinkGhid: Hashable { let titlu: String, adresa: String }
@@ -15,7 +19,9 @@ struct GrupaGhid: Identifiable { let titlu: String, subiecte: [Subiect]; var id:
 
 enum CumFac {
     private static let spv = LinkGhid(titlu: "Spațiul Privat Virtual (SPV)", adresa: "https://spv.anaf.ro")
-    private static func formular(_ n: String) -> LinkGhid { LinkGhid(titlu: "Formularul \(n) la ANAF", adresa: "https://static.anaf.ro/static/10/Anaf/Declaratii_R/\(n).html") }
+
+    /// Serverul dă direct PDF-ul de acum al formularului ANAF. Se deschide doar pe calculator, deci adresa pleacă pe email, nu e link în aplicație.
+    static func adresaFormular(_ n: String) -> String { "https://tincont.electrofield.ro/api/formular/\(n)" }
 
     static let grupe: [GrupaGhid] = [
         GrupaGhid(titlu: "Zi de zi", subiecte: [
@@ -86,7 +92,7 @@ enum CumFac {
                 "Furnizor din afara UE, de exemplu SUA: depui doar D301, pe CUI, și plătești 21% TVA.",
                 "În aplicație alege „Furnizor din: UE” sau „Afara UE”. Termenele și sumele apar singure. La produse regula e alta, deci nu apar."],
                 atentie: "Contează unde e firma de pe factură, nu codul de TVA afișat. Un cod care începe cu EU aparține unei firme din afara UE.",
-                sursa: "ANAF, formularul D301; Codul fiscal, art. 307 și 317", linkuri: [formular("700"), formular("301"), formular("390")]),
+                sursa: "ANAF, formularul D301; Codul fiscal, art. 307 și 317", formulare: ["700", "301", "390"]),
         ]),
         GrupaGhid(titlu: "O dată pe an", subiecte: [
             Subiect(id: "final", titlu: "La final de an", simbol: "archivebox", cand: "Între 31 decembrie și 25 mai.", pasi: [
@@ -111,7 +117,7 @@ enum CumFac {
                 "Factura care trece plafonul se emite deja cu TVA, pe toată suma.",
                 "De atunci depui deconturi de TVA. Aplicația nu le face încă, deci îți trebuie un program care le are."],
                 atentie: "Dacă întârzii, ANAF te poate înregistra din oficiu și îți calculează TVA de la data depășirii.",
-                sursa: "Codul fiscal, art. 310 și 316; OG 22/2025", linkuri: [formular("700"), spv]),
+                sursa: "Codul fiscal, art. 310 și 316; OG 22/2025", linkuri: [spv], formulare: ["700"]),
             Subiect(id: "greseala", titlu: "Am greșit ceva", simbol: "arrow.uturn.backward", cand: "Imediat ce observi.", pasi: [
                 "În registru, luna deschisă: apeși pe operațiune și o corectezi.",
                 "În registru, luna închisă: o stornezi și o scrii din nou, corect.",
@@ -177,6 +183,7 @@ struct SubiectView: View {
                         .foregroundStyle(Color.atentie).padding(18).frame(maxWidth: .infinity, alignment: .leading).background(Color.atentiePal, in: .rect(cornerRadius: 18)).accessibilityElement(children: .combine)
                 }
                 ForEach(subiect.linkuri, id: \.self) { l in Link(destination: URL(string: l.adresa)!) { Label(l.titlu, systemImage: "arrow.up.right.square") }.buttonStyle(StilButon(.contur)) }
+                if !subiect.formulare.isEmpty { ShareLink(item: subiect.rezumat, subject: Text(subiect.titlu)) { Label("Trimite-mi pe email", systemImage: "paperplane") }.buttonStyle(StilButon(.contur)).accessibilityIdentifier("trimite-email") }
                 Avertisment("Sursa: \(subiect.sursa).")
             }.padding(20)
         }

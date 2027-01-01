@@ -72,6 +72,8 @@ struct RandSuma: View {
     let titlu: String, suma: String
     var detaliu: String?
     var tare = false
+    /// Valoarea nu e de scris sau de copiat, deci e mai ștearsă decât numele.
+    var stinsa = false
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
@@ -79,7 +81,7 @@ struct RandSuma: View {
                 if let detaliu { Text(detaliu).font(.footnote).foregroundStyle(Color.stins) }
             }
             Spacer(minLength: 12)
-            Text(suma).fontWeight(tare ? .bold : .semibold).monospacedDigit().multilineTextAlignment(.trailing)
+            Text(suma).fontWeight(tare ? .bold : .semibold).monospacedDigit().foregroundStyle(stinsa ? Color.stins : .scris).multilineTextAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
     }
@@ -357,12 +359,46 @@ struct Bifa: View {
             HStack(alignment: .top, spacing: 14) {
                 Image(systemName: ales ? "checkmark.square.fill" : "square").font(.title2).foregroundStyle(ales ? Color.accent : Color.stins)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(titlu).foregroundStyle(Color.scris)
+                    Text(titlu).fontWeight(detaliu == nil ? .regular : .semibold).foregroundStyle(Color.scris)
                     if let detaliu { Text(detaliu).font(.subheadline).foregroundStyle(Color.stins) }
                 }.multilineTextAlignment(.leading).padding(.top, 2)
                 Spacer(minLength: 0)
             }.frame(minHeight: 44).contentShape(.rect)
         }.buttonStyle(.plain).accessibilityAddTraits(ales ? .isSelected : [])
+    }
+}
+
+/// Un rând de listă care se deschide pe loc și arată rândurile de sub el.
+struct RandPliat<C: View>: View {
+    let titlu: String, detaliu: String?, suma: String?, id: String
+    /// O sumă lungă, „între X și Y lei”, stă sub nume, ca să nu îl înghesuie.
+    let sumaJos: Bool
+    @Binding var deschis: Bool
+    private let continut: C
+    init(_ titlu: String, _ detaliu: String? = nil, suma: String? = nil, sumaJos: Bool = false, id: String, deschis: Binding<Bool>, @ViewBuilder _ continut: () -> C) { self.titlu = titlu; self.detaliu = detaliu; self.suma = suma; self.sumaJos = sumaJos; self.id = id; _deschis = deschis; self.continut = continut() }
+    @ViewBuilder var body: some View {
+        Button { withAnimation { deschis.toggle() } } label: {
+            HStack(spacing: 10) {
+                Rand(titlu, detaliu, suma: sumaJos ? nil : suma) { if sumaJos, let suma { Text(suma).font(.body.weight(.bold)).monospacedDigit().foregroundStyle(Color.scris) } }
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Color.accent).rotationEffect(.degrees(deschis ? 90 : 0)).accessibilityHidden(true)
+            }.frame(minHeight: 44).contentShape(.rect)
+        }.accessibilityValue(deschis ? "deschis" : "închis").accessibilityIdentifier(id)
+        if deschis { continut }
+    }
+}
+/// O valoare de pus într-un formular: atingi rândul și e copiată.
+struct RandCopiat: View {
+    let titlu: String, valoare: String, detaliu: String?, cheie: String
+    @Binding var copiat: String?
+    init(_ titlu: String, _ valoare: String, _ detaliu: String? = nil, cheie: String, _ copiat: Binding<String?>) { self.titlu = titlu; self.valoare = valoare; self.detaliu = detaliu; self.cheie = cheie; _copiat = copiat }
+    var body: some View {
+        let acum = copiat == cheie
+        Button { UIPasteboard.general.string = valoare; copiat = cheie } label: {
+            HStack(spacing: 14) {
+                RandSuma(titlu: titlu, suma: valoare, detaliu: detaliu)
+                if acum { Chip("Copiat", .bine) } else { Image(systemName: "doc.on.doc").foregroundStyle(Color.accent).frame(width: 24).accessibilityHidden(true) }
+            }.foregroundStyle(Color.scris).frame(minHeight: 36).contentShape(.rect)
+        }.accessibilityHint("Copiază valoarea").accessibilityIdentifier("copiaza-\(titlu)")
     }
 }
 

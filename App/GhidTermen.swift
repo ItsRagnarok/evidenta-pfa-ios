@@ -6,25 +6,33 @@ import EvidentaCore
 struct GhidTermen: View {
     let termen: Termen
     @Environment(Depozit.self) private var depozit
+    @Environment(\.dismiss) private var inchide
+    @State private var corecteaza: Operatiune?
     @State private var eroare: String?
 
     var body: some View {
         if let e = depozit.evidenta {
-            let gata = e.esteGata(termen), z = termen.data.numar - depozit.azi.numar
+            // D301 și D390 au ecranul lor, făcut din fișa motorului.
+            let fisa = e.fisaTVA(termen, azi: depozit.azi), gata = e.esteGata(termen), z = termen.data.numar - depozit.azi.numar
             List {
-                Group {
-                    Section { Text(peScurt).foregroundStyle(Color.scris) }
-                    PasiBifati(cheie: termen.cheie, pasi: GhidTermen.pasi(termen, e), eroare: $eroare)
-                    sume(e)
-                    if !linkuri.isEmpty { Section { ForEach(linkuri, id: \.0) { l in Link(destination: URL(string: l.1)!) { Rand(l.0, simbol: "arrow.up.right.square", sageata: true) } } } header: { Text("Unde") } }
-                }.listRowBackground(Color.card)
-                if let nota { Section { Avertisment(nota).listRowBackground(Color.clear) } }
+                if let fisa { GhidTVA(termen: termen, fisa: fisa, corecteaza: $corecteaza, eroare: $eroare) } else { obisnuit(e) }
             }
             .fondulListei()
-            .navigationTitle(termen.fel.scurt).navigationSubtitle("Până pe \(termen.data.text), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(termen.fel.scurt).navigationSubtitle(fisa.map { z < 0 ? $0.luna : $0.antet } ?? "Până pe \(termen.data.text), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")").navigationBarTitleDisplayMode(.inline)
             .baraJos { ButonPlin(gata ? "Nu e făcut încă" : "Am făcut tot", gata ? "arrow.uturn.backward" : "checkmark", fel: gata ? .contur : .plin) { bifeaza(!gata) } }
             .alertaEroare($eroare)
+            // Dacă după corectare nu mai e nimic de declarat, termenul a dispărut din listă.
+            .sheet(item: $corecteaza, onDismiss: { if depozit.evidenta?.fisaTVA(termen, azi: depozit.azi)?.randuri.isEmpty == true { inchide() } }) { AdaugaView(modifica: $0) }
         }
+    }
+    @ViewBuilder private func obisnuit(_ e: Evidenta) -> some View {
+        Group {
+            Section { Text(peScurt).foregroundStyle(Color.scris) }
+            PasiBifati(cheie: termen.cheie, pasi: GhidTermen.pasi(termen, e), eroare: $eroare)
+            sume(e)
+            if !linkuri.isEmpty { Section { ForEach(linkuri, id: \.0) { l in Link(destination: URL(string: l.1)!) { Rand(l.0, simbol: "arrow.up.right.square", sageata: true) } } } header: { Text("Unde") } }
+        }.listRowBackground(Color.card)
+        if let nota { Section { Avertisment(nota).listRowBackground(Color.clear) } }
     }
     private func bifeaza(_ g: Bool) { do { try depozit.modifica { $0.bifeaza(termen, gata: g) } } catch { eroare = error.localizedDescription } }
 
@@ -35,12 +43,10 @@ struct GhidTermen: View {
         case .inventar: "Scrii ce are activitatea ta la 31 decembrie: bani, bunuri, facturi neîncasate și neplătite. Semnezi documentul și îl păstrezi. Nu se trimite la ANAF."
         case .evidentaFiscala: "Un tabel cu totalul veniturilor și al cheltuielilor pe an. Aplicația îl face singură. Îl păstrezi, nu se trimite la ANAF."
         case .d212: "Declari cât ai câștigat și plătești impozitul, CAS și CASS. Se depune gratuit, online, din contul tău SPV."
-        case .d301: "În \(luna) ai cumpărat servicii de la firme din străinătate. TVA-ul românesc pentru ele îl plătești tu, la ANAF, chiar dacă nu ești plătitor de TVA."
-        case .d390: "Raportezi firmele din UE de la care ai cumpărat servicii în \(luna). Nu plătești nimic pentru ea, merge împreună cu D301."
+        case .d301, .d390: ""
         case .d204: "Declari venitul întreprinderii familiale sau al asocierii și cum se împarte între membri."
         }
     }
-    private var luna: String { let l = termen.lunaDeclarata; return "\(Zi.luni[l.luna - 1]) \(l.an)" }
 
     // MARK: Sume
     @ViewBuilder private func sume(_ e: Evidenta) -> some View {
@@ -55,14 +61,7 @@ struct GhidTermen: View {
                     NavigationLink("Valorile pentru formular") { DeclaratieView(an: anVenit) }
                 }
             }
-        case .d301, .d390:
-            let l = termen.lunaDeclarata, a = e.achizitiiExterne(an: l.an, luna: l.luna, doarUE: termen.fel == .d390)
-            let baza = a.reduce(Bani.zero) { $0 + $1.suma }
-            Section {
-                ForEach(a) { o in RandSuma(titlu: o.explicatie, suma: o.suma.text, detaliu: "\(o.data.zi) \(o.data.lunaScurta), \(o.document)") }
-                RandSuma(titlu: "Total cumpărat", suma: baza.text, tare: true)
-                if termen.fel == .d301 { RandSuma(titlu: "TVA de plătit, \(Praguri.cotaTVA)%", suma: "\(baza.procent(Praguri.cotaTVA).rotunjitLaLeu.text) lei", tare: true) }
-            } header: { Text(termen.fel == .d301 ? "Valorile pentru D301" : "Valorile pentru D390") } footer: { Text("Calculate din ce ai plătit. În declarație treci suma de pe factură, la cursul BNR din ziua facturii, aceeași în D301 și în D390.") }
+        case .d301, .d390: EmptyView()
         case .inventar:
             Section { NavigationLink { InventarView(an: anVenit) } label: { Rand("Completează și fă PDF-ul", simbol: "square.and.pencil") }.accessibilityIdentifier("Completează și fă PDF-ul") } footer: { Text("Durează câteva minute. Ai nevoie de extrasul de cont din 31 decembrie.") }
         case .evidentaFiscala:
@@ -116,12 +115,9 @@ struct GhidTermen: View {
 
     private var linkuri: [(String, String)] {
         let spv = ("Spațiul Privat Virtual (SPV)", "https://spv.anaf.ro")
-        func f(_ n: String) -> (String, String) { ("Formularul \(n) la ANAF", "https://static.anaf.ro/static/10/Anaf/Declaratii_R/\(n).html") }
         return switch termen.fel {
-        case .inventar, .evidentaFiscala: []
+        case .inventar, .evidentaFiscala, .d301, .d390: []
         case .d212: [spv, ("Plata pe ghiseul.ro", "https://www.ghiseul.ro")]
-        case .d301: [f("301"), f("700"), spv]
-        case .d390: [f("390"), spv]
         case .d204: [spv]
         }
     }
@@ -148,17 +144,20 @@ extension Termen.Fel {
 
 /// Pașii unui termen, cu bifă la fiecare. Bifele stau în evidență, deci se văd și pe calculator.
 struct PasiBifati: View {
-    let cheie: String, pasi: [String]
-    @Binding var eroare: String?
+    private let cheie: String, pasi: [(titlu: String, detaliu: String?)], titlu: String
+    @Binding private var eroare: String?
     @Environment(Depozit.self) private var depozit
+    init(cheie: String, pasi: [String], eroare: Binding<String?>) { self.cheie = cheie; self.pasi = pasi.map { ($0, nil) }; titlu = "Bifezi pe rând"; _eroare = eroare }
+    /// Pașii cu o frază scurtă și un rând mic sub ea.
+    init(cheie: String, pasi: [PasFormular], titlu: String, eroare: Binding<String?>) { self.cheie = cheie; self.pasi = pasi.map { ($0.titlu, $0.detaliu) }; self.titlu = titlu; _eroare = eroare }
     var body: some View {
         let e = depozit.evidenta, facuti = pasi.indices.filter { e?.pasGata("\(cheie)#\($0)") == true }.count
         Section {
             ForEach(Array(pasi.enumerated()), id: \.offset) { i, p in
                 let k = "\(cheie)#\(i)", gata = e?.pasGata(k) == true
-                Bifa(titlu: p, ales: gata) { bifeaza(k, !gata) }.accessibilityIdentifier("pas-\(i)")
+                Bifa(titlu: p.titlu, detaliu: p.detaliu, ales: gata) { bifeaza(k, !gata) }.accessibilityIdentifier("pas-\(i)")
             }
-        } header: { CapSectiune("Bifezi pe rând") { Chip("\(facuti) din \(pasi.count)", .pal) } }
+        } header: { CapSectiune(titlu) { Chip("\(facuti) din \(pasi.count)", .pal) } }
     }
     private func bifeaza(_ k: String, _ g: Bool) { do { try depozit.modifica { $0.bifeazaPas(k, gata: g) } } catch { eroare = error.localizedDescription } }
 }

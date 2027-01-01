@@ -32,7 +32,6 @@ fun ziuaSaptamanii(z: Zi) = ZILE[z.local.dayOfWeek.value - 1]
 fun mareLa(s: String) = s.replaceFirstChar { it.uppercase() }
 /** „31 decembrie”, cu anul doar când e altul. */
 fun ziLunga(z: Zi, azi: Zi) = "${z.zi} ${z.numeLuna}" + if (z.an == azi.an || kotlin.math.abs(z.numar - azi.numar) < 200) "" else " ${z.an}"
-fun Depozit.termeneViitoare(e: Evidenta) = (e.termene(azi.an - 1) + e.termene(azi.an)).filter { it.data >= azi }.sortedBy { it.data }
 fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix("tc-")}" else "factura/$id"
 
 @Composable fun Acasa(nav: NavHostController) {
@@ -150,7 +149,7 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
     Cart("Praguri pe ${d.an}", linie = false) { Column(Modifier.padding(18.dp, 4.dp, 18.dp, 20.dp), Arrangement.spacedBy(17.dp)) { for (x in e.praguriTaxe(d.an) + e.pragTVA(d.an)) Prag(x.titlu, x.parte, x.procent, x.detaliu) } }
 }
 @Composable private fun Urmeaza(nav: NavHostController, e: Evidenta) { val d = LocalDepozit.current
-    Cart("Urmează", act = { Leg("Toate") { nav.du("termene") } }) { for (x in d.termeneViitoare(e).filter { it.fel != Termen.Fel.evidentaFiscala && !e.esteGata(it) }.take(3)) RandTermen(x, d, e) { nav.du("termen/${x.cheie}") } }
+    Cart("Urmează", act = { Leg("Toate") { nav.du("termene") } }) { for (x in e.termeneDeAratat(d.azi).filter { it.fel != Termen.Fel.evidentaFiscala && !e.esteGata(it) }.take(3)) RandTermen(x, d, e) { nav.du("termen/${x.cheie}") } }
 }
 
 /** Prima deschidere: încă nu e nimic de arătat, deci spunem de unde se începe. */
