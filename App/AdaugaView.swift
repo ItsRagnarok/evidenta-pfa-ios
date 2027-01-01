@@ -27,11 +27,13 @@ struct AdaugaView: View {
     @State private var pornit = false
     @State private var valuta: ValutaCitita?
     @State private var cursInfo: String?
-    /// Suma facturii la ultimul curs BNR dinaintea zilei ei, cum o cere D301. Cheltuiala rămâne la cursul din ziua plății.
-    @State private var cursFactura: Valuta?
-    /// Ziua pentru care s-a cerut cursul și câte cereri sunt încă pe drum.
-    @State private var cursLa: Zi?
+    /// Cursul pentru D301, cel dinaintea zilei facturii. Suma cheltuielii rămâne la cursul din ziua plății.
+    @State private var cursD301: CursBNR?
+    /// Zilele pentru care s-au cerut cursurile și câte cereri sunt încă pe drum.
+    @State private var cursLa: [Zi]?
     @State private var cereri = 0
+    /// Data de pe factura din străinătate; lipsește cât e aceeași cu ziua plății.
+    @State private var dataFactura: Zi?
     /// TVA-ul furnizorului, în moneda facturii.
     @State private var tva = ""
     /// Ce a completat aplicația singură, ca un document nou să nu șteargă ce ai scris tu.
@@ -39,6 +41,7 @@ struct AdaugaView: View {
     @State private var documentAuto = ""
     @State private var explicatieAuto = ""
     @State private var tvaAuto = ""
+    @State private var dataFacturaAuto: Zi?
     @State private var confirmaStergere = false
     /// Factura pe care omul a spus că o plătește încasarea aceasta.
     @State private var legata: FacturaDeIncasat?
@@ -74,7 +77,7 @@ struct AdaugaView: View {
         .onAppear(perform: porneste)
         .sheet(isPresented: $oferta) { OfertaView() }
         .onChange(of: abonament.acces) { _, a in if a, let poza { proceseaza(poza) } }
-        .onChange(of: data) { if valuta != nil, cursLa != Zi(data) { Task { await converteste() } } }
+        .onChange(of: zileCurs) { _, z in if valuta != nil, cursLa != z { Task { await converteste() } } }
         .onChange(of: suma) { if let f = legata, f.rest != bani { legata = nil } }
         .interactiveDismissDisabled(schimbat || lucreaza)
     }
@@ -82,7 +85,12 @@ struct AdaugaView: View {
         Form {
             Section { Picker("Tip", selection: $plata) { Text("Încasare").tag(false); Text("Plată").tag(true) }.pickerStyle(.segmented) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             if plata { documentul }
-            Section { CampSuma(titlu: "Suma, lei", text: $suma, culoare: plata ? .scris : .accent) } footer: { if let cursInfo { Text(cursInfo).accessibilityIdentifier("curs") } }.listRowBackground(Color.clear)
+            Section { CampSuma(titlu: "Suma, lei", text: $suma, culoare: plata ? .scris : .accent) } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let cursInfo { Text(cursInfo).accessibilityIdentifier("curs") }
+                    if let a = avertisment { Text(a).foregroundStyle(Color.atentie).accessibilityIdentifier("avertisment-curs") }
+                }
+            }.listRowBackground(Color.clear)
             if !plata, let f = potrivita { sugestie(f) }
             campuri
             if plata { deducere; efect } else {
@@ -126,7 +134,7 @@ struct AdaugaView: View {
     private var campuri: some View {
         Section {
             Pereche {
-                Camp("Data") { DatePicker("Data", selection: $data, in: ...depozit.azi.date, displayedComponents: .date).labelsHidden() }
+                Camp(intraInD301 ? "Data plății" : "Data") { DatePicker(intraInD301 ? "Data plății" : "Data", selection: $data, in: ...depozit.azi.date, displayedComponents: .date).labelsHidden() }
                 Camp("Număr") { TextField("Factură sau bon", text: $document).font(.body.weight(.medium)).autocorrectionDisabled().accessibilityLabel("Număr").accessibilityIdentifier("document") }
             }
             Camp(plata ? "Furnizor" : "Client") { TextField("Numele", text: $explicatie).font(.body.weight(.medium)).autocorrectionDisabled().accessibilityLabel(plata ? "Furnizor" : "Client").accessibilityIdentifier("explicatie") }
@@ -166,14 +174,15 @@ struct AdaugaView: View {
             if categorie == .auto { Toggle("Doar pentru activitate, cu foi de parcurs", isOn: $autoExclusiv).tint(Color.cobalt) }
             if categorie == .echipament && bani >= Praguri.mijlocFix { Stepper("Amortizare: \(numarat(luni, "o lună", "luni"))", value: $luni, in: 12...240, step: 12) }
             Picker("Furnizor din", selection: $origine) { Text("România").tag(Origine.romania); Text("UE").tag(Origine.ue); Text("Afara UE").tag(Origine.afaraUE) }
-            if origine != .romania {
+            if intraInD301 {
+                Camp(TexteTVA.dataFacturii) { DatePicker(TexteTVA.dataFacturii, selection: Binding(get: { ziuaFacturii.date }, set: { dataFactura = Zi($0) }), in: ...depozit.azi.date, displayedComponents: .date).labelsHidden().accessibilityIdentifier("data-facturii") }
                 VStack(alignment: .leading, spacing: 2) {
-                    CampBani(titlu: "TVA pe factură, \(inValuta?.moneda ?? "lei")", text: $tva)
-                    Text("Dacă scrie VAT sau Tax pe factură. Altfel lasă gol.").font(.footnote).foregroundStyle(Color.stins)
+                    CampBani(titlu: TexteTVA.campTVA(valuta?.moneda), text: $tva)
+                    Text(TexteTVA.subTVA).font(.footnote).foregroundStyle(Color.stins)
                 }
             }
         } footer: {
-            if origine != .romania { Text("Pentru servicii din străinătate depui D301\(origine == .ue ? " și D390" : "") până pe 25 a lunii următoare.") }
+            if let t = TexteTVA.nota(origine, categorie, ziuaTVA: min(ziuaFacturii, Zi(data)), azi: depozit.azi) { Text(t).accessibilityIdentifier("nota-strain") }
         }.listRowBackground(Color.card)
     }
     /// Cât se scade și cu cât scad taxele anului, înainte de a salva.
@@ -220,6 +229,7 @@ struct AdaugaView: View {
     /// Datele vin exact din e-Factura, deci documentul nu se mai citește.
     private func dinFactura(_ f: FacturaPrimita) {
         plata = true; poza = primit; citit = true; document = f.numar; documentAuto = f.numar; explicatie = f.nume; explicatieAuto = f.nume
+        dataFactura = Zi(iso: f.emisa) ?? dataFactura; dataFacturaAuto = dataFactura
         guard veche == nil else { return }
         if f.moneda == "RON" { suma = f.plata.text; sumaAuto = suma } else { valuta = ValutaCitita(suma: f.plata, moneda: f.moneda); Task { await converteste() } }
     }
@@ -229,16 +239,19 @@ struct AdaugaView: View {
         guard abonament.acces else { return }
         citeste = true
         Task {
-            let (b, tvaCitit) = await CititorBon.citeste(d)
+            let b = await CititorBon.citeste(d)
             citeste = false; citit = b.total != nil
             if let f = b.furnizor, explicatie.isEmpty || explicatie == explicatieAuto { explicatie = f; explicatieAuto = f }
             if let n = b.numar, document.isEmpty || document == documentAuto { document = n; documentAuto = n }
             // La modificare păstrăm data și suma deja verificate.
-            if veche == nil, let z = b.data, z <= depozit.azi { data = z.date }
+            if let z = b.data, z <= depozit.azi {
+                if dataFactura == dataFacturaAuto { dataFactura = z; dataFacturaAuto = z }
+                if veche == nil { data = z.date }
+            }
             if let o = b.origine { origine = o; if categorie == .servicii { categorie = .software } }
             // Un document necitit nu șterge valuta și TVA-ul unei plăți deja salvate.
             guard let t = b.total else { if veche == nil { uitaValuta() }; return }
-            if tva.isEmpty || tva == tvaAuto, tvaCitit != nil || veche == nil || b.moneda != valuta?.moneda ?? "RON" { tva = tvaCitit?.text ?? ""; tvaAuto = tva }
+            if tva.isEmpty || tva == tvaAuto, b.tva != nil || veche == nil || b.moneda != valuta?.moneda ?? "RON" { tva = b.tva?.text ?? ""; tvaAuto = tva }
             uitaValuta()
             if b.moneda == "RON" { if suma.isEmpty || suma == sumaAuto { suma = t.text; sumaAuto = t.text } }
             else { valuta = ValutaCitita(suma: t, moneda: b.moneda); await converteste() }
@@ -247,7 +260,7 @@ struct AdaugaView: View {
 
     private var schimbat: Bool {
         guard let veche else { return !suma.isEmpty || poza != nil }
-        return poza != nil || origine != veche.origine || tva != tvaAuto || bani != veche.suma || document != veche.document || explicatie != veche.explicatie || Zi(data) != veche.data
+        return poza != nil || origine != veche.origine || tva != tvaAuto || ziuaFacturii != veche.ziuaFacturii || bani != veche.suma || document != veche.document || explicatie != veche.explicatie || Zi(data) != veche.data
     }
 
     private func incarca(_ o: Operatiune) {
@@ -256,8 +269,10 @@ struct AdaugaView: View {
         document = o.document; documentAuto = o.document; explicatie = o.explicatie; explicatieAuto = o.explicatie
         esteVenit = o.fel != .incasareNeimpozabila; origine = o.origine
         guard plata else { return }
-        if let v = o.valuta, v.eBuna { valuta = ValutaCitita(suma: v.suma, moneda: v.moneda); cursFactura = v; cursLa = o.data; cursInfo = "Factura este de \(v.suma.text) \(v.moneda)." }
-        if let t = o.tvaFactura { tva = (valuta?.suma.ori(t.valoare, din: o.suma.valoare) ?? t).text; tvaAuto = tva }
+        if let v = o.valuta, v.eBuna { valuta = ValutaCitita(suma: v.suma, moneda: v.moneda); cursLa = [o.data, FacturaStraina.ziuaCursului(dataFacturii: o.ziuaFacturii, dataPlatii: o.data)]; cursInfo = "Factura este de \(v.suma.text) \(v.moneda)." }
+        if let t = o.tvaInValuta ?? o.tvaFactura { tva = t.text; tvaAuto = tva }
+        // La o factură citită, data ei rămâne pe loc când corectezi ziua plății.
+        dataFactura = o.dataFactura ?? (o.valuta == nil ? nil : o.data); dataFacturaAuto = dataFactura
         categorie = o.categorie ?? .altele
         if case .cheltuiala(.parteActivitate(let p)) = o.fel { procent = p }
         autoExclusiv = categorie == .auto && o.fel == .cheltuiala(.integral)
@@ -274,44 +289,38 @@ struct AdaugaView: View {
         return r.operatiuni.contains { $0.id != veche?.id && $0.document == document && $0.storneaza == nil && !r.esteStornata($0.id) }
     }
 
-    private func uitaValuta() { valuta = nil; cursInfo = nil; cursFactura = nil; cursLa = nil }
+    private func uitaValuta() { valuta = nil; cursInfo = nil; cursD301 = nil; cursLa = nil }
 
-    /// Suma din factură, cât timp se potrivește cu cea în lei. Dacă ai scris alta, mult diferită, documentul a fost citit greșit.
-    private var inValuta: ValutaCitita? {
-        guard let valuta, let c = cursFactura, bani > .zero else { return valuta }
-        if let veche, bani == veche.suma, c == veche.valuta { return valuta }
-        return (bani - c.inLei).fara.valoare * 5 <= c.inLei.valoare ? valuta : nil
+    // MARK: Factura din străinătate
+    private var ziuaFacturii: Zi { dataFactura ?? Zi(data) }
+    /// Produsele au altă regulă, deci la ele nu se cere nimic pentru D301.
+    private var intraInD301: Bool { plata && origine != .romania && !categorie.eProdus }
+    /// Ziua plății, pentru suma din registru, și ziua cursului din D301.
+    private var zileCurs: [Zi] { [Zi(data), FacturaStraina.ziuaCursului(dataFacturii: ziuaFacturii, dataPlatii: Zi(data))] }
+    /// Ce se ține minte pentru D301. Regulile sunt în motor, aceleași pe toate trei.
+    private var strain: FacturaStraina? {
+        guard plata, origine != .romania else { return nil }
+        return FacturaStraina.din(suma: bani, sumaFacturii: valuta?.suma, moneda: valuta?.moneda ?? "RON", curs: cursD301, tva: Bani(text: tva), ziuaCursului: zileCurs[1], veche: veche)
     }
+    /// La produse câmpul nu se vede, deci un TVA greșit nu oprește salvarea.
+    private var tvaInLei: Bani? { strain?.tvaFactura.flatMap { intraInD301 || $0 < bani ? $0 : nil } }
+    private var avertisment: String? { intraInD301 && cereri == 0 && bani > .zero ? strain?.avertisment : nil }
 
     /// Transformă suma din valută la cursul BNR din ziua plății. Nu atinge o sumă scrisă de tine.
     private func converteste() async {
         guard let v = valuta else { return }
-        let z = Zi(data)
-        cursLa = z; cereri += 1; defer { cereri -= 1 }
-        async let dinainte = ClientBNR.curs(v.moneda, la: z.plus(-1))
-        let c = await ClientBNR.curs(v.moneda, la: z), f = await dinainte
-        guard valuta == v, Zi(data) == z else { return }
-        // În formular intră doar cursul BNR. Cel aproximativ nu se ține minte; la o plată veche rămâne cel de dinainte.
-        if let f, f.oficial { cursFactura = Valuta(suma: v.suma, moneda: v.moneda, curs: f.curs, unitati: f.unitati) }
-        else if veche == nil { cursFactura = nil }
-        guard let c else { cursInfo = "Factura este de \(v.suma.text) \(v.moneda). Nu am putut lua cursul BNR. Scrie suma în lei luată de bancă."; return }
-        let lei = c.inLei(v.suma)
-        if suma.isEmpty || suma == sumaAuto { suma = lei.text; sumaAuto = lei.text }
-        cursInfo = "\(v.suma.text) \(v.moneda) × \(c.text), cursul \(c.oficial ? "BNR" : "BCE (aproximativ, BNR nu răspunde)") din \(c.data.zi) \(c.data.lunaScurta), înseamnă \(lei.text) lei. Dacă ai plătit cu un card în lei, scrie suma luată de bancă."
-    }
-
-    /// Ce se ține minte pentru D301: suma în valută cu cursul ei și TVA-ul furnizorului, trecut în lei.
-    private func pentruD301() throws -> (valuta: Valuta?, tva: Bani?) {
-        guard origine != .romania else { return (nil, nil) }
-        let v = inValuta, c = v == nil ? nil : cursFactura
-        guard let t = Bani(text: tva), t > .zero else { return (c, nil) }
-        guard t < v?.suma ?? bani else { throw EroareRegistru.tvaInvalid }
-        return (c, v.map { bani.ori(t.valoare, din: $0.suma.valoare) } ?? t)
+        let z = zileCurs
+        cursLa = z; cursD301 = nil; cereri += 1; defer { cereri -= 1 }
+        async let dinainte = ClientBNR.curs(v.moneda, la: z[1])
+        let c = await ClientBNR.curs(v.moneda, la: z[0]), f = await dinainte
+        guard valuta == v, zileCurs == z else { return }
+        cursD301 = f; cursInfo = TexteTVA.conversie(v.suma, v.moneda, c)
+        if let c, suma.isEmpty || suma == sumaAuto { suma = c.inLei(v.suma).text; sumaAuto = suma }
     }
 
     /// Cât cursul e pe drum, mai așteaptă puțin, ca plata să nu se salveze fără el.
     private func salveaza() {
-        if plata, origine != .romania, !tva.isEmpty, Bani(text: tva) == nil { eroare = "TVA-ul de pe factură nu este scris corect."; return }
+        if intraInD301, !tva.isEmpty, Bani(text: tva) == nil { eroare = "TVA-ul de pe factură nu este scris corect."; return }
         guard plata, origine != .romania, cereri > 0 else { scrieInRegistru(); return }
         lucreaza = true
         Task { for _ in 0..<40 where cereri > 0 { try? await Task.sleep(for: .milliseconds(200)) }; lucreaza = false; scrieInRegistru() }
@@ -320,15 +329,14 @@ struct AdaugaView: View {
         do {
             let z = Zi(data)
             let p = categorie.cereProcent ? procent : 100
-            let strain = try pentruD301()
             let id = try depozit.modifica { (e: inout Evidenta) throws -> Int in
                 if let veche {
                     let id = veche.id
-                    if plata { try e.modificaPlata(id, data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain.valuta, tvaFactura: strain.tva) }
+                    if plata { try e.modificaPlata(id, data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain?.valuta, tvaFactura: tvaInLei, dataFactura: dataFactura) }
                     else { try e.modificaIncasare(id, data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit) }
                     return id
                 }
-                return plata ? try e.plata(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain.valuta, tvaFactura: strain.tva)
+                return plata ? try e.plata(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, categorie: categorie, procent: p, autoExclusiv: autoExclusiv, origine: origine, luniAmortizare: luni, valuta: strain?.valuta, tvaFactura: tvaInLei, dataFactura: dataFactura)
                       : try e.incasare(data: z, document: document, explicatie: explicatie, suma: bani, mod: mod, esteVenit: esteVenit)
             }
             if plata, let poza {

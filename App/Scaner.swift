@@ -49,11 +49,7 @@ enum EroareDocument: LocalizedError {
 
 /// Citește textul din document direct pe telefon.
 enum CititorBon {
-    /// Datele de pe document și TVA-ul pus pe el de furnizor, dacă scrie.
-    @concurrent static func citeste(_ d: Data) async -> (bon: BonCitit, tva: Bani?) {
-        let linii = TVACitit.linii(fragmente(d)), b = BonCitit(linii: linii)
-        return (b, b.total.flatMap { TVACitit.gaseste(linii, total: $0, moneda: b.moneda) })
-    }
+    @concurrent static func citeste(_ d: Data) async -> BonCitit { BonCitit(fragmente: fragmente(d)) }
     private static func fragmente(_ d: Data) -> [Fragment] {
         guard d.estePDF else { return dinImagine(d) }
         guard let doc = PDFDocument(data: d) else { return [] }

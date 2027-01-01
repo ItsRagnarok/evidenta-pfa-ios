@@ -15,9 +15,8 @@ struct GrupaGhid: Identifiable { let titlu: String, subiecte: [Subiect]; var id:
 
 enum CumFac {
     private static let spv = LinkGhid(titlu: "Spațiul Privat Virtual (SPV)", adresa: "https://spv.anaf.ro")
-    private static func formular(_ n: String) -> LinkGhid { LinkGhid(titlu: "Formularul \(n) la ANAF", adresa: adresaFormular(n)) }
 
-    /// Serverul găsește PDF-ul de acum al formularului și trimite direct la el, pe static.anaf.ro.
+    /// Serverul dă direct PDF-ul de acum al formularului ANAF. Se deschide doar pe calculator, deci adresa pleacă pe email, nu e link în aplicație.
     static func adresaFormular(_ n: String) -> String { "https://tincont.electrofield.ro/api/formular/\(n)" }
 
     static let grupe: [GrupaGhid] = [
@@ -89,7 +88,7 @@ enum CumFac {
                 "Furnizor din afara UE, de exemplu SUA: depui doar D301, pe CUI, și plătești 21% TVA.",
                 "În aplicație alege „Furnizor din: UE” sau „Afara UE”. Termenele și sumele apar singure. La produse regula e alta, deci nu apar."],
                 atentie: "Contează unde e firma de pe factură, nu codul de TVA afișat. Un cod care începe cu EU aparține unei firme din afara UE.",
-                sursa: "ANAF, decontul special D301; Codul fiscal, art. 307 și 317", linkuri: [formular("700"), formular("301"), formular("390")]),
+                sursa: "ANAF, decontul special D301; Codul fiscal, art. 307 și 317"),
         ]),
         GrupaGhid(titlu: "O dată pe an", subiecte: [
             Subiect(id: "final", titlu: "La final de an", simbol: "archivebox", cand: "Între 31 decembrie și 25 mai.", pasi: [
@@ -114,7 +113,7 @@ enum CumFac {
                 "Factura care trece plafonul se emite deja cu TVA, pe toată suma.",
                 "De atunci depui deconturi de TVA. Aplicația nu le face încă, deci îți trebuie un program care le are."],
                 atentie: "Dacă întârzii, ANAF te poate înregistra din oficiu și îți calculează TVA de la data depășirii.",
-                sursa: "Codul fiscal, art. 310 și 316; OG 22/2025", linkuri: [formular("700"), spv]),
+                sursa: "Codul fiscal, art. 310 și 316; OG 22/2025", linkuri: [spv]),
             Subiect(id: "greseala", titlu: "Am greșit ceva", simbol: "arrow.uturn.backward", cand: "Imediat ce observi.", pasi: [
                 "În registru, luna deschisă: apeși pe operațiune și o corectezi.",
                 "În registru, luna închisă: o stornezi și o scrii din nou, corect.",

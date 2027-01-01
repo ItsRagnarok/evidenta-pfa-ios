@@ -6,18 +6,23 @@ import EvidentaCore
 struct GhidTermen: View {
     let termen: Termen
     @Environment(Depozit.self) private var depozit
+    @Environment(\.dismiss) private var inchide
+    @State private var corecteaza: Operatiune?
     @State private var eroare: String?
 
     var body: some View {
         if let e = depozit.evidenta {
-            let gata = e.esteGata(termen), z = termen.data.numar - depozit.azi.numar
+            // D301 și D390 au ecranul lor, făcut din fișa motorului.
+            let fisa = e.fisaTVA(termen, azi: depozit.azi), gata = e.esteGata(termen), z = termen.data.numar - depozit.azi.numar
             List {
-                if peTVA { GhidTVA(termen: termen, evidenta: e, eroare: $eroare) } else { obisnuit(e) }
+                if let fisa { GhidTVA(termen: termen, fisa: fisa, corecteaza: $corecteaza, eroare: $eroare) } else { obisnuit(e) }
             }
             .fondulListei()
-            .navigationTitle(termen.fel.scurt).navigationSubtitle("\(peTVA ? "Pentru \(luna)" : "Până pe \(termen.data.text)"), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(termen.fel.scurt).navigationSubtitle(fisa?.antet ?? "Până pe \(termen.data.text), \(z < 0 ? "a trecut" : z == 0 ? "azi" : z == 1 ? "mai e o zi" : "mai sunt \(zile(z))")").navigationBarTitleDisplayMode(.inline)
             .baraJos { ButonPlin(gata ? "Nu e făcut încă" : "Am făcut tot", gata ? "arrow.uturn.backward" : "checkmark", fel: gata ? .contur : .plin) { bifeaza(!gata) } }
             .alertaEroare($eroare)
+            // Dacă după corectare nu mai e nimic de declarat, termenul a dispărut din listă.
+            .sheet(item: $corecteaza, onDismiss: { if depozit.evidenta?.fisaTVA(termen, azi: depozit.azi)?.randuri.isEmpty == true { inchide() } }) { AdaugaView(modifica: $0) }
         }
     }
     @ViewBuilder private func obisnuit(_ e: Evidenta) -> some View {
@@ -31,8 +36,6 @@ struct GhidTermen: View {
     }
     private func bifeaza(_ g: Bool) { do { try depozit.modifica { $0.bifeaza(termen, gata: g) } } catch { eroare = error.localizedDescription } }
 
-    /// D301 și D390 au ecranul lor, fără explicații lungi.
-    private var peTVA: Bool { termen.fel == .d301 || termen.fel == .d390 }
     private var anVenit: Int { termen.fel == .inventar ? termen.data.an : termen.data.an - 1 }
 
     private var peScurt: String {
@@ -44,7 +47,6 @@ struct GhidTermen: View {
         case .d204: "Declari venitul întreprinderii familiale sau al asocierii și cum se împarte între membri."
         }
     }
-    private var luna: String { let l = termen.lunaDeclarata; return "\(Zi.luni[l.luna - 1]) \(l.an)" }
 
     // MARK: Sume
     @ViewBuilder private func sume(_ e: Evidenta) -> some View {
@@ -142,16 +144,18 @@ extension Termen.Fel {
 
 /// Pașii unui termen, cu bifă la fiecare. Bifele stau în evidență, deci se văd și pe calculator.
 struct PasiBifati: View {
-    let cheie: String, pasi: [String]
-    var titlu = "Bifezi pe rând"
-    @Binding var eroare: String?
+    private let cheie: String, pasi: [(titlu: String, detaliu: String?)], titlu: String
+    @Binding private var eroare: String?
     @Environment(Depozit.self) private var depozit
+    init(cheie: String, pasi: [String], eroare: Binding<String?>) { self.cheie = cheie; self.pasi = pasi.map { ($0, nil) }; titlu = "Bifezi pe rând"; _eroare = eroare }
+    /// Pașii cu o frază scurtă și un rând mic sub ea.
+    init(cheie: String, pasi: [PasFormular], titlu: String, eroare: Binding<String?>) { self.cheie = cheie; self.pasi = pasi.map { ($0.titlu, $0.detaliu) }; self.titlu = titlu; _eroare = eroare }
     var body: some View {
         let e = depozit.evidenta, facuti = pasi.indices.filter { e?.pasGata("\(cheie)#\($0)") == true }.count
         Section {
             ForEach(Array(pasi.enumerated()), id: \.offset) { i, p in
                 let k = "\(cheie)#\(i)", gata = e?.pasGata(k) == true
-                Bifa(titlu: p, ales: gata) { bifeaza(k, !gata) }.accessibilityIdentifier("pas-\(i)")
+                Bifa(titlu: p.titlu, detaliu: p.detaliu, ales: gata) { bifeaza(k, !gata) }.accessibilityIdentifier("pas-\(i)")
             }
         } header: { CapSectiune(titlu) { Chip("\(facuti) din \(pasi.count)", .pal) } }
     }

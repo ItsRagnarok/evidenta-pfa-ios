@@ -18,8 +18,8 @@ extension Termen.Fel {
         case .d212: "Depui în SPV și plătești CAS, CASS și impozitul"
         case .inventar: "Confirmi soldurile și bunurile"
         case .evidentaFiscala: "Îl faci înainte de declarație"
-        case .d301: "Ai plătit un furnizor din străinătate"
-        case .d390: "Ai plătit un furnizor din UE"
+        // La ele vorbește motorul: cât e de plătit.
+        case .d301, .d390: ""
         case .d204: "O depune întreprinderea familială"
         }
     }
@@ -29,10 +29,7 @@ extension Termen {
     func detaliu(_ e: Evidenta) -> String {
         switch fel {
         case .d212: return e.taxe(an: data.an - 1).map { $0.total > .zero ? "\($0.total.text) lei, prin SPV" : "Se depune prin SPV" } ?? fel.detaliu
-        case .d301:
-            let l = lunaDeclarata, d = e.declaratiaTVA(an: l.an, luna: l.luna)
-            return (d.randuri.count == 1 ? "\(d.randuri[0].furnizor), " : "") + "TVA \(d.textSuma)"
-        default: return fel.detaliu
+        default: return e.detaliuTVA(self) ?? fel.detaliu
         }
     }
 }
