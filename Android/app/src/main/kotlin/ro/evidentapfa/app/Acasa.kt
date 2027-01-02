@@ -104,7 +104,7 @@ fun rutaFacturii(id: String) = if (id.startsWith("tc-")) "doc/${id.removePrefix(
 
 @Composable private fun Anunturi(nav: NavHostController) { val d = LocalDepozit.current; val c = LocalContext.current
     @Composable fun anunt(t: String, s: String, i: ImageVector, f: () -> Unit) = Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cul.pal).clickable(role = Role.Button, onClick = f).padding(16.dp, 14.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(13.dp), Alignment.CenterVertically) { Patrat(i, fond = cul.card, c = cul.prim); Column(Modifier.weight(1f)) { T(t, gros = 700, rand = 1.3); T(s, marime = 14, rand = 1.35) }; Icon(Icons.Outlined.ChevronRight, null, Modifier.size(20.dp)) }
-    d.cont.stare?.let { x -> Abonare.anunt(d.cont.abonare!!, x.anual, x.seOpreste, ramas(if (d.cont.abonare == StareAbonament.proba) x.seTaxeaza else x.accesPana), candva(x.seTaxeaza)) }?.let { (t, s) -> anunt(t, s, Icons.Outlined.HourglassTop) { nav.du("abonament") } }
+    d.cont.stare?.let { x -> Abonare.anunt(d.cont.abonare!!, x.anual, x.seOpreste, ramas(if (d.cont.abonare == StareAbonament.proba) x.seTaxeaza else x.accesPana), candva(x.seTaxeaza), x.apple) }?.let { (t, s) -> anunt(t, s, Icons.Outlined.HourglassTop) { nav.du("abonament") } }
     Actualizare.pagina?.let { u -> anunt("Există o versiune nouă", "Descarc-o și instaleaz-o peste aceasta. Datele rămân.", Icons.Outlined.SystemUpdate) { runCatching { Export.pagina(c, u) } } }
     d.noiOblio?.let { i -> anunt(if (i.noi.size == 1) "O încasare nouă în Oblio" else "Încasări noi în Oblio: ${i.noi.size}", "${i.noi.totalDe { it.suma }.text} lei. Verifică și adaugă.", Icons.Outlined.Download) { nav.du("oblio") } }
 }

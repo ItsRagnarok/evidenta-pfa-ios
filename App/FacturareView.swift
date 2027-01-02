@@ -48,17 +48,21 @@ struct FacturareView: View {
         Section {
             NavigationLink { AspectFacturaView() } label: { Rand("Cum arată factura", (f.modele.first { $0.cheie == f.model }?.nume ?? "") + (f.sigla == nil ? ", fără siglă" : ", cu siglă"), simbol: "eye") }.accessibilityIdentifier("Cum arată factura")
             NavigationLink { DateFacturareView() } label: { Rand("Datele tale și seriile", f.seriiDe("factura").first.map { "Urmează \($0.text)" } ?? "Adaugă o serie", simbol: "gearshape") }.accessibilityIdentifier("Datele tale și seriile")
+            #if SPV
             if let a = f.anaf, a.disponibil {
                 let alt = a.legat && a.cui != f.emitent.cui
                 NavigationLink { SPVView() } label: { Rand("SPV, e-Factura", a.legat ? alt ? "Conectat pe alt CUI" : "Conectat" : a.expirat ? "Legătura a expirat" : "Neconectat", simbol: "checkmark.shield", nuanta: a.legat && !alt ? .bine : .urgent) }.accessibilityIdentifier("SPV, e-Factura")
             }
+            #endif
         }
     }
     private func laFiecare(_ f: Facturare) -> some View {
         Section("La fiecare factură") {
+            #if SPV
             if let a = f.anaf, a.disponibil {
                 comutator("Trimite singură în SPV", a.legat ? "La câteva minute după emitere" : "După ce conectezi SPV", f.trimiteSPV ?? true) { v in schimba { $0.trimiteSPV = v } }.disabled(!a.legat || l.merge)
             }
+            #endif
             comutator("Țin și stocul", "Scade la fiecare factură și se întoarce la storno", f.stoc) { v in schimba { $0.stoc = v } }.disabled(l.merge)
         }
     }
@@ -254,6 +258,7 @@ struct AspectFacturaView: View {
     }
 }
 
+#if SPV
 // MARK: SPV
 
 /// Conectarea se face o dată, de pe calculator: acolo e semnătura electronică.
@@ -301,3 +306,4 @@ struct SPVView: View {
         } footer: { Text("Certificatul nu ajunge la noi. ANAF ne dă doar permisiunea, pe care o poți retrage oricând.") }.listRowBackground(Color.clear).listRowSeparator(.hidden)
     }
 }
+#endif

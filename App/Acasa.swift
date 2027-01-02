@@ -4,7 +4,6 @@ import EvidentaCore
 struct Acasa: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.drum) private var drum
-    @Environment(\.abonament) private var abonament
 
     var body: some View {
         if let e = depozit.evidenta {
@@ -164,14 +163,13 @@ private struct Felie: View {
 private struct AnunturiAcasa: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.drum) private var drum
-    @Environment(\.abonament) private var abonament
     var body: some View {
-        if let s = depozit.cont.stare, let x = Abonare.anunt(s.abonare, anual: s.anual, seOpreste: s.seOpreste, ramas: ramas(s.abonare == .proba ? s.seTaxeaza ?? s.accesPana : s.accesPana), candva: candva(s.seTaxeaza ?? 0)) {
-            anunt(x.titlu, x.text, "hourglass", "anunt-abonament") { abonament.arataOferta = true }
+        if let s = depozit.cont.stare, let x = Abonare.anunt(s.abonare, seOpreste: s.seOpreste, ramas: ramas(s.abonare == .proba ? s.seTaxeaza ?? s.accesPana : s.accesPana), candva: candva(s.seTaxeaza ?? 0)) {
+            anunt(x.titlu, x.text, "hourglass", "anunt-abonament") { drum.foaie = .abonament }
         }
         if let i = depozit.noiOblio {
             let noi = i.propuneri.filter { $0.stare == .noua }
-            anunt(noi.count == 1 ? "O încasare nouă în Oblio" : "Încasări noi în Oblio: \(noi.count)", "\(noi.reduce(Bani.zero) { $0 + $1.suma }.text) lei. Verifică și adaugă.", "arrow.down.to.line", "anunt-oblio") { drum.cuAcces(abonament, .oblio) }
+            anunt(noi.count == 1 ? "O încasare nouă în Oblio" : "Încasări noi în Oblio: \(noi.count)", "\(noi.reduce(Bani.zero) { $0 + $1.suma }.text) lei. Verifică și adaugă.", "arrow.down.to.line", "anunt-oblio") { drum.deschide(.oblio) }
         }
     }
     private func anunt(_ titlu: String, _ text: String, _ simbol: String, _ id: String, _ f: @escaping () -> Void) -> some View {
@@ -185,19 +183,18 @@ private struct AnunturiAcasa: View {
 private struct CineEDator: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.drum) private var drum
-    @Environment(\.abonament) private var abonament
     var body: some View {
         if depozit.facturi != nil || depozit.facturare?.gata == true { lista(depozit.deIncasat) }
         else if depozit.cont.pornit {
             Cartela {
-                Button { abonament.cuAcces { drum.facturi(.emise) } } label: { Rand("Facturile tale", "Fă facturi cu seria, sigla și culoarea ta.", simbol: "doc.badge.plus", sageata: true).randCartela(linie: false) }.buttonStyle(.plain).accessibilityIdentifier("anunt-facturi")
+                Button { drum.facturi(.emise) } label: { Rand("Facturile tale", "Fă facturi cu seria, sigla și culoarea ta.", simbol: "doc.badge.plus", sageata: true).randCartela(linie: false) }.buttonStyle(.plain).accessibilityIdentifier("anunt-facturi")
             }
         }
     }
     private func lista(_ toate: [FacturaDeIncasat]) -> some View {
         let l = toate.filter { $0.deLuat > .zero }.sorted { ($0.intarziere(depozit.azi), $1.scadenta?.numar ?? .max) > ($1.intarziere(depozit.azi), $0.scadenta?.numar ?? .max) }
         return Cartela {
-            TitluCartela("Cine îți e dator") { Button("Toate") { abonament.cuAcces { drum.facturi(.emise) } }.font(.subheadline.weight(.bold)).frame(minHeight: 30).accessibilityLabel("Toate facturile").accessibilityIdentifier("anunt-facturi") }
+            TitluCartela("Cine îți e dator") { Button("Toate") { drum.facturi(.emise) }.font(.subheadline.weight(.bold)).frame(minHeight: 30).accessibilityLabel("Toate facturile").accessibilityIdentifier("anunt-facturi") }
             if l.isEmpty { Text("Toate facturile sunt plătite.").foregroundStyle(Color.stins).randCartela() }
             ForEach(l.prefix(4)) { f in NavigationLink { FacturaDeschisa(id: f.id) } label: { rand(f) }.buttonStyle(.plain).accessibilityIdentifier("dator-\(f.id)") }
             if !l.isEmpty { RandSuma(titlu: l.count > 4 ? "De încasat, din " + numarat(l.count, "o factură", "facturi") : "De încasat", suma: FacturaDeIncasat.totalLei(l).text, tare: true).randCartela().accessibilityIdentifier("de-incasat") }
@@ -276,7 +273,6 @@ private struct PrimaZi: View {
     let evidenta: Evidenta
     @Environment(\.depozit) private var depozit
     @Environment(\.drum) private var drum
-    @Environment(\.abonament) private var abonament
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -287,9 +283,9 @@ private struct PrimaZi: View {
                 VStack(alignment: .leading, spacing: 12) {
                     AnunturiAcasa()
                     pornire("Fotografiază un bon", "Suma și data se citesc singure", "camera", true) { drum.foaie = .adauga(plata: true, foto: true) }
-                    pornire("Fă prima factură", "Clientul vine după CUI", "doc.badge.plus") { drum.facturaNoua(depozit, abonament) }
+                    pornire("Fă prima factură", "Clientul vine după CUI", "doc.badge.plus") { drum.facturaNoua(depozit) }
                     pornire("Scrie o încasare", "Durează câteva secunde", "plus") { drum.foaie = .adauga(plata: false, foto: false) }
-                    pornire("Pune extrasul bancar", "CSV, XML sau MT940", "building.columns") { drum.cuAcces(abonament, .extras) }
+                    pornire("Pune extrasul bancar", "CSV, XML sau MT940", "building.columns") { drum.deschide(.extras) }
                     Avertisment("Ai mai lucrat în Oblio? Încasările se aduc din Setări.").padding(.horizontal, 4)
                     Urmeaza(evidenta: evidenta)
                 }.padding(16).background(Color.fond)
@@ -316,7 +312,6 @@ private struct PrimaZi: View {
 struct CeAdaugi: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.drum) private var drum
-    @Environment(\.abonament) private var abonament
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -329,10 +324,10 @@ struct CeAdaugi: View {
                     }.foregroundStyle(Color.cerneala).padding(20).background(Color.portocaliu, in: .rect(cornerRadius: 20)).contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityIdentifier("ce-foto")
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-                    tigla("Factură nouă", "doc.badge.plus") { drum.facturaNoua(depozit, abonament) }
+                    tigla("Factură nouă", "doc.badge.plus") { drum.facturaNoua(depozit) }
                     tigla("Încasare", "arrow.down.to.line") { deschide(.adauga(plata: false, foto: false)) }
                     tigla("Plată", "banknote") { deschide(.adauga(plata: true, foto: false)) }
-                    tigla("Extras bancar", "building.columns") { drum.cuAcces(abonament, .extras) }
+                    tigla("Extras bancar", "building.columns") { drum.deschide(.extras) }
                 }
             }.padding(20).padding(.top, 10)
         }

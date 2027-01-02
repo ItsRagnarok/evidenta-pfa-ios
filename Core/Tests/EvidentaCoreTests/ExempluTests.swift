@@ -9,10 +9,11 @@ final class ExempluTests: XCTestCase {
             XCTAssertEqual(o.count, n); XCTAssertEqual(o.filter { $0.fel.esteIncasare }.reduce(Bani.zero) { $0 + $1.suma }, Bani(v)); XCTAssertTrue(o.allSatisfy { $0.data <= z })
         }
     }
-    /// Contul arătat administratorului nu trimite nimic, orice ar apăsa.
-    @MainActor func testPrevizualizareaNuVorbesteCuServerul() async {
-        let c = Cont.caClientul(StareCont(email: "client@exemplu.ro", accesPana: 4_102_444_800, proba: false, abonament: false, seOpreste: false, stare: "gratuit"))
+    /// Contul de exemplu nu trimite nimic, orice ar apăsa.
+    @MainActor func testExemplulNuVorbesteCuServerul() async {
+        for x in [Cont.exemplu(.nou), .exemplu(.incheiat)] { XCTAssertFalse(x.acces); XCTAssertTrue(x.conectat) }
+        let c = Cont.exemplu(.gratuit)
         XCTAssertTrue(c.acces && c.conectat && c.previzualizare); XCTAssertEqual(c.stare?.abonare, .gratuit); c.schimbat(); XCTAssertFalse(c.nesalvat); XCTAssertEqual(c.schimbari, 0)
-        do { _ = try await c.client("x"); XCTFail() } catch { XCTAssertTrue(error is EroareCont) }
+        do { _ = try await c.cautaFirma("12345674"); XCTFail() } catch { XCTAssertTrue(error is EroareCont) }
     }
 }

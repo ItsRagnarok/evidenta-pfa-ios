@@ -1,8 +1,9 @@
 import SwiftUI
-import AuthenticationServices
+import StoreKit
+import QuickLook
 import EvidentaCore
 
-/// Sus culoarea și ce e de spus, jos foaia cu ce e de făcut. Intrarea, cardul, pașii și contul închis arată la fel.
+/// Sus culoarea și ce e de spus, jos foaia cu ce e de făcut. Intrarea, pașii, abonamentul și contul închis arată la fel.
 struct Usa<S: View, J: View>: View {
     private let fond: Color, sus: S, jos: J
     init(fond: Color = .cobalt, @ViewBuilder sus: () -> S, @ViewBuilder jos: () -> J) { self.fond = fond; self.sus = sus(); self.jos = jos() }
@@ -40,42 +41,38 @@ extension View {
     func caseta(inalta: CGFloat = 54) -> some View { padding(.horizontal, 15).frame(minHeight: inalta).foregroundStyle(Color.scris).background(Color.card, in: .rect(cornerRadius: 14)).overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.linie, lineWidth: 1.5) } }
 }
 
-/// Intrarea în cont, cu un cod primit pe email sau cu Google. Fără parolă, deci nimeni nu își pierde datele pentru că a uitat-o.
+/// Intrarea în cont, cu un cod primit pe email. Fără parolă, deci nimeni nu își pierde datele pentru că a uitat-o.
 struct Intrare: View {
     @Environment(\.depozit) private var depozit
-    @Environment(\.webAuthenticationSession) private var fereastra
     @State private var lucreaza = false
     @State private var eroare: String?
     @State private var email = ""
     @State private var cod = ""
     @State private var trimis = false
-    @State private var google: String?
+    @State private var exemplu = false
 
     var body: some View {
         Group {
             if let s = depozit.cont.strain { AltCont(strain: s) } else if trimis { verifica } else { alege }
         }
-        .task { google = await depozit.cont.clientGoogle() }
         .onDisappear { depozit.deSpus = nil }
         .alerta("Nu ai intrat în cont", $eroare)
+        .fullScreenCover(isPresented: $exemplu) { VeziExemplu() }
     }
     private var alege: some View {
         Usa {
             Marca(); TitluUsa("Îți ții singur evidența.").foregroundStyle(.white); Exemplu100()
         } jos: {
             if let m = depozit.deSpus { Label(m, systemImage: "info.circle").foregroundStyle(Color.atentie).padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.atentiePal, in: .rect(cornerRadius: 16)) }
-            if let google {
-                ButonPlin("Continuă cu Google", "g.circle", fel: .contur, merge: lucreaza) { cuGoogle(google) }
-                HStack(spacing: 14) { Linie(); Text("sau").font(.subheadline).foregroundStyle(Color.stins); Linie() }
-            }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Emailul tău").font(.footnote.weight(.semibold)).foregroundStyle(Color.stins).accessibilityHidden(true)
                 TextField("nume@exemplu.ro", text: $email).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go).onSubmit { if areEmail { fa { try await trimite() } } }
                     .caseta().accessibilityLabel("Emailul tău").accessibilityIdentifier("Emailul tău")
             }
             ButonPlin("Continuă cu emailul", merge: lucreaza) { fa { try await trimite() } }.disabled(!areEmail)
-            Text("24 de ore gratuite. Fără parolă. Contul se face singur la prima intrare.").font(.footnote).foregroundStyle(Color.stins).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+            Text("Fără parolă. Contul se face singur la prima intrare, iar registrul și documentele se salvează criptat în el. Continuând, accepți Termenii.").font(.footnote).foregroundStyle(Color.stins).frame(maxWidth: .infinity).multilineTextAlignment(.center)
             if depozit.evidenta != nil, depozit.cont.proprietar == nil { Text("Ce ai deja pe acest telefon rămâne și se salvează în contul tău.").font(.subheadline.weight(.semibold)).foregroundStyle(Color.scris) }
+            Button("Vezi cu date de exemplu") { exemplu = true }.buttonStyle(StilButon(.text))
             HStack(spacing: 24) { Link("Confidențialitate", destination: Adrese.confidentialitate); Link("Termeni", destination: Adrese.termeni) }.font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
         }
     }
@@ -110,23 +107,6 @@ struct Intrare: View {
             if depozit.cont.strain != nil { trimis = false; cod = "" }
             await depozit.cont.sincronizeaza(depozit)
         }
-    }
-    private func cuGoogle(_ client: String) {
-        fa {
-            guard let b = try await bilet(client) else { return }
-            try await depozit.cont.intra(bilet: b, dispozitiv: UIDevice.current.model, areEvidenta: depozit.evidenta != nil)
-            await depozit.cont.sincronizeaza(depozit)
-        }
-    }
-    /// nil dacă omul a închis fereastra Google.
-    private func bilet(_ client: String) async throws -> String? {
-        if let b = try await Probe.bilet() { return b }
-        let unic = UUID().uuidString
-        do {
-            let u = try await fereastra.authenticate(using: IntrareGoogle.adresa(client: client, unic: unic), callbackURLScheme: IntrareGoogle.schema)
-            guard let b = IntrareGoogle.bilet(din: u, unic: unic) else { throw EroareCont("Google nu a confirmat intrarea. Încearcă din nou sau intră cu emailul.") }
-            return b
-        } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin { return nil }
     }
 }
 
@@ -217,6 +197,9 @@ private struct AltCont: View {
 enum Adrese {
     static let confidentialitate = URL(string: "https://tincont.electrofield.ro/confidentialitate")!
     static let termeni = URL(string: "https://tincont.electrofield.ro/termeni")!
+    static let ajutor = URL(string: "https://tincont.electrofield.ro/ajutor")!
+    static let licentaApple = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+    static let email = "contact-tincont@electrofield.ro"
 }
 extension Error {
     /// Mesajul de arătat omului pentru o eroare de rețea sau de cont.
@@ -253,124 +236,110 @@ struct AbonamentFoaie: View {
     @Environment(\.dismiss) private var inchide
     var body: some View { NavigationStack { AbonamentContView().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide", role: .cancel) { inchide() } } } } }
 }
-/// Abonamentul contului, plătit pe pagina Stripe: același pe toate dispozitivele.
+/// Abonamentul contului, același pe toate dispozitivele. Cel din App Store se schimbă la Apple; cel făcut în altă parte se poate opri de aici.
 struct AbonamentContView: View {
     @Environment(\.depozit) private var depozit
-    @Environment(\.openURL) private var deschide
-    @Environment(\.scenePhase) private var faza
-    @State private var anual = true
     @State private var lucreaza = false
     @State private var retrage = false
     @State private var opreste = false
+    @State private var laApple = false
+    @State private var cumparare: StoreKit.Transaction.ID?
+    @State private var baniInapoi = false
     @State private var eroare: String?
-    @State private var plati: PlatiCont?
-    @State private var platiPicate = false
 
     var body: some View {
         List {
-            if let s = depozit.cont.stare { switch s.abonare { case .activ: activ(s); case .proba: proba(s); default: oferta(s) } }
+            if let s = depozit.cont.stare {
+                switch s.abonare {
+                case .activ: activ(s)
+                case .proba: proba(s)
+                default: if s.picataLaApple { plataPicata(s) } else { oferta(s) }
+                }
+            }
         }
         .fondulListei().navigationTitle("Abonament").navigationBarTitleDisplayMode(.inline)
         .alerta("Nu a mers", $eroare)
+        .modifier(AbonamenteApple(deschis: $laApple))
+        .refundRequestSheet(for: cumparare ?? 0, isPresented: $baniInapoi) { _ in Task { try? await depozit.cont.improspateaza() } }
         .confirmationDialog("Te retragi din contract?", isPresented: $retrage, titleVisibility: .visible) {
             Button("Retrage-mă", role: .destructive) { fa { try await depozit.cont.retrage() } }
-        } message: { Text("Abonamentul se oprește acum, contul se închide și primești banii înapoi pe cardul cu care ai plătit. Se poate în primele 14 zile. Datele rămân în cont și le poți descărca.") }
-        // La întoarcerea din pagina de plată.
-        .onChange(of: faza) { _, f in if f == .active { Task { try? await depozit.cont.improspateaza() } } }
-        .task { await iaPlatile() }
+        } message: { Text("Abonamentul se oprește acum, contul se închide și primești banii înapoi. Se poate în primele 14 zile. Datele rămân în cont și le poți descărca.") }
+        .task(id: depozit.cont.stare?.dinApple) { cumparare = depozit.cont.stare?.dinApple == true ? await Abonament.ceaDeAcum() : nil }
     }
     private func fa(_ f: @escaping @MainActor () async throws -> Void) {
         guard !lucreaza else { return }
         lucreaza = true
         Task { defer { lucreaza = false }; do { try await f() } catch { eroare = error.mesajCont } }
     }
-    private func iaPlatile() async {
-        guard let s = depozit.cont.stare, s.admin != true, s.abonare == .activ || s.abonare == .proba, !depozit.cont.previzualizare else { return }
-        platiPicate = false
-        do { plati = try await depozit.cont.plati() } catch { platiPicate = true }
-    }
-    private func portal() { fa { deschide(try await depozit.cont.adresaPortal()) } }
 
-    private func sus(_ titlu: String, _ mare: String, _ jos: String, _ suma: String?) -> some View {
+    private func sus(_ titlu: String, _ mare: String, _ jos: String) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Text(titlu).font(.headline)
                 Text(mare).font(.title.weight(.heavy)).fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .firstTextBaseline) { Text(jos).font(.subheadline); Spacer(minLength: 8); if let suma { Text(suma).font(.title3.weight(.heavy)).monospacedDigit() } }.padding(.top, 8)
+                Text(jos).font(.subheadline).padding(.top, 8)
             }.foregroundStyle(.white).padding(.vertical, 10).accessibilityElement(children: .combine)
         }.listRowBackground(Color.cobalt)
     }
     @ViewBuilder private func activ(_ s: StareCont) -> some View {
-        sus("Abonament \(s.anual ? "anual" : "lunar"), \(s.seOpreste ? "oprit" : "activ")", "până pe \(ziua(s.accesPana))", s.seOpreste ? "Nu se mai reînnoiește. Până atunci ai acces la tot." : "Se reînnoiește singur", Abonare.pret(anual: s.anual))
-        cardul
-        platile("Nicio plată încă.")
-        Section {
-            if s.seOpreste { ButonPlin("Repornește reînnoirea", "arrow.clockwise", merge: lucreaza) { fa { try await depozit.cont.opreste(false) } }.listRowInsets(EdgeInsets()) }
-            else {
-                Button { opreste = true } label: { Label("Oprește reînnoirea", systemImage: "pause.circle").foregroundStyle(Color.rosu) }.buttonStyle(StilButon(.contur)).listRowInsets(EdgeInsets()).disabled(lucreaza)
-                    .confirmationDialog("Oprești reînnoirea?", isPresented: $opreste, titleVisibility: .visible) { Button("Oprește", role: .destructive) { fa { try await depozit.cont.opreste(true) } } }
-                    message: { Text("Nu se mai ia niciun ban. Folosești aplicația până pe \(ziua(s.accesPana)), iar datele rămân în cont.") }
-            }
-            Button("Retrage-te din contract", systemImage: "arrow.uturn.backward") { retrage = true }.buttonStyle(StilButon(.text)).disabled(lucreaza)
-        } footer: { Text("În primele 14 zile te poți retrage și primești toți banii înapoi.") }.listRowBackground(Color.clear).listRowSeparator(.hidden)
-    }
-    private var cardul: some View {
-        Section { Button { portal() } label: { Rand(plati?.card.isEmpty == false ? plati!.card : "Cardul și facturile", "Se schimbă pe pagina Stripe", simbol: "creditcard", sageata: true) }.buttonStyle(.plain).disabled(lucreaza).accessibilityIdentifier("cardul") }.listRowBackground(Color.card)
-    }
-    private func platile(_ gol: String) -> some View {
-        Section("Plățile tale") {
-            if let p = plati {
-                if p.plati.isEmpty { Text(gol).foregroundStyle(Color.stins) }
-                ForEach(Array(p.plati.enumerated()), id: \.offset) { _, y in
-                    if let h = y.chitanta, let u = URL(string: h) { Link(destination: u) { Rand(y.data, y.ce + ", vezi chitanța", simbol: "doc.richtext", suma: y.suma) } }
-                    else { Rand(y.data, y.ce, simbol: "checkmark", nuanta: .neutru, suma: y.suma) }
-                }
-            } else if platiPicate { Button("Plățile nu au venit. Încearcă din nou") { Task { await iaPlatile() } } }
-            else if depozit.cont.previzualizare { Text(gol).foregroundStyle(Color.stins) }
-            else { ProgressView().frame(maxWidth: .infinity) }
-        }.listRowBackground(Color.card)
+        sus("Abonament \(s.anual ? "anual" : "lunar"), \(s.seOpreste ? "oprit" : "activ")", "până pe \(ziua(s.platitPana))", s.seOpreste ? "Nu se mai reînnoiește. Până atunci ai acces la tot." : "Se reînnoiește singur")
+        if s.dinApple { deLaApple(s) } else {
+            Section {
+                if !s.seOpreste { oprirea("Oprește reînnoirea", "Nu se mai ia niciun ban. Folosești aplicația până pe \(ziua(s.accesPana)), iar datele rămân în cont.") }
+                Button("Retrage-te din contract", systemImage: "arrow.uturn.backward") { retrage = true }.buttonStyle(StilButon(.text)).disabled(lucreaza)
+            } footer: { Text("În primele 14 zile te poți retrage și primești toți banii înapoi.") }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
     }
     @ViewBuilder private func proba(_ s: StareCont) -> some View {
         let cand = candva(s.seTaxeaza ?? 0)
-        sus(s.seOpreste ? "Abonament oprit" : "Cele 24 de ore gratuite", "gratuit până \(cand)", s.seOpreste ? "Nu se ia niciun ban, iar contul se închide atunci." : "După aceea se plătesc \(Abonare.pret(anual: s.anual)) pentru \(s.anual ? "un an" : "o lună").", nil)
-        cardul
-        platile("Încă nu ai plătit nimic.")
+        sus(s.seOpreste ? "Abonament oprit" : "Perioada gratuită", "gratuit până \(cand)", s.seOpreste ? "Nu se ia niciun ban, iar contul se închide atunci." : "După aceea se plătește abonamentul pe \(s.anual ? "un an" : "o lună").")
+        if s.dinApple { deLaApple(s) } else if !s.seOpreste {
+            Section { oprirea("Oprește, nu vreau să plătesc", "Nu se ia niciun ban. Folosești aplicația până \(cand), iar datele rămân în cont.") }.listRowBackground(Color.clear)
+        }
+    }
+    private func deLaApple(_ s: StareCont) -> some View {
         Section {
-            if s.seOpreste { ButonPlin("Continuă cu abonamentul", merge: lucreaza) { fa { try await depozit.cont.opreste(false) } }.listRowInsets(EdgeInsets()) }
-            else {
-                Button { opreste = true } label: { Label("Oprește, nu vreau să plătesc", systemImage: "pause.circle").foregroundStyle(Color.rosu) }.buttonStyle(StilButon(.contur)).listRowInsets(EdgeInsets()).disabled(lucreaza).accessibilityLabel("Oprește, nu vreau să plătesc")
-                    .confirmationDialog("Oprești abonamentul?", isPresented: $opreste, titleVisibility: .visible) { Button("Oprește", role: .destructive) { fa { try await depozit.cont.opreste(true) } } }
-                    message: { Text("Nu se ia niciun ban. Folosești aplicația până \(cand), iar datele rămân în cont.") }
-            }
-        } footer: { if !s.seOpreste { Text("Dacă oprești acum, nu se ia niciun ban. Folosești aplicația până la sfârșitul celor 24 de ore, iar datele rămân în cont.") } }.listRowBackground(Color.clear)
+            Button { laApple = true } label: { Rand(s.seOpreste ? "Repornește abonamentul" : "Schimbă sau oprește abonamentul", "În Abonamente, la Apple", simbol: "creditcard", sageata: true) }.buttonStyle(.plain).accessibilityIdentifier("abonamente-apple")
+            if cumparare != nil, s.abonare == .activ { Button { baniInapoi = true } label: { Rand("Cere banii înapoi", "Cererea o rezolvă Apple", simbol: "arrow.uturn.backward", nuanta: .neutru, sageata: true) }.buttonStyle(.plain) }
+        } footer: { Text("Plata, reînnoirea și banii înapoi sunt la Apple.") }.listRowBackground(Color.card)
+    }
+    private func oprirea(_ titlu: String, _ urmare: String) -> some View {
+        Button { opreste = true } label: { Label(titlu, systemImage: "pause.circle").foregroundStyle(Color.rosu) }.buttonStyle(StilButon(.contur)).listRowInsets(EdgeInsets()).disabled(lucreaza).accessibilityLabel(titlu)
+            .confirmationDialog("Oprești reînnoirea?", isPresented: $opreste, titleVisibility: .visible) { Button("Oprește", role: .destructive) { fa { try await depozit.cont.opresteReinnoirea() } } } message: { Text(urmare) }
+    }
+    /// Zile date de noi peste o plată picată la Apple: cât Apple mai încearcă, nu se cumpără încă o dată.
+    private func plataPicata(_ s: StareCont) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 4) { Text("Plata din App Store nu a trecut").fontWeight(.bold); Text("Apple mai încearcă. Verifică acolo cardul sau oprește abonamentul.") }.foregroundStyle(Color.atentie).padding(.vertical, 4).accessibilityElement(children: .combine)
+            Button("Repară plata la Apple", systemImage: "creditcard") { laApple = true }.fontWeight(.semibold).accessibilityIdentifier("repara-apple")
+        } footer: { if s.abonare == .gratuit { Text("Ai acces gratuit, \(ramas(s.accesPana)).") } }.listRowBackground(Color.atentiePal)
     }
     @ViewBuilder private func oferta(_ s: StareCont) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Perioada gratuită: \(ramas(s.accesPana))").font(.title3.bold())
-                ForEach(["Registrul, taxele și termenele, explicate pas cu pas", "Facturi cu seriile și sigla ta, plus cele din Oblio", "Extrasul bancar, pus pe categorii", "Bonuri și facturi citite automat", "Același cont pe telefon și în browser"], id: \.self) { t in
-                    Label { Text(t) } icon: { Image(systemName: "checkmark").foregroundStyle(Color.portocaliu) }
-                }
-            }.foregroundStyle(.white).padding(.vertical, 8)
+                if s.abonare == .gratuit { Text("Perioada gratuită: \(ramas(s.accesPana))").font(.title3.bold()).foregroundStyle(.white) }
+                CeCuprinde()
+            }.padding(.vertical, 8)
         }.listRowBackground(Color.cobalt)
-        Section { Planuri(anual: $anual).listRowInsets(EdgeInsets(top: 5, leading: 0, bottom: 5, trailing: 0)) }.listRowBackground(Color.clear).listRowSeparator(.hidden)
-        Section {
-            ButonPlin("Continuă la plată", merge: lucreaza) { fa { try await depozit.deschidePlata(anual: anual) } }.listRowInsets(EdgeInsets())
-            Button("Am plătit, verifică din nou") { fa { try await depozit.cont.improspateaza() } }.buttonStyle(StilButon(.text)).disabled(lucreaza)
-        } footer: { Text("Plata se face pe pagina Stripe, în siguranță. Se reînnoiește singur și îl oprești oricând. Dacă nu continui, contul se închide la sfârșitul perioadei gratuite, iar datele rămân păstrate.") }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+        Section { Cumparare().listRowInsets(EdgeInsets()) }.listRowBackground(Color.clear)
+    }
+}
+/// Foaia Apple unde abonamentul se schimbă, se oprește sau își repară plata. La închidere, starea se cere din nou de la Apple; schimbarea poate ajunge la ei cu o clipă întârziere, deci mai întrebăm o dată.
+struct AbonamenteApple: ViewModifier {
+    @Binding var deschis: Bool
+    @Environment(\.depozit) private var depozit
+    @Environment(\.abonament) private var abonament
+    func body(content: Content) -> some View {
+        content.manageSubscriptionsSheet(isPresented: $deschis).onChange(of: deschis) { _, d in if !d { citeste() } }
+    }
+    private func citeste() {
+        Task {
+            let inainte = depozit.cont.stare; try? await abonament.reciteste(depozit.cont)
+            if depozit.cont.stare == inainte { try? await Task.sleep(for: .seconds(3)); try? await abonament.reciteste(depozit.cont) }
+        }
     }
 }
 
-private struct Planuri: View {
-    @Binding var anual: Bool
-    var body: some View {
-        plan("Un an", Abonare.anDetaliu, true)
-        plan("O lună", "Fără obligații", false)
-    }
-    private func plan(_ t: String, _ sub: String, _ a: Bool) -> some View {
-        Optiune(titlu: t, detaliu: sub, suma: Abonare.pret(anual: a), ales: anual == a) { anual = a }.accessibilityIdentifier(a ? "plan-an" : "plan-luna")
-    }
-}
 /// O alegere dintr-o listă: cerc pentru una singură, pătrat când pot fi mai multe.
 struct Optiune: View {
     let titlu: String, detaliu: String
@@ -433,97 +402,114 @@ struct IesireCuPierdere: View {
     }
 }
 
-/// Ce au în comun ecranele de plată: o cerere odată, mesajul de eroare și starea citită la întoarcerea din browser.
-private struct Plata: ViewModifier {
+/// Contul fără abonament. Datele rămân: se pot lua, se pot șterge, iar abonamentul îl deschide.
+struct FaraAcces: View {
     @Environment(\.depozit) private var depozit
-    @Environment(\.scenePhase) private var faza
-    @Binding var eroare: String?
-    func body(content: Content) -> some View {
-        content
-            .alerta("Nu a mers", $eroare)
-            .onChange(of: faza) { _, f in if f == .active { Task { try? await depozit.cont.improspateaza() } } }
-    }
-}
-
-/// Contul nou alege abonamentul și pune cardul. Azi plătește 0 lei, iar după 24 de ore se ia suma aleasă.
-struct CardIntai: View {
-    @Environment(\.depozit) private var depozit
-    @State private var anual = true
+    @Environment(\.abonament) private var abonament
     @State private var lucreaza = false
+    @State private var laApple = false
     @State private var eroare: String?
-    @State private var pierde = false
-    var body: some View {
-        Usa {
-            TitluUsa("Azi plătești 0 lei.").foregroundStyle(.white)
-            pas(.white, "Azi", "Folosești tot, 24 de ore", "0 lei")
-            pas(.portocaliu, Abonare.mare(candva(Int64(Date().timeIntervalSince1970) + 86_400)), "Se ia abonamentul, dacă nu oprești", Abonare.pret(anual: anual))
-            pas(.pal, "În 14 zile de la plată", "Te poți retrage, cu banii înapoi", nil)
-        } jos: {
-            Text("Ce urmează după?").font(.title.weight(.heavy)).foregroundStyle(Color.scris).accessibilityAddTraits(.isHeader)
-            Planuri(anual: $anual)
-            ButonPlin("Începe gratuit", merge: lucreaza) { fa { try await depozit.deschidePlata(anual: anual) } }
-            Label("Cardul se pune pe pagina Stripe. Noi nu îl vedem. Dacă oprești din aplicație înainte, nu plătești nimic.", systemImage: "lock").font(.footnote).foregroundStyle(Color.stins)
-            Button("Am pus cardul, verifică din nou") { fa { try await depozit.cont.improspateaza(); if !depozit.cont.acces { throw EroareCont("Plata nu a ajuns încă. Încearcă peste câteva secunde.") } } }.buttonStyle(StilButon(.text))
-            if let e = depozit.evidenta { LinkExport("Exportă o copie a datelor", e, .copie(azi: depozit.azi)).buttonStyle(StilButon(.text)) }
-            HStack { Link("Termeni", destination: Adrese.termeni).buttonStyle(StilButon(.text)); Button("Ieși din cont") { fa { if try await depozit.pregatesteIesirea() { try await depozit.iesiDinCont() } else { pierde = true } } }.buttonStyle(StilButon(.text)) }
-            Text(depozit.cont.stare?.email ?? "").font(.footnote).foregroundStyle(Color.stins).frame(maxWidth: .infinity)
-        }.disabled(lucreaza).modifier(Plata(eroare: $eroare))
-        .sheet(isPresented: $pierde) { IesireCuPierdere { fa { try await depozit.iesiDinCont() } } }
-    }
-    private func pas(_ c: Color, _ t: String, _ s: String, _ lei: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Circle().fill(c).frame(width: 14, height: 14).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) { Text(t).fontWeight(.bold); Text(s).font(.subheadline) }
-            Spacer(minLength: 8); if let lei { Text(lei).font(.title3.weight(.heavy)).monospacedDigit() }
-        }.foregroundStyle(.white).accessibilityElement(children: .combine)
-    }
-    private func fa(_ f: @escaping @MainActor () async throws -> Void) {
-        guard !lucreaza else { return }
-        lucreaza = true
-        Task { defer { lucreaza = false }; do { try await f() } catch { eroare = error.mesajCont } }
-    }
-}
-
-/// Contul închis: datele rămân, se pot exporta, iar plata îl redeschide.
-struct ContInchis: View {
-    @Environment(\.depozit) private var depozit
-    @State private var lucreaza = false
-    @State private var eroare: String?
-    @State private var sterge = false
-    @State private var pierde = false
     var body: some View {
         if let s = depozit.cont.stare {
-            Usa(fond: .portocaliu) {
-                Image(systemName: "lock").font(.system(size: 42, weight: .semibold)).accessibilityHidden(true).padding(.top, 20)
-                TitluUsa("Contul este închis", Abonare.motiv(s.abonare, anual: s.anual) + " Datele tale sunt toate aici.").foregroundStyle(Color.cerneala)
-            } jos: {
-                if s.abonare == .deVerificat { ButonPlin("Verifică din nou", "arrow.clockwise", merge: lucreaza) { verifica() } }
+            Usa(fond: s.abonare == .nou ? .cobalt : .portocaliu) {
+                if s.abonare == .nou { TitluUsa("Un singur abonament, cu tot inclus.").foregroundStyle(.white); CeCuprinde() }
                 else {
-                    ButonPlin(text(s.anual), merge: lucreaza) { plateste(s.anual) }
-                    ButonPlin(text(!s.anual), fel: .contur) { plateste(!s.anual) }
-                    legatura("Am plătit, verifică din nou", "arrow.clockwise") { verifica() }
+                    Image(systemName: "lock").font(.system(size: 42, weight: .semibold)).accessibilityHidden(true).padding(.top, 20)
+                    TitluUsa("Contul este închis", Abonare.motiv(s.abonare) + (depozit.evidenta == nil ? "" : " Datele tale sunt toate aici.")).foregroundStyle(Color.cerneala)
                 }
-                Spacer(minLength: 60)
-                if let e = depozit.evidenta {
-                    LinkExport("Exportă o copie a datelor", e, .copie(azi: depozit.azi)).buttonStyle(StilButon(.text))
-                    legatura("Șterge contul", "trash") { sterge = true }
-                }
-                legatura("Ieși din cont", "rectangle.portrait.and.arrow.right") { fa { if try await depozit.pregatesteIesirea() { try await depozit.iesiDinCont() } else { pierde = true } } }
-                Text(s.email).adresa().font(.footnote).foregroundStyle(Color.stins).frame(maxWidth: .infinity)
+            } jos: {
+                if s.abonare == .picata, s.dinApple { ButonPlin("Repară plata la Apple", "creditcard") { laApple = true } }
+                if s.abonare == .deVerificat || s.abonare == .picata && s.dinApple { ButonPlin("Verifică din nou", "arrow.clockwise", fel: s.dinApple && s.abonare == .picata ? .contur : .plin, merge: lucreaza) { verifica() } }
+                else { Cumparare() }
+                Iesiri().padding(.top, 24)
             }
-            .disabled(lucreaza).modifier(Plata(eroare: $eroare))
-            .sheet(isPresented: $sterge) { NavigationStack { StergeTotView() } }
-            .background { Color.clear.sheet(isPresented: $pierde) { IesireCuPierdere { fa { try await depozit.iesiDinCont() } } } }
+            .alerta("Nu a mers", $eroare).modifier(AbonamenteApple(deschis: $laApple))
         }
     }
+    private func verifica() {
+        lucreaza = true
+        Task { defer { lucreaza = false }; do { try await abonament.reciteste(depozit.cont); if !depozit.cont.acces { throw EroareCont("Plata nu a ajuns încă. Încearcă peste câteva secunde.") } } catch { eroare = error.mesajCont } }
+    }
+}
+
+/// Ce se poate face oricând, și fără abonament: copia datelor, facturile emise, ieșirea și ștergerea contului.
+struct Iesiri: View {
+    @Environment(\.depozit) private var depozit
+    @State private var lucreaza = false
+    @State private var sterge = false
+    @State private var pierde = false
+    @State private var facturile = false
+    @State private var eroare: String?
+    var body: some View {
+        VStack(spacing: 4) {
+            if let e = depozit.evidenta { LinkExport("Exportă o copie a datelor", e, .copie(azi: depozit.azi)).buttonStyle(StilButon(.text)) }
+            if depozit.facturare?.gata == true { legatura("Facturile emise", "doc.text") { facturile = true } }
+            legatura("Ieși din cont", "rectangle.portrait.and.arrow.right") { fa { if try await depozit.pregatesteIesirea() { try await depozit.iesiDinCont() } else { pierde = true } } }
+            legatura("Șterge contul", "trash") { sterge = true }
+            Text(depozit.cont.stare?.email ?? "").adresa().font(.footnote).foregroundStyle(Color.stins).frame(maxWidth: .infinity)
+        }
+        .disabled(lucreaza).alerta("Nu a mers", $eroare)
+        .sheet(isPresented: $sterge) { NavigationStack { StergeTotView() } }
+        .background { Color.clear.sheet(isPresented: $facturile) { NavigationStack { FacturiDeSalvat(cuInchide: true) } } }
+        .task { if depozit.facturare == nil { try? await depozit.iaFacturare() } }
+        .background { Color.clear.sheet(isPresented: $pierde) { IesireCuPierdere { fa { try await depozit.iesiDinCont() } } } }
+    }
     private func legatura(_ t: String, _ s: String, _ f: @escaping () -> Void) -> some View { Button(t, systemImage: s, action: f).buttonStyle(StilButon(.text)) }
-    private func text(_ a: Bool) -> String { "Plătește \(Abonare.pret(anual: a)) \(a ? "pe an" : "pe lună")" }
-    private func plateste(_ a: Bool) { fa { try await depozit.deschidePlata(anual: a) } }
-    private func verifica() { fa { try await depozit.cont.improspateaza(); if !depozit.cont.acces { throw EroareCont("Plata nu a ajuns încă. Încearcă peste câteva secunde.") } } }
     private func fa(_ f: @escaping @MainActor () async throws -> Void) {
         guard !lucreaza else { return }
         lucreaza = true
         Task { defer { lucreaza = false }; do { try await f() } catch { eroare = error.mesajCont } }
+    }
+}
+
+/// Facturile făcute aici, doar de citit și de salvat: se ajunge la ele și cu contul închis sau înainte de ștergere.
+struct FacturiDeSalvat: View {
+    var cuInchide = false
+    @Environment(\.depozit) private var depozit
+    @Environment(\.dismiss) private var inchide
+    @State private var l = Lucru()
+    @State private var documente: [DocumentFactura]?
+    @State private var dupa: String?
+    @State private var pdf: URL?
+    var body: some View {
+        List {
+            Section {
+                if let toate = documente {
+                    if toate.isEmpty { Text("Nicio factură încă").foregroundStyle(Color.stins) }
+                    ForEach(toate) { x in Button { deschide(x) } label: { RandEmisa(x: x, azi: depozit.azi) }.buttonStyle(.plain).disabled(l.merge).accessibilityIdentifier("salveaza-\(x.document)") }
+                    if dupa != nil { Button("Arată mai multe", systemImage: "plus") { l.fa { try await ia() } }.disabled(l.merge) }
+                } else if l.merge { HStack { Spacer(); ProgressView(); Spacer() } }
+                else { Button("Încearcă din nou") { l.fa { try await ia() } } }
+            } footer: { Text("Apasă pe o factură ca să vezi PDF-ul. De acolo îl salvezi sau îl trimiți.") }.listRowBackground(Color.card)
+        }
+        .fondulListei().navigationTitle("Facturile emise").navigationBarTitleDisplayMode(.inline)
+        .toolbar { if cuInchide { ToolbarItem(placement: .cancellationAction) { Button("Închide", role: .cancel) { inchide() } } } }
+        .modifier(Mesaje(l: l)).quickLookPreview($pdf)
+        .task { if documente == nil { l.fa { try await ia() } } }
+    }
+    /// Toate felurile, și chitanțele și proformele.
+    private func ia() async throws {
+        let r: DocumentFactura.Lista = try await depozit.cont.api("GET", "/facturi" + (dupa.map { "?dupa=" + ($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") } ?? ""))
+        documente = (documente ?? []) + r.facturi; dupa = r.dupa
+    }
+    private func deschide(_ x: DocumentFactura) { l.fa { pdf = try Temporare.scrie("\(x.serie)-\(x.numar).pdf", try await depozit.cont.fisier("GET", "/facturi/\(x.id)/pdf")) } }
+}
+
+/// Aplicația cu date inventate, de văzut fără cont. Totul stă în memorie și dispare la ieșire.
+struct VeziExemplu: View {
+    @State private var depozit = Depozit.exemplu()
+    @Environment(\.dismiss) private var inchide
+    private static let inchisa = Color(red: 0.14, green: 0.09, blue: 0)
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Date de exemplu. Nimic nu se salvează.").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                Button { inchide() } label: { Text("Ieși").foregroundStyle(.white) }.buttonStyle(.borderedProminent).tint(Self.inchisa).accessibilityIdentifier("iesi-exemplu")
+            }
+            .foregroundStyle(Self.inchisa).padding(.horizontal, 16).padding(.vertical, 6).background(Color(red: 1, green: 0.69, blue: 0.125).ignoresSafeArea(edges: .top))
+            Principal().frame(maxHeight: .infinity)
+        }
+        .environment(\.depozit, depozit)
     }
 }
 
@@ -541,7 +527,6 @@ struct SectiuneCont: View {
                 Button { Task { await depozit.cont.sincronizeaza(depozit) } } label: {
                     VStack(alignment: .leading, spacing: 2) { Text(s.email).adresa().font(.body.weight(.semibold)).foregroundStyle(Color.scris); Text(starea).font(.subheadline).foregroundStyle(Color.stins).accessibilityIdentifier("stare-cont") }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                 }
-                Link(destination: URL(string: "https://tincont.electrofield.ro/app/")!) { Rand("Deschide în browser", "Același cont, pe calculator", simbol: "globe", nuanta: .neutru, sageata: true) }
                 Button { iesi = true } label: { Rand("Ieși din cont", "Datele rămân în cont", simbol: "rectangle.portrait.and.arrow.right", nuanta: .neutru, sageata: true) }.buttonStyle(.plain).disabled(lucreaza).accessibilityIdentifier("Ieși din cont")
                     .confirmationDialog("Ieși din cont?", isPresented: $iesi, titleVisibility: .visible) { Button("Ieși", role: .destructive) { iese() } }
                     message: { Text(depozit.cont.nesalvat ? "Pe telefon ai schimbări care nu au ajuns în cont. Încercăm întâi să le trimitem. " + (depozit.cont.acces ? "Fără internet nu te putem scoate." : "Dacă nu se poate, te întrebăm înainte să se șteargă ceva.") : "Datele se șterg de pe acest telefon și rămân în contul tău. Le găsești când intri din nou.") }
@@ -557,7 +542,7 @@ struct SectiuneCont: View {
         case .seSalveaza: "Se salvează în cont…"
         case .faraInternet: "Fără internet. Se salvează când revine."
         case .conflict: "Alege ce variantă rămâne"
-        case .faraAcces: "Contul este închis până la plată"
+        case .faraAcces: "Contul nu are abonament"
         case .oprit: "Nu s-a putut salva în cont. Apasă ca să încerci din nou."
         }
     }

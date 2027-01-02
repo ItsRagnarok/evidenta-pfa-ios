@@ -4,7 +4,6 @@ import EvidentaCore
 /// Fila Facturi: ce ai emis, ce ai primit și banii lor, față în față.
 struct FacturiView: View {
     @Environment(\.depozit) private var depozit
-    @Environment(\.abonament) private var abonament
     @Environment(\.drum) private var drum
     @State private var l = Lucru()
     @State private var documente: [DocumentFactura]?
@@ -20,16 +19,18 @@ struct FacturiView: View {
     @State private var vechi = false
 
     private var f: Facturare? { depozit.facturare }
+    #if SPV
     private var cuPrimite: Bool { f?.gata == true && f?.anaf?.disponibil == true }
+    #else
+    private let cuPrimite = false
+    #endif
 
     var body: some View {
         @Bindable var d = drum
         NavigationStack {
             List {
-                if !abonament.acces { inchis } else {
-                    Section { Picker("Ce facturi", selection: $d.parte) { Text("Emise").tag(ParteFacturi.emise); if cuPrimite { Text(noi == 0 ? "Primite" : "Primite, \(String(noi))").tag(ParteFacturi.primite) }; Text("Plăți").tag(ParteFacturi.plati) }.pickerStyle(.segmented) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
-                    continut
-                }
+                Section { Picker("Ce facturi", selection: $d.parte) { Text("Emise").tag(ParteFacturi.emise); if cuPrimite { Text(noi == 0 ? "Primite" : "Primite, \(String(noi))").tag(ParteFacturi.primite) }; Text("Plăți").tag(ParteFacturi.plati) }.pickerStyle(.segmented) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                continut
             }
             .fondulListei().listSectionSpacing(14)
             .navigationTitle("Facturi").toolbarTitleDisplayMode(.inlineLarge)
@@ -49,9 +50,14 @@ struct FacturiView: View {
         switch drum.parte {
         case .emise:
             if f?.gata == true { NavigationLink { FacturareView() } label: { Label("Setările facturilor", systemImage: "gearshape") } }
-            if f?.gata == true || oblio { Button("Factură nouă", systemImage: "plus") { drum.facturaNoua(depozit, abonament) } }
-        case .primite: Button("Caută acum în SPV", systemImage: "arrow.clockwise") { cautaPrimite() }.disabled(l.merge || f?.anaf?.legat != true)
-        case .plati: Button("Importă extrasul bancar", systemImage: "building.columns") { drum.cuAcces(abonament, .extras) }
+            if f?.gata == true || oblio { Button("Factură nouă", systemImage: "plus") { drum.facturaNoua(depozit) } }
+        case .primite:
+            #if SPV
+            Button("Caută acum în SPV", systemImage: "arrow.clockwise") { cautaPrimite() }.disabled(l.merge || f?.anaf?.legat != true)
+            #else
+            EmptyView()
+            #endif
+        case .plati: Button("Importă extrasul bancar", systemImage: "building.columns") { drum.deschide(.extras) }
         }
     }
     @ViewBuilder private var continut: some View {
@@ -60,19 +66,20 @@ struct FacturiView: View {
         else {
             switch drum.parte {
             case .emise: emise
-            case .primite: if cuPrimite { PrimiteLista(l: l, primite: $primite, dupa: $dupaPrimite, ascunse: $ascunse, maiMulte: { l.fa { try await primitele(maiMult: true) } }, cauta: cautaPrimite) } else { emise }
+            case .primite:
+                #if SPV
+                if cuPrimite { PrimiteLista(l: l, primite: $primite, dupa: $dupaPrimite, ascunse: $ascunse, maiMulte: { l.fa { try await primitele(maiMult: true) } }, cauta: cautaPrimite) } else { emise }
+                #else
+                emise
+                #endif
             case .plati: PlatiLista(primite: f == nil ? nil : primite, toateVenite: dupaPrimite == nil, lucreaza: l.merge, vechi: vechi, dinNou: reia) { operatiune = $0 }
             }
         }
-    }
-    private var inchis: some View {
-        ContentUnavailableView { Label("Facturile sunt în ȚinCont Pro", systemImage: "doc.text") } description: { Text("Registrul scris de mână, taxele, termenele și exportul rămân gratuite.") } actions: { Button("Vezi oferta") { abonament.arataOferta = true }.buttonStyle(StilButon(.plin, intins: false)) }.listRowBackground(Color.clear)
     }
 
     // MARK: Datele
     /// Plățile fără factură vin din registru, deci se văd și fără internet: acolo nu se deschide o eroare peste ele, ci se spune în pagină.
     private func reia() {
-        guard abonament.acces else { return }
         l.fa { do { try await ia(); vechi = false } catch is URLError where drum.parte == .plati { vechi = true } }
     }
     private func ia(deNou: Bool = false) async throws {
@@ -97,12 +104,14 @@ struct FacturiView: View {
         } while d != nil && t.count < 1_000
         primite = t; dupaPrimite = d
     }
+    #if SPV
     private func cautaPrimite() {
         l.fa {
             let r: FacturaPrimita.Lista = try await depozit.cont.api("POST", "/primite"), n = r.noi ?? 0
             try await primitele(); l.mesaj = n == 0 ? "Nimic nou" : n == 1 ? "A venit o factură" : "Au venit " + numarat(n, "", "facturi")
         }
     }
+    #endif
     private var noi: Int { (primite ?? []).filter { x in x.stare == "noua" && x.seCheltuie && depozit.evidenta.map { x.inRegistru($0.registru) == nil } ?? true }.count }
 
     // MARK: Emise
@@ -230,6 +239,7 @@ struct RandEmisa: View {
 
 // MARK: Primite
 
+#if SPV
 /// Facturile de la furnizori, venite din e-Factura: întâi cele noi.
 private struct PrimiteLista: View {
     let l: Lucru
@@ -263,6 +273,7 @@ private struct PrimiteLista: View {
         }.accessibilityIdentifier("primita-\(x.numar)")
     }
 }
+#endif
 
 // MARK: Plăți
 
@@ -274,7 +285,6 @@ private struct PlatiLista: View {
     let deschide: (Operatiune) -> Void
     @Environment(\.depozit) private var depozit
     @Environment(\.drum) private var drum
-    @Environment(\.abonament) private var abonament
     @State private var toate: Set<String> = []
     var body: some View {
         if let e = depozit.evidenta {
@@ -286,10 +296,12 @@ private struct PlatiLista: View {
                 } else if vechi, !lucreaza { Section { Avertisment("Nu am putut actualiza facturile. Sunt cele de data trecută.").listRowBackground(Color.clear) } }
                 if primite != nil, x.totulSePotriveste { Section { ContentUnavailableView("Totul se potrivește", systemImage: "checkmark.circle", description: Text("Nicio factură neplătită și nicio plată fără factură.")) } }
                 parte("De primit", x.totalDePrimit, .cobalt, .white, x.dePrimit) { f in dePrimit(f) }
+                #if SPV
                 parte("De plătit", x.totalDePlatit, .portocaliu, .cerneala, x.dePlatit) { f in dePlatit(f, x.parPlatite.contains(f.id)) }
+                #endif
                 parte("Încasări fără factură", x.totalIncasariFara, .palid, .scris, x.incasariFara) { o in incasare(o) }
                 parte("Plăți fără factură", x.totalPlatiFara, .palid, .scris, x.platiFara) { o in plata(o) }
-                Section { Button { drum.cuAcces(abonament, .extras) } label: { Rand("Importă extrasul bancar", "CSV, XML sau MT940", simbol: "building.columns", sageata: true) }.buttonStyle(.plain) } footer: { Text("Lista se face din facturi și din extrasul bancar. Cu cât extrasul e mai nou, cu atât e mai exactă." + (toateVenite ? "" : " Sunt foarte multe facturi primite, deci se văd doar cele mai noi.")) }
+                Section { Button { drum.deschide(.extras) } label: { Rand("Importă extrasul bancar", "CSV, XML sau MT940", simbol: "building.columns", sageata: true) }.buttonStyle(.plain) } footer: { Text("Lista se face din facturi și din extrasul bancar. Cu cât extrasul e mai nou, cu atât e mai exactă." + (toateVenite ? "" : " Sunt foarte multe facturi primite, deci se văd doar cele mai noi.")) }
             }.listRowBackground(Color.card)
         }
     }
@@ -309,18 +321,20 @@ private struct PlatiLista: View {
             Rand(f.client, f.document + (z > 0 ? "" : f.scadenta.map { ", până pe \($0.scurt(depozit.azi))" } ?? ""), suma: f.deLuat.text + (f.inLei ? "" : " \(f.moneda)")) { if z > 0 { Chip("Întârzie \(zile(z))").padding(.top, 3) } }
         }
     }
+    #if SPV
     private func dePlatit(_ f: FacturaPrimita, _ par: Bool) -> some View {
         let e = f.eticheta(depozit.azi)
         return NavigationLink { PrimitaView(id: f.id) } label: {
             Rand(f.nume, f.numar + (f.scadenta.flatMap { Zi(iso: $0) }.map { ", până pe \($0.scurt(depozit.azi))" } ?? ""), suma: f.plata.text + (f.moneda == "RON" ? "" : " \(f.moneda)")) { if par { Chip("Pare plătită deja", .pal).padding(.top, 3) } else if e != "Nouă" { Chip(e).padding(.top, 3) } }
         }
     }
+    #endif
     /// Din lunile închise se vede, dar nu se mai poate schimba.
     private func incasare(_ o: Operatiune) -> some View {
         let poate = depozit.evidenta?.registru.sePoateModifica(o.id) == true
         return VStack(alignment: .leading, spacing: 10) {
             miscare(o, o.data.scurt(depozit.azi), poate)
-            if poate, depozit.facturare?.gata == true { Button("Fă factura", systemImage: "doc.badge.plus") { drum.facturaNoua(depozit, abonament, PornireFactura(dinBanca: o)) }.buttonStyle(StilButon(.contur, intins: false)).accessibilityIdentifier("fa-factura-\(o.id)") }
+            if poate, depozit.facturare?.gata == true { Button("Fă factura", systemImage: "doc.badge.plus") { drum.facturaNoua(depozit, PornireFactura(dinBanca: o)) }.buttonStyle(StilButon(.contur, intins: false)).accessibilityIdentifier("fa-factura-\(o.id)") }
         }
     }
     private func plata(_ o: Operatiune) -> some View {

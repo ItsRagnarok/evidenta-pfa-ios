@@ -75,7 +75,7 @@ struct ExtrasView: View {
 
     private var inceput: some View {
         List {
-            Section { Button { alege = true } label: { Rand("Alege fișierul", "CSV, CAMT.053 (XML) sau MT940", simbol: "doc.badge.plus", nuanta: .urgent, sageata: true) } } footer: { Text("Îl descarci din internet banking, de la Extrase sau Export. Fișierul se citește pe telefon și nu pleacă nicăieri.") }.listRowBackground(Color.card)
+            Section { Button { alege = true } label: { Rand("Alege fișierul", "CSV, CAMT.053 (XML) sau MT940", simbol: "doc.badge.plus", nuanta: .urgent, sageata: true) } } footer: { Text("Îl descarci din internet banking, de la Extrase sau Export. Fișierul se citește pe telefon. În registru și în cont ajunge doar ce confirmi.") }.listRowBackground(Color.card)
             Section("Cum funcționează") {
                 Label("Aplicația pune singură categoria la plățile pe care le recunoaște", systemImage: "wand.and.stars")
                 Label("Ce ai deja din Oblio sau scris de mână nu se dublează", systemImage: "checkmark.shield")

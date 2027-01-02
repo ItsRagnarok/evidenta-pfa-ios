@@ -68,7 +68,7 @@ body{font-size:16px;line-height:1.4}html{scroll-padding:72px 0 130px}small{font-
 .facut{padding:12px 18px;background:var(--verdef)}
 /* Contul. */
 .eu3{display:flex;align-items:center;gap:14px;padding:18px;border-radius:24px;background:#11132b;color:#fff}:root[data-tema=intunecata] .eu3{background:#0c0e1d}.eu3 .bulina{width:54px;height:54px;font-size:22px}.eu3>div{flex:1;min-width:0}.eu3 b{display:block;font-size:18px;font-weight:750;letter-spacing:-.02em;overflow-wrap:anywhere}.eu3 small{color:#b9bee6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.et.p3{background:#2337e0;color:#fff;padding:6px 10px}
-.abon{flex-direction:column;align-items:stretch;gap:14px;border-radius:24px}.abon>div:first-child{flex:none}.abon h2{font-size:33px}.abon>div:last-child{display:flex;flex-direction:row-reverse;align-items:flex-end;justify-content:space-between;gap:12px;text-align:left}.abon .m34{font-size:26px;white-space:nowrap}
+.abon{flex-direction:column;align-items:stretch;gap:14px;border-radius:24px}.abon>div:first-child{flex:none}.abon h2{font-size:33px}.abon>div:last-child{display:flex;flex-direction:row-reverse;align-items:flex-end;justify-content:space-between;gap:12px;text-align:left}.abon .m34{font-size:26px;white-space:nowrap}.abon>div:last-child:has(>span:only-child){flex-direction:row}
 .stergere{padding:4px;background:none;border:0;gap:16px;border-radius:0}.stergere>.mare2{font-size:26px;font-weight:850;letter-spacing:-.04em;line-height:1.1;padding:0}.stergere .bt{width:100%}.stergere>div:has(>.bt){width:100%}.stergere .bifa{gap:13px}.stergere .bifa input{width:26px;height:26px}
 .zile4 .campuri{padding-bottom:12px}.zile4 .butoane2{padding-top:0}
 .birou .grafice{gap:14px}.grafic>b{font-weight:800}.miscare>.segmente{margin:0 18px}

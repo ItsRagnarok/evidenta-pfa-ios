@@ -16,6 +16,7 @@ struct Pornire: View {
     @State private var cui = ""
     @State private var gasita: FirmaGasita?
     @State private var lucreaza = false
+    @State private var abonament = false
 
     var body: some View {
         Usa {
@@ -24,9 +25,11 @@ struct Pornire: View {
             titlu.foregroundStyle(.white)
         } jos: {
             switch pas { case 0 where dupaCUI: cautarea; case 0: numele; case 1: formele; default: impozitul }
+            if depozit.cont.stare != nil { Iesiri().padding(.top, 24) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { jos }
         .alertaEroare($eroare)
+        .sheet(isPresented: $abonament) { AbonamentFoaie() }
     }
     private var titlu: TitluUsa {
         switch pas {
@@ -106,13 +109,8 @@ struct Pornire: View {
                 }
             }.cartela()
             if let m = g.mesaj { Text(m).fontWeight(.semibold).foregroundStyle(Color.cerneala).padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.portocaliu, in: .rect(cornerRadius: 16)) }
-            // Încă nu are evidență, deci nu ajunge la ecranul de abonament: oprirea e aici.
-            if !g.potrivit, let s = depozit.cont.stare, s.abonare == .proba {
-                if s.seOpreste { Text("Abonamentul este oprit. Nu se ia niciun ban.").foregroundStyle(Color.stins) } else {
-                    Text("Dacă nu ai altă activitate, oprește abonamentul acum și nu plătești nimic.").foregroundStyle(Color.stins)
-                    ButonPlin("Oprește abonamentul", fel: .contur, merge: lucreaza) { lucreaza = true; Task { defer { lucreaza = false }; do { try await depozit.cont.opreste(true) } catch { eroare = error.mesajCont } } }
-                }
-            }
+            // Cine a pornit abonamentul pe alt dispozitiv îl poate opri de aici.
+            if !g.potrivit, let s = depozit.cont.stare, s.abonat, !s.seOpreste { ButonPlin("Oprește abonamentul", fel: .contur) { abonament = true } }
         }
     }
     private func continua() {
@@ -127,6 +125,6 @@ struct Pornire: View {
         if salariu { e.puneSalarii(prag, an: depozit.an) }
         e.persoana = persoana
         if regim == .norma { e.norme[depozit.an] = Bani(text: norma) }
-        do { try depozit.inlocuieste(e) } catch { eroare = error.localizedDescription }
+        do { try depozit.incepe(e) } catch { eroare = error.localizedDescription }
     }
 }

@@ -133,7 +133,7 @@ class AcasaEcran : Ecran() {
         urmeaza(e)
     }
     private fun Fel.anunturi() {
-        val x = S.cont!!; val a = Abonare.anunt(S.abonare, x.anual, x.seOpreste, ramas(if (S.abonare == StareAbonament.proba) x.seTaxeaza else x.accesPana), candva(x.seTaxeaza)); val o = S.noiOblio
+        val x = S.cont!!; val a = Abonare.anunt(S.abonare, x.anual, x.seOpreste, ramas(if (S.abonare == StareAbonament.proba) x.seTaxeaza else x.accesPana), candva(x.seTaxeaza), x.apple); val o = S.noiOblio
         if (a == null && o == null) return
         div("anunturi") { a?.let { (t, d) -> anunt("abonament", t, d, "hourglass_top") }; o?.let { i -> anunt("oblio", if (i.noi.size == 1) "O încasare nouă în Oblio" else "Încasări noi în Oblio: ${i.noi.size}", "${i.noi.totalDe { it.suma }.text} lei. Verifică și adaugă.", "download") } }
     }

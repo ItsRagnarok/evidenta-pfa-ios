@@ -92,7 +92,7 @@ struct TermeneView: View {
             .toolbar { ToolbarItem(placement: .primaryAction) { Button("Amintește-mi termenele", systemImage: "bell.badge") { aminteste(toate.filter { !e.esteGata($0) }) } } }
         }
     }
-    private func aminteste(_ t: [Termen]) { Task { stare = depozit.cont.previzualizare ? "Asta e doar o previzualizare." : await Amintiri.programeaza(t) } }
+    private func aminteste(_ t: [Termen]) { Task { stare = depozit.cont.previzualizare ? "Aici sunt doar date de exemplu." : await Amintiri.programeaza(t) } }
 
     private struct LinieTermen: Identifiable { let id: String, data: Zi, termen: Termen?, factura: FacturaNetrimisa? }
     private struct Grupa: Identifiable { let titlu: String, randuri: [LinieTermen]; var id: String { titlu } }

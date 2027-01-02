@@ -50,6 +50,8 @@ final class Depozit {
         #if DEBUG
         let a = ProcessInfo.processInfo.arguments
         if a.contains("-demo") { var e = Evidenta.demo; e.blocare = a.contains("-blocat"); if a.contains("-facturi-straine") { e.cuFacturiStraine() }; e.cuProbe(a); if a.contains("-copii") { for _ in 1...3 { _ = try? e.plata(data: Zi(2026, 12, 10), document: "FF-431000", explicatie: "Proiecte Exemplu SRL", suma: Bani(1_974), mod: .banca, categorie: .servicii) } }; let d = Depozit(evidenta: e, azi: a.contains("-anul-nou") ? Zi(2027, 1, 1) : Zi(2026, 12, 23), fisier: nil); d.cuDocumenteDeProba(a); return d }
+        // Ecranele fără abonament, fără server: „-inchis” e contul închis, „-nou” contul care încă nu l-a ales.
+        if a.contains("-inchis") || a.contains("-nou") { return Depozit(evidenta: .demo, azi: Zi(2026, 12, 23), fisier: nil, cont: .exemplu(a.contains("-nou") ? .nou : .incheiat)) }
         if a.contains("-gol") { return Depozit(evidenta: nil, azi: Zi(2026, 12, 23), fisier: nil) }
         // Contul, cu un server de probă și un dosar separat.
         if let s = Probe.argument("-server") {
@@ -80,6 +82,11 @@ final class Depozit {
         guard cont.acces else { throw EroareCont("Perioada gratuită sau abonamentul s-a încheiat. Datele rămân în cont; ca să adaugi sau să modifici, alege un abonament din Setări.") }
         try scrie(noua)
         cont.schimbat()
+    }
+    /// Prima evidență se pornește și înainte de abonament, ca omul să afle întâi dacă i se potrivește. Rămâne pe telefon și pleacă în cont când se deschide.
+    func incepe(_ e: Evidenta) throws {
+        guard evidenta == nil, eroareCitire == nil else { throw CocoaError(.fileReadCorruptFile) }
+        try scrie(e); cont.schimbat()
     }
     private func scrie(_ noua: Evidenta) throws {
         if let fisier {
@@ -155,8 +162,12 @@ final class Depozit {
         guard facturare?.gata == true else { proprii = []; netrimiseAici = []; return }
         let l: Lista = try await cont.api("GET", "/facturi/lista"); proprii = l.data; netrimiseAici = FacturaNetrimisa.gaseste(l.netrimise ?? [], azi: azi)
     }
-    /// Aplicația unui client, cu date inventate, doar în memorie. Nu atinge nimic din ce e pe telefon.
-    static func caClientul(_ s: StareCont) -> Depozit { Depozit(evidenta: Exemplu.evidenta(.azi), azi: .azi, fisier: nil, cont: .caClientul(s)) }
+    /// Aplicația cu date inventate, doar în memorie. Nu atinge nimic din ce e pe telefon.
+    static func exemplu() -> Depozit {
+        // Cel puțin trei luni și luna de acum cu ceva în ea.
+        let acum = Zi.azi, plina = acum.zi < 13 ? Zi(acum.an, acum.luna, 1).plus(-1) : acum, z = plina.luna < 3 ? Zi(plina.an - 1, 12, 20) : plina
+        return Depozit(evidenta: Exemplu.evidenta(z), azi: z, fisier: nil, cont: .exemplu())
+    }
     #if DEBUG
     /// Datele de probă stau doar în memorie; documentele lor, într-un dosar temporar.
     @ObservationIgnored private var dosarProba: URL?
@@ -182,7 +193,7 @@ final class Depozit {
         return try SeifOblio.citeste()
     }
     func puneContOblio(_ c: ContOblio?) throws {
-        if cont.previzualizare { throw EroareCont("Asta e doar o previzualizare.") }
+        if cont.previzualizare { throw EroareCont("Aici sunt doar date de exemplu.") }
         if c == nil { uitaOblio() }
         #if DEBUG
         if Self.demo { contDemo = c; return }

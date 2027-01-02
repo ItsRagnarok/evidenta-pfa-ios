@@ -13,9 +13,7 @@ private struct Inceput {
 struct AdaugaView: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inchide
-    @Environment(\.abonament) private var abonament
     @Environment(\.drum) private var drum
-    @State private var oferta = false
     @State private var plata = false
     @State private var suma = ""
     @State private var document = ""
@@ -103,8 +101,6 @@ struct AdaugaView: View {
                 .modifier(AlegeDocument(camera: $camera, galerie: $galerie, fisier: $alegeFisier, aleasa: $aleasa, gata: proceseaza) { eroare = $0 })
         }
         .onAppear(perform: porneste)
-        .sheet(isPresented: $oferta) { OfertaView() }
-        .onChange(of: abonament.acces) { _, a in if a, let poza { proceseaza(poza) } }
         .onChange(of: zileCurs) { _, z in if valuta != nil, cursLa != z { Task { await converteste() } } }
         .onChange(of: suma) { if let f = legata, f.rest != bani { legata = nil } }
         // Numărul altei facturi înseamnă că o plătește pe aceea. Orice alt număr e al plății, iar factura rămâne legată.
@@ -152,7 +148,6 @@ struct AdaugaView: View {
                     Spacer(minLength: 4)
                     if !citeste { Menu("Schimbă") { surse }.font(.subheadline.weight(.bold)).padding(.horizontal, 14).frame(minHeight: 44).background(Color.card, in: .rect(cornerRadius: 13)) }
                 }.foregroundStyle(Color.scris).listRowBackground(Color.palid)
-                if poza != nil, !abonament.acces { Button("Citește-l automat, cu ȚinCont Pro", systemImage: "wand.and.stars") { oferta = true }.listRowBackground(Color.card) }
             } else { surse.listRowBackground(Color.card) }
         } footer: { if peCNP { Text("Factura e pe CNP, nu pe activitate. Cere-i furnizorului una cu CUI-ul tău.").foregroundStyle(Color.atentie).accessibilityIdentifier("pe-cnp") } else if !are, !citeste { Text("Suma, data și furnizorul se citesc singure, pe telefonul tău.") } }
     }
@@ -166,7 +161,7 @@ struct AdaugaView: View {
         }
         Button("Alege o poză", systemImage: "photo") { galerie = true }
     }
-    private var starea: String { poza == nil ? "Dacă alegi altul, îl înlocuiește" : citit ? "Verifică datele de mai jos" : abonament.acces ? "Nu am putut citi suma, scrie-o tu" : "Scrie datele de mai jos" }
+    private var starea: String { poza == nil ? "Dacă alegi altul, îl înlocuiește" : citit ? "Verifică datele de mai jos" : "Nu am putut citi suma, scrie-o tu" }
 
     // MARK: Câmpurile
     private var campuri: some View {
@@ -283,8 +278,6 @@ struct AdaugaView: View {
     private func tineInceputul() { inceput = Inceput(suma: suma, document: document, explicatie: explicatie, data: Zi(data), dataFactura: dataFactura, mod: mod, esteVenit: esteVenit, categorie: categorie, origine: origine, procent: procent, autoExclusiv: autoExclusiv, luni: luni) }
     private func proceseaza(_ d: Data) {
         poza = d; peCNP = false; documentNou = true
-        // Fără abonament documentul se atașează, dar datele le scrie utilizatorul.
-        guard abonament.acces else { return }
         citeste = true
         Task {
             let b = await CititorBon.citeste(d)

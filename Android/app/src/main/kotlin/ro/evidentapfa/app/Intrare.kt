@@ -209,11 +209,11 @@ fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.sys
     var lucreaza by remember { mutableStateOf(false) }
     fun fa(f: suspend () -> Unit) { lucreaza = true; c.launch { erori.incearca { f() }; lucreaza = false } }
     fun verifica() = fa { d.cont.improspateaza(); if (!d.cont.acces) throw EroareCuMesaj("Plata nu a ajuns încă. Încearcă peste câteva secunde.") }
-    Usa({ Icon(Icons.Outlined.Lock, null, Modifier.padding(top = 36.dp).size(50.dp), Cerneala); T("Contul este închis", Modifier.padding(vertical = 16.dp).semantics { heading() }, 40, 850, Cerneala, 1.06, -.045); T(Abonare.motiv(st, s.anual) + if (d.cont.nesalvat) " Datele din cont sunt păstrate, dar ultimele schimbări sunt doar pe telefonul acesta." else " Datele tale sunt toate păstrate.", Modifier.padding(bottom = 16.dp), 17, c = Cerneala) }, Portocaliu, jos = {
+    Usa({ Icon(Icons.Outlined.Lock, null, Modifier.padding(top = 36.dp).size(50.dp), Cerneala); T("Contul este închis", Modifier.padding(vertical = 16.dp).semantics { heading() }, 40, 850, Cerneala, 1.06, -.045); T(Abonare.motiv(st, s.anual, s.apple) + if (d.cont.nesalvat) " Datele din cont sunt păstrate, dar ultimele schimbări sunt doar pe telefonul acesta." else " Datele tale sunt toate păstrate.", Modifier.padding(bottom = 16.dp), 17, c = Cerneala) }, Portocaliu, jos = {
         d.evidenta?.let { e -> Buton("Descarcă o copie a datelor", Icons.Outlined.Download, 'g', Modifier.fillMaxWidth(), inalt = 48.dp) { erori.incearca { Export.trimite(context, Export.copie(context, e, d.azi)) } }; Buton("Șterge contul", Icons.Outlined.Delete, 'g', Modifier.fillMaxWidth(), inalt = 48.dp, apasa = sterge) }
         Iesire(lucreaza, ::fa)
     }) {
-        if (st == StareAbonament.deVerificat) ButonUsa("Verifică din nou", lucreaza = lucreaza) { verifica() }
+        if (st == StareAbonament.deVerificat || s.apple) { if (st == StareAbonament.picata) Nota(AppStore.PICATA); ButonUsa("Verifică din nou", lucreaza = lucreaza) { verifica() } }
         else {
             fun text(a: Boolean) = "Plătește ${Abonare.pret(a)} ${if (a) "pe an" else "pe lună"}"
             ButonUsa(text(s.anual), lucreaza = lucreaza) { fa { Export.pagina(context, d.cont.adresaPlata(s.anual)) } }
@@ -234,7 +234,8 @@ fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.sys
     var plati by remember { mutableStateOf<List<JSONObject>?>(null) }; var card by remember { mutableStateOf("") }; var picate by remember { mutableStateOf<String?>(null) }; var iar by remember { mutableIntStateOf(0) }
     val st = d.cont.abonare; val are = st == StareAbonament.activ || st == StareAbonament.proba
     // Plățile și cardul vin de la Stripe, prin server. Fără ele, restul ecranului merge la fel.
-    LaunchedEffect(are, iar) { if (are && !d.cont.previzualizare) try { picate = null; val r = d.cont.plati(); plati = r.getJSONArray("plati").let { a -> List(a.length()) { a.getJSONObject(it) } }; card = r.optString("card") } catch (_: Cont.RaspunsTarziu) { } catch (e: java.io.IOException) { picate = e.mesaj } }
+    val apple = s?.apple == true
+    LaunchedEffect(are, apple, iar) { if (are && !apple && !d.cont.previzualizare) try { picate = null; val r = d.cont.plati(); plati = r.getJSONArray("plati").let { a -> List(a.length()) { a.getJSONObject(it) } }; card = r.optString("card") } catch (_: Cont.RaspunsTarziu) { } catch (e: java.io.IOException) { picate = e.mesaj } }
     if (retrage) Confirma("Te retragi din contract?", "Abonamentul se oprește acum, contul se închide și primești banii înapoi pe cardul cu care ai plătit. Se poate în primele 14 zile. Datele rămân în cont și le poți descărca.", "Retrage-mă", renunta = { retrage = false }) { l.fa { d.cont.retrage() } }
     if (opreste && s != null) Confirma("Oprești abonamentul?", "Nu se ia niciun ban. Folosești aplicația până ${candva(s.seTaxeaza)}, iar datele rămân în cont.", "Oprește", renunta = { opreste = false }) { l.fa { d.cont.opreste(true) } }
     fun portal() = l.fa { Export.pagina(context, d.cont.adresaPortal()) }
@@ -242,10 +243,11 @@ fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.sys
         if (s == null) { item { Gol(Icons.Outlined.CreditCard, "Fără cont", "Aplicația merge doar pe telefonul acesta.") }; return@Ecran }
         if (are) { val proba = st == StareAbonament.proba
             item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Cobalt).padding(22.dp)) {
-                T(if (proba) (if (s.seOpreste) "Abonament oprit" else "Cele 24 de ore gratuite") else "Abonament ${if (s.anual) "anual" else "lunar"}, " + if (s.seOpreste) "oprit" else "activ", gros = 650, c = Color.White)
-                T(if (proba) "Gratuit până ${candva(s.seTaxeaza)}" else "până pe\n${ziua(s.accesPana)}", Modifier.padding(top = 8.dp, bottom = 18.dp), 33, 850, Color.White, 1.08, -.04)
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { T(if (proba) (if (s.seOpreste) "Nu se ia niciun ban, iar contul se închide atunci." else "După aceea se plătesc ${Abonare.pret(s.anual)} pentru ${if (s.anual) "un an" else "o lună"}.") else if (s.seOpreste) "Nu se mai reînnoiește. Până atunci ai acces la tot." else "Se reînnoiește singur", Modifier.weight(1f), 14.5, c = Color.White); if (!proba) NumarMare(Abonare.pret(s.anual).substringBefore(','), ",99 lei", 26, Color.White, spus = Abonare.pret(s.anual)) }
+                T(if (apple) AppStore.titlu(proba, s.seOpreste) else if (proba) (if (s.seOpreste) "Abonament oprit" else "Cele 24 de ore gratuite") else "Abonament ${if (s.anual) "anual" else "lunar"}, " + if (s.seOpreste) "oprit" else "activ", gros = 650, c = Color.White)
+                T(if (proba) "Gratuit până ${candva(s.seTaxeaza)}" else "până pe\n${ziua(s.platitPana)}", Modifier.padding(top = 8.dp, bottom = 18.dp), 33, 850, Color.White, 1.08, -.04)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { T(if (apple) AppStore.urmeaza(proba, s.seOpreste, s.anual) else if (proba) (if (s.seOpreste) "Nu se ia niciun ban, iar contul se închide atunci." else "După aceea se plătesc ${Abonare.pret(s.anual)} pentru ${if (s.anual) "un an" else "o lună"}.") else if (s.seOpreste) "Nu se mai reînnoiește. Până atunci ai acces la tot." else "Se reînnoiește singur", Modifier.weight(1f), 14.5, c = Color.White); if (!proba && !apple) NumarMare(Abonare.pret(s.anual).substringBefore(','), ",99 lei", 26, Color.White, spus = Abonare.pret(s.anual)) }
             } }
+            if (apple) { cart { Rand(AppStore.cum(s.seOpreste), AppStore.UNDE, ico = { Patrat(Icons.Outlined.PhoneIphone) }) }; item { Nota(AppStore.BANI) }; return@Ecran }
             cart { Rand(card.ifEmpty { "Cardul și facturile" }, "Se schimbă pe pagina Stripe", ico = { Patrat(Icons.Outlined.CreditCard) }, sageata = true, activ = !lucreaza) { portal() } }
             if (proba) { if (s.seOpreste) item { ButonLat("Continuă cu abonamentul", Icons.Outlined.Refresh, 'p', lucreaza = lucreaza) { l.fa { d.cont.opreste(false) } } } else item { ButonLat("Oprește, nu vreau să plătesc", Icons.Outlined.PauseCircle, 'r', !lucreaza) { opreste = true } } }
             cart("Plățile tale") { val p = plati; val pic = picate
@@ -257,6 +259,8 @@ fun candva(s: Long): String { val t = Instant.ofEpochSecond(s).atZone(ZoneId.sys
                 item { ButonLat("Retrage-te din contract", fel = 'g', activ = !lucreaza) { retrage = true } }; item { Nota("În primele 14 zile te poți retrage și primești toți banii înapoi. Oprirea se face pe pagina Stripe.") } }
             else item { Nota(if (s.seOpreste) "Poți porni abonamentul oricând până atunci." else "Dacă oprești acum, nu se ia niciun ban. Folosești aplicația până la sfârșitul celor 24 de ore, iar datele rămân în cont.") }
             return@Ecran }
+        // Zile date de noi peste o plată picată la Apple: cât Apple încearcă din nou, aici nu se mai plătește o dată.
+        if (apple) { item { Atentie(AppStore.PICATA, "Plata din App Store nu a trecut") }; item { Nota("Ai acces gratuit, ${ramas(s.accesPana)}.") }; return@Ecran }
         item { Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Cobalt).padding(22.dp), Arrangement.spacedBy(12.dp)) {
             T("Perioada gratuită: ${ramas(s.accesPana)}", marime = 25, gros = 850, c = Color.White, rand = 1.12, strans = -.03)
             for (t in listOf("Registrul, taxele și termenele, explicate pas cu pas", "Facturi cu seriile și sigla ta, plus cele din Oblio", "Extrasul bancar, pus pe categorii", "Bonuri și facturi citite automat", "Același cont în browser și pe telefon"))
@@ -316,6 +320,7 @@ fun ramas(pana: Long): String { val m = (pana - System.currentTimeMillis() / 100
                 // Încă nu are evidență, deci nu ajunge la ecranul de abonament: oprirea e aici.
                 if (!g.potrivit && d.cont.abonare == StareAbonament.proba) {
                     if (d.cont.stare?.seOpreste == true) Nota("Abonamentul este oprit. Nu se ia niciun ban.")
+                    else if (d.cont.stare?.apple == true) Nota("Dacă nu ai altă activitate, oprește abonamentul acum și nu plătești nimic. ${AppStore.cum(false)}: ${AppStore.UNDE}.")
                     else { T("Dacă nu ai altă activitate, oprește abonamentul acum și nu plătești nimic.", c = cul.stins); ButonLat("Oprește abonamentul", Icons.Outlined.PauseCircle, 'r', !lucreaza) { fa { d.cont.opreste(true) } } }
                 }
             }

@@ -6,11 +6,9 @@ import EvidentaCore
 struct SetariView: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.drum) private var drum
-    @Environment(\.abonament) private var abonament
     @Environment(\.dismiss) private var inchide
     @AppStorage("tema") private var tema = ""
     @State private var dispozitive: Int?
-    @State private var oferta = false
     @State private var eroare: String?
 
     var body: some View {
@@ -25,13 +23,13 @@ struct SetariView: View {
                         unelte
                     }.listRowBackground(Color.card)
                 }
-                SectiuneCont(inchideFoaia: { inchide() }).listRowBackground(Color.card)
-                Section { } footer: { Text("ȚinCont, versiunea \(Self.versiune)").accessibilityIdentifier("versiune") }
+                ajutor.listRowBackground(Color.card)
+                if !depozit.cont.previzualizare { SectiuneCont(inchideFoaia: { inchide() }).listRowBackground(Color.card) }
+                Section { } footer: { Text("ȚinCont, versiunea \(Self.versiune). Este un program independent: nu e făcut și nici aprobat de ANAF.").accessibilityIdentifier("versiune") }
             }
             .fondulListei().navigationTitle("Setări").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Închide", role: .cancel) { inchide() } } }
             .alertaEroare($eroare)
-            .sheet(isPresented: $oferta) { OfertaView() }
         }
         .task { if depozit.cont.pornit, !depozit.cont.previzualizare { dispozitive = try? await depozit.cont.dispozitive().count } }
     }
@@ -43,20 +41,24 @@ struct SetariView: View {
                 if let s = depozit.cont.stare { Text(s.email).adresa().font(.subheadline).foregroundStyle(Color(hex: "#c9cdf0")) }
             }
             Spacer(minLength: 6)
-            if let s = depozit.cont.stare, s.admin != true { Chip(s.abonare == .activ ? s.anual ? "Anual" : "Lunar" : "Gratuit", .plin) }
+            if let s = depozit.cont.stare, s.admin != true, !depozit.cont.previzualizare { Chip(s.abonare == .activ ? s.anual ? "Anual" : "Lunar" : "Gratuit", .plin) }
         }.padding(.vertical, 6).accessibilityElement(children: .combine)
     }
     private func activitatea(_ e: Evidenta) -> some View {
         Section {
             NavigationLink { ActivitateView() } label: { Rand("Activitatea", "\(e.profil.forma.nume), \(e.regim(an: depozit.azi.an) == .real ? "sistem real" : "normă de venit")", simbol: "building.2") }.accessibilityIdentifier("Activitatea")
             NavigationLink { SituatieView() } label: { Rand("Situația ta și salarii", situatia(e), simbol: "briefcase") }.accessibilityIdentifier("Situația ta")
-            if let s = depozit.cont.stare {
-                if s.admin == true { NavigationLink { AdminView() } label: { Rand("Administrare", "Clienții și abonamentele", simbol: "person.2.badge.gearshape") } }
-                else { NavigationLink { AbonamentContView() } label: { Rand("Abonament", s.abonare == .activ ? "Activ până pe \(ziua(s.accesPana))" : s.abonare == .proba ? "Gratuit până \(candva(s.seTaxeaza ?? 0))" : "Gratuit, \(ramas(s.accesPana))", simbol: "creditcard") }.accessibilityIdentifier("Abonament") }
-            } else if abonament.seVinde, !abonament.dinCont {
-                if abonament.activ { Link(destination: URL(string: "https://apps.apple.com/account/subscriptions")!) { Rand("Gestionează abonamentul", "ȚinCont Pro e activ", simbol: "creditcard") } }
-                else { Button { oferta = true } label: { Rand("Vezi ȚinCont Pro", simbol: "creditcard", sageata: true) } }
+            if let s = depozit.cont.stare, s.admin != true, !depozit.cont.previzualizare {
+                NavigationLink { AbonamentContView() } label: { Rand("Abonament", abonamentul(s), simbol: "creditcard") }.accessibilityIdentifier("Abonament")
             }
+        }
+    }
+    private func abonamentul(_ s: StareCont) -> String {
+        switch s.abonare {
+        case .activ: "\(s.seOpreste ? "Oprit, ai acces" : "Activ") până pe \(ziua(s.platitPana))"
+        case .proba: "Gratuit până \(candva(s.seTaxeaza ?? 0))"
+        case .gratuit: s.picataLaApple ? "Plata din App Store nu a trecut" : "Gratuit, \(ramas(s.accesPana))"
+        default: "Nu e activ"
         }
     }
     private func situatia(_ e: Evidenta) -> String {
@@ -65,7 +67,7 @@ struct SetariView: View {
     }
     private func siguranta(_ e: Evidenta) -> some View {
         Section {
-            if depozit.cont.stare != nil { NavigationLink { DispozitiveView() } label: { Rand("Dispozitive", dispozitive.map { $0 == 1 ? "Doar telefonul acesta" : "\($0) conectate" } ?? "Unde ești conectat", simbol: "iphone") }.accessibilityIdentifier("Dispozitive") }
+            if depozit.cont.stare != nil, !depozit.cont.previzualizare { NavigationLink { DispozitiveView() } label: { Rand("Dispozitive", dispozitive.map { $0 == 1 ? "Doar telefonul acesta" : "\($0) conectate" } ?? "Unde ești conectat", simbol: "iphone") }.accessibilityIdentifier("Dispozitive") }
             Toggle(isOn: Binding(get: { e.blocare }, set: { v in do { try depozit.modifica { $0.blocare = v } } catch { eroare = error.localizedDescription } })) {
                 VStack(alignment: .leading, spacing: 2) { Text("Blochează cu Face ID").fontWeight(.semibold); Text("Sau cu amprenta ori codul telefonului, la fiecare deschidere").font(.subheadline).foregroundStyle(Color.stins) }
             }.tint(Color.cobalt).accessibilityIdentifier("Blochează cu Face ID")
@@ -73,9 +75,17 @@ struct SetariView: View {
     }
     private var unelte: some View {
         Section {
-            Button { drum.cuAcces(abonament, .oblio) } label: { Rand("Import din Oblio", "Încasările deja plătite", simbol: "square.and.arrow.down", sageata: true) }.buttonStyle(.plain)
+            Button { drum.deschide(.oblio) } label: { Rand("Import din Oblio", "Încasările deja plătite", simbol: "square.and.arrow.down", sageata: true) }.buttonStyle(.plain)
             NavigationLink { CopieView() } label: { Rand("Copie de siguranță", "Salvezi sau aduci înapoi", simbol: "clock.arrow.circlepath") }
             NavigationLink { CumFacView() } label: { Rand("Cum fac?", "Răspunsuri pe scurt", simbol: "questionmark.circle") }
+        }
+    }
+    private var ajutor: some View {
+        Section {
+            Link(destination: Adrese.ajutor) { Rand("Ajutor", "Întrebări și răspunsuri", simbol: "lifepreserver", nuanta: .neutru, sageata: true) }.accessibilityIdentifier("Ajutor")
+            Link(destination: URL(string: "mailto:" + Adrese.email)!) { Rand("Scrie-ne", Adrese.email, simbol: "envelope", nuanta: .neutru, sageata: true) }.accessibilityIdentifier("Scrie-ne")
+            Link(destination: Adrese.confidentialitate) { Rand("Confidențialitate", simbol: "hand.raised", nuanta: .neutru, sageata: true) }.accessibilityIdentifier("Confidențialitate")
+            Link(destination: Adrese.termeni) { Rand("Termeni", simbol: "doc.plaintext", nuanta: .neutru, sageata: true) }.accessibilityIdentifier("Termeni")
         }
     }
     private static var versiune: String {
@@ -436,10 +446,17 @@ struct StergeTotView: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.dismiss) private var inapoi
     @State private var inteles = false
+    @State private var laApple = false
     @State private var lucreaza = false
     @State private var eroare: String?
+    private var platit: Bool { depozit.cont.stare?.poateLuaBani == true }
+    /// Facturile făcute aici se șterg și ele. Pe un cont închis nu se știa de ele până acum, deci dacă serverul nu răspunde spunem oricum.
+    private var facturi: String? {
+        guard depozit.cont.stare != nil, !depozit.cont.previzualizare else { return nil }
+        guard let f = depozit.facturare else { return "facturile făcute aici, dacă ai" }
+        return f.gata ? "facturile făcute aici, clienții și produsele. Salvează întâi PDF-urile." : nil
+    }
     private func sterge() {
-        guard !depozit.cont.previzualizare else { eroare = "Asta e doar o previzualizare."; return }
         lucreaza = true
         Task { defer { lucreaza = false }; do { try await depozit.cont.stergeCont { try depozit.stergeTot() } } catch { eroare = "Ștergerea nu s-a terminat. \(error.mesajCont)" } }
     }
@@ -451,16 +468,25 @@ struct StergeTotView: View {
                     Text(cuCont ? "Se șterg definitiv, de peste tot" : "Se șterg definitiv de pe telefon").font(.title2.weight(.heavy)).foregroundStyle(Color.scris).accessibilityAddTraits(.isHeader)
                     ce("registrul, cu \(numarat(depozit.evidenta?.registru.operatiuni.count ?? 0, "o operațiune", "operațiuni"))", "list.bullet")
                     ce("documentele și pozele atașate", "paperclip")
-                    if depozit.facturare?.gata == true { ce("facturile făcute aici, clienții și produsele. Salvează întâi PDF-urile.", "doc.text") }
+                    if let facturi { ce(facturi, "doc.text") }
                     ce("contul Oblio salvat în aplicație; facturile din Oblio nu sunt atinse", "key")
                     ce("setările și notificările", "gearshape")
-                    if let s = depozit.cont.stare { ce("contul \(s.email), iar abonamentul se oprește pe loc", "creditcard") }
+                    if let s = depozit.cont.stare { ce("contul \(s.email)" + (platit && !s.dinApple ? ", iar abonamentul se oprește pe loc" : ""), "person.crop.circle") }
                 }.padding(.vertical, 4)
             }.listRowBackground(Color.clear)
+            if platit, let s = depozit.cont.stare, s.dinApple, !s.seOpreste {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) { Text("Abonamentul de la Apple nu se oprește singur.").fontWeight(.bold); Text("Oprește-l întâi, altfel Apple ia bani și după ștergere.") }.foregroundStyle(Color.atentie).padding(.vertical, 4).accessibilityElement(children: .combine)
+                    Button("Oprește abonamentul", systemImage: "creditcard") { laApple = true }.fontWeight(.semibold).accessibilityIdentifier("opreste-apple")
+                }.listRowBackground(Color.atentiePal)
+            }
             Section {
                 VStack(alignment: .leading, spacing: 4) { Text("Actele contabile se păstrează 5 ani.").fontWeight(.bold); Text("Descarcă întâi o copie. Are registrul și setările, fără documentele atașate.") }.foregroundStyle(Color.atentie).padding(.vertical, 4)
             }.listRowBackground(Color.atentiePal)
-            Section { if let e = depozit.evidenta { LinkExport("Exportă întâi o copie", e, .copie(azi: depozit.azi)) } }.listRowBackground(Color.card)
+            Section {
+                if let e = depozit.evidenta { LinkExport("Exportă întâi o copie", e, .copie(azi: depozit.azi)) }
+                if depozit.facturare?.gata == true { NavigationLink("Salvează PDF-urile facturilor") { FacturiDeSalvat() }.accessibilityIdentifier("facturi-de-salvat") }
+            }.listRowBackground(Color.card)
             Section { Toggle("Am înțeles că nu se mai pot recupera", isOn: $inteles).tint(Color.cobalt) }.listRowBackground(Color.card)
         }
         .fondulListei().navigationTitle(cuCont ? "Șterge contul" : "Șterge toate datele").navigationBarTitleDisplayMode(.inline)
@@ -469,6 +495,8 @@ struct StergeTotView: View {
             ButonPlin("Șterge tot", "trash", fel: .rosu, merge: lucreaza) { sterge() }.disabled(!inteles)
         }
         .alerta("Nu s-a șters tot", $eroare)
+        .task { if depozit.facturare == nil { try? await depozit.iaFacturare() } }
+        .modifier(AbonamenteApple(deschis: $laApple))
     }
     private func ce(_ t: String, _ s: String) -> some View { Label { Text(t).foregroundStyle(Color.scris) } icon: { Image(systemName: s).foregroundStyle(Color.rosu) } }
 }

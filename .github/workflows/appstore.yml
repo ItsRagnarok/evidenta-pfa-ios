@@ -1,0 +1,154 @@
+name: App Store
+# Pornit doar de mână: gh workflow run appstore.yml -f ce=arhiva
+#   capturi: pozele pentru pagina din App Store, cu date inventate
+#   arhiva: probele și aplicația verificată, fără să plece nimic
+#   trimite: la fel, apoi jobul „trimite” așteaptă aprobarea omului în mediul app-store și duce aplicația la Apple
+# Secretele stau doar în mediul app-store: ASC_KEY_P8_BASE64, ASC_KEY_ID, ASC_ISSUER_ID, APPLE_TEAM_ID.
+on:
+  workflow_dispatch:
+    inputs:
+      ce: { description: "Ce facem", type: choice, options: [arhiva, trimite, capturi], default: arhiva }
+      probe: { description: "Rulează probele de iPhone. Se scot doar dacă au trecut deja pe același cod.", type: boolean, default: true }
+permissions: { contents: read }
+concurrency: { group: "app-store-${{ inputs.ce }}", cancel-in-progress: false }
+jobs:
+  probe:
+    if: inputs.ce != 'capturi' && inputs.probe
+    uses: ./.github/workflows/app.yml
+    with: { os: '["macos-26"]' }
+
+  # Fără secrete: aici rulează Homebrew și codul din repo.
+  arhiva:
+    if: inputs.ce != 'capturi'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Alege Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"; echo "$X"
+      - name: Textele și lista de date din App Store
+        run: python3 AppStore/verifica.py
+      - name: Motorul
+        run: swift test --package-path Core
+      - run: brew install xcodegen && xcodegen generate
+      - name: Versiunea și numărul
+        # Versiunea e cea din project.yml. Numărul crește la fiecare rulare și trece de 92, ultimul dat la probe.
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\} *$/\1/p' project.yml)
+          [[ "$V" =~ ^[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]] || { echo "::error::MARKETING_VERSION din project.yml e ${V}, dar trebuie ca 1.0.0"; exit 1; }
+          N=$((GITHUB_RUN_NUMBER + 100)); [ "$GITHUB_RUN_ATTEMPT" = 1 ] || N=$N.$GITHUB_RUN_ATTEMPT
+          { echo "VERSIUNE=$V"; echo "NUMAR=$N"; } >> "$GITHUB_ENV"; echo "### ȚinCont $V, build $N" >> "$GITHUB_STEP_SUMMARY"
+      - name: Arhivă nesemnată
+        run: |
+          set -o pipefail
+          xcodebuild archive -scheme EvidentaPFA -configuration Release -destination 'generic/platform=iOS' -archivePath EvidentaPFA.xcarchive CURRENT_PROJECT_VERSION="$NUMAR" CODE_SIGNING_ALLOWED=NO | grep -E 'error|warning: |\*\*' | sort -u
+      - name: Verifică ce cere Apple
+        run: |
+          set -euo pipefail
+          A=EvidentaPFA.xcarchive/Products/Applications/EvidentaPFA.app
+          python3 AppStore/arhiva.py "$A" "$VERSIUNE" "$NUMAR"
+          test "$(lipo -archs "$A/EvidentaPFA")" = arm64
+          test -d EvidentaPFA.xcarchive/dSYMs/EvidentaPFA.app.dSYM
+          # Dacă aplicația primește cândva drepturi speciale, se semnează provizoriu cu ele; altfel se pierd la export.
+          E=App/EvidentaPFA.entitlements
+          if [ -f "$E" ]; then codesign --force --sign - --entitlements "$E" --generate-entitlement-der "$A"; fi
+          tar -czf arhiva.tgz EvidentaPFA.xcarchive
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: arhiva, path: arhiva.tgz, retention-days: 3, if-no-files-found: error }
+
+  # Cu secrete, după aprobarea omului. Doar unelte Apple: fără cod din repo, fără Homebrew. Fișierul semnat nu se publică.
+  trimite:
+    if: ${{ !cancelled() && inputs.ce == 'trimite' && github.ref == 'refs/heads/main' && needs.arhiva.result == 'success' && (needs.probe.result == 'success' || needs.probe.result == 'skipped') }}
+    needs: [probe, arhiva]
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: app-store
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: arhiva }
+      - name: Alege Xcode 26
+        run: echo "DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Semnează la Apple și trimite
+        env:
+          P8: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          CHEIE: ${{ secrets.ASC_KEY_ID }}
+          EMITENT: ${{ secrets.ASC_ISSUER_ID }}
+          ECHIPA: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail; umask 077
+          for n in P8 CHEIE EMITENT ECHIPA; do [ -n "${!n}" ] || { echo "::error::În mediul app-store lipsește secretul pentru $n"; exit 1; }; done
+          K="$RUNNER_TEMP/AuthKey.p8"; J="$RUNNER_TEMP/export.log"; trap 'rm -f "$K" "$J"' EXIT
+          printf '%s' "$P8" | /usr/bin/base64 -D > "$K"; unset P8
+          grep -q 'BEGIN PRIVATE KEY' "$K" || { echo "::error::ASC_KEY_P8_BASE64 nu e fișierul .p8 în base64"; exit 1; }
+          tar -xzf arhiva.tgz
+          cat > "$RUNNER_TEMP/opt.plist" <<PL
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>teamID</key><string>$ECHIPA</string>
+          <key>uploadSymbols</key><true/>
+          <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PL
+          plutil -lint "$RUNNER_TEMP/opt.plist" > /dev/null
+          # Jurnalul are numele și echipa din certificat, iar paginile de Actions sunt publice: se arată doar erorile, fără ele.
+          if xcodebuild -exportArchive -archivePath EvidentaPFA.xcarchive -exportPath "$RUNNER_TEMP/iese" -exportOptionsPlist "$RUNNER_TEMP/opt.plist" -allowProvisioningUpdates -authenticationKeyPath "$K" -authenticationKeyID "$CHEIE" -authenticationKeyIssuerID "$EMITENT" > "$J" 2>&1; then
+            echo "Trimis. Apare în App Store Connect după ce Apple îl procesează." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            grep -E 'error:|ITMS-|Code=' "$J" | sed -E 's/"[^"]*\([A-Z0-9]{10}\)"/"***"/g; s/(Distribution|Development): [^"(]*(\([A-Z0-9]{10}\))?/\1: ***/g; s/([Tt]eam) ["“][^"”]*["”]/\1 ***/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***/g' | cut -c1-500 | sort -u || true
+            exit 1
+          fi
+
+  # Pozele din App Store, din probele de iPhone: 1206×2622 și 1320×2868. Fără secrete și cu date inventate.
+  capturi:
+    if: inputs.ce == 'capturi'
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { telefon: [iPhone 17 Pro, iPhone 17 Pro Max] } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Alege Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$X/Contents/Developer" >> "$GITHUB_ENV"; echo "$X"
+      - run: brew install xcodegen && xcodegen generate
+      - name: Telefonul
+        env: { TELEFON: "${{ matrix.telefon }}" }
+        run: |
+          set -euo pipefail
+          ID=$(xcrun simctl list devices available -j | jq -r --arg n "$TELEFON" '[.devices | to_entries | sort_by(.key)[] | select(.key | test("iOS-26-")) | .value[] | select(.name == $n)][-1].udid // empty')
+          [ -n "$ID" ] || { echo "::error::Nu există simulatorul $TELEFON"; exit 1; }
+          echo "SIM=$ID" >> "$GITHUB_ENV"; xcrun simctl bootstatus "$ID" -b
+          xcrun simctl status_bar "$ID" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD CODE_SIGN_IDENTITY=- | grep -E 'error|BUILD|\*\*' | sort -u
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Serverul de probă
+        run: |
+          (cd Server && npm ci --silent); mkdir -p site && echo proba > site/404.html
+          nohup node Site/test/local.js site 8790 > local.log 2>&1 &
+          for i in $(seq 1 40); do grep -q PORT local.log && break; sleep 1; done; cat local.log
+          echo "TEST_RUNNER_SERVER_PROBA=http://localhost:8790" >> "$GITHUB_ENV"
+      - name: Fă pozele
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath M.xcresult -only-testing:EvidentaPFAUITests/Capturi/testMagazin -only-testing:EvidentaPFAUITests/Capturi/testMagazinFactura | grep -E 'error|Test |\*\*'
+      - name: Alege-le
+        run: |
+          set -euo pipefail
+          xcrun xcresulttool export attachments --path M.xcresult --output-path toate
+          python3 AppStore/capturi.py toate magazin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "app-store-${{ matrix.telefon }}", path: magazin, retention-days: 30, if-no-files-found: error }

@@ -20,6 +20,9 @@
   - `facturare.js`, `modele.js`, `pdf.js`, `efactura.js`: un document emis nu se mai schimbă. După orice schimbare de XML, validatorul ANAF.
   - `primite.js`: facturile furnizorilor, 12 luni. Devin cheltuieli doar când omul spune că le-a plătit.
   - `anaf.js`: o factură nu pleacă de două ori; un răspuns pierdut se caută, nu se retrimite. Fără `ANAF_PORNIT`, doar administratorul vede legătura; la pornire se scoate „o deschidem treptat” din `Site/pagini.js`.
+  - `apple.js`: abonamentul din App Store. Starea se cere mereu de la Apple, nu se ia de pe telefon. Cine are și Stripe nu plătește de două ori.
+  - `recenzie.js`: conturile pentru verificarea App Store, doar cât există secretul `RECENZIE`.
+  - `migrari/`: se rulează pe bază înainte de publicarea serverului.
   - `formular.js`: formularele 301, 390 și 700, luate de la ANAF.
 - Nu scriem că suntem aprobați de ANAF și nu folosim siglele lor.
 - Numele vechi, `evidenta-pfa`, rămâne la repo, bundle id, bază și server.

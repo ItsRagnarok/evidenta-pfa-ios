@@ -50,7 +50,7 @@ import ro.evidentapfa.core.*
     Ecran("Setări", { nav.inapoi() }) {
         item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Cerneala).clickable(s != null, role = Role.Button) { nav.du(if (s?.admin == true) "admin" else "abonament") }.padding(18.dp).semantics(mergeDescendants = true) { }, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Litera(e.nume, 54.dp)
             Column(Modifier.weight(1f)) { T(e.nume, marime = 18, gros = 700, c = Color.White, rand = 1.25); T(s?.email ?: "Doar pe acest telefon", marime = 14, c = PeCerneala) }
-            if (s != null) T(if (s.admin) "Administrator" else when (d.cont.abonare) { StareAbonament.activ -> if (s.anual) "Anual" else "Lunar"; StareAbonament.proba -> "24 de ore"; else -> "Gratuit" }, Modifier.clip(RoundedCornerShape(9.dp)).background(Cobalt).padding(10.dp, 5.dp), 13, 700, Color.White) } }
+            if (s != null) T(if (s.admin) "Administrator" else when (d.cont.abonare) { StareAbonament.activ -> if (s.anual) "Anual" else "Lunar"; StareAbonament.proba -> if (s.apple) "Gratuit" else "24 de ore"; else -> "Gratuit" }, Modifier.clip(RoundedCornerShape(9.dp)).background(Cobalt).padding(10.dp, 5.dp), 13, 700, Color.White) } }
         if (s != null) cart {
             val stare = when (d.cont.sincron) {
                 Cont.Sincron.salvat -> "Toate datele sunt salvate în cont"; Cont.Sincron.seSalveaza -> "Se salvează în cont…"; Cont.Sincron.faraInternet -> "Fără internet. Se salvează când revine."
@@ -62,7 +62,7 @@ import ro.evidentapfa.core.*
         cart {
             Rand("Activitatea", "${e.profil.forma.nume}, ${if (real) "sistem real" else "normă de venit"}", ico = { Patrat(Icons.Outlined.Business) }, sageata = true) { nav.du("activitate") }
             Rand("Situația ta și salarii", listOfNotNull(if (e.salarii(d.an) > Bani.zero) "Salarii de ${e.salarii(d.an).lei} lei în ${d.an}" else null, if (e.persoana.pensionar) "pensionar" else null, if (e.persoana.elevSauStudent) "student" else null, if (e.persoana.sistemPropriuDePensii) "sistem propriu de pensii" else null).joinToString(", ").ifEmpty { "Nimic în plus" }.let(::mareLa), ico = { Patrat(Icons.Outlined.Work) }, sageata = true) { nav.du("situatie") }
-            if (s != null && !s.admin) Rand("Abonament", when (d.cont.abonare) { StareAbonament.activ -> "Activ până pe ${ziua(s.accesPana)}"; StareAbonament.proba -> "Gratuit până ${candva(s.seTaxeaza)}"; else -> "Perioada gratuită, ${ramas(s.accesPana)}" }, ico = { Patrat(Icons.Outlined.CreditCard) }, sageata = true) { nav.du("abonament") }
+            if (s != null && !s.admin) Rand("Abonament", when (d.cont.abonare) { StareAbonament.activ -> (if (s.apple) "Din App Store, activ" else "Activ") + " până pe ${ziua(s.platitPana)}"; StareAbonament.proba -> "Gratuit până ${candva(s.seTaxeaza)}"; else -> "Perioada gratuită, ${ramas(s.accesPana)}" }, ico = { Patrat(Icons.Outlined.CreditCard) }, sageata = true) { nav.du("abonament") }
         }
         cart {
             if (s != null) Rand("Dispozitive", "Unde e deschis contul tău", ico = { Patrat(Icons.Outlined.PhoneAndroid) }, sageata = true) { nav.du("dispozitive") }
@@ -197,12 +197,15 @@ private fun <T> ales(nou: T, vechi: T, acum: T) = if (nou != vechi) nou else acu
     val c = LocalContext.current
     val l = rememberLucru()
     var inteles by remember { mutableStateOf(false) }
-    val cont = d.cont.stare != null; val doc = e.registru.operatiuni.count { d.areDocument(it.id) }
+    // Pe un cont închis nu știm încă dacă are facturi făcute aici. Fără răspuns, spunem oricum.
+    LaunchedEffect(Unit) { if (d.facturare == null && d.cont.stare != null && !d.cont.previzualizare) try { d.iaFacturare() } catch (_: java.io.IOException) { } }
+    val cont = d.cont.stare != null; val apple = d.cont.stare?.apple == true; val doc = e.registru.operatiuni.count { d.areDocument(it.id) }
     Ecran(if (cont) "Șterge contul" else "Șterge toate datele", { if (!l.merge) nav.inapoi() }, jos = { Buton("Renunță", m = Modifier.weight(1f), activ = !l.merge) { nav.inapoi() }; Buton("Șterge tot", Icons.Outlined.DeleteForever, 'x', Modifier.weight(1f), inteles, l.merge) { l.fa { d.stergeTot(c) } } }) {
         item { T(if (cont) "Se șterg definitiv, de peste tot" else "Se șterg definitiv de pe telefon", Modifier.padding(4.dp, 4.dp, 4.dp, 0.dp).semantics { heading() }, 26, 850, strans = -.035, rand = 1.12) }
         item { Column(Modifier.padding(4.dp), Arrangement.spacedBy(13.dp)) { @Composable fun li(i: ImageVector, t: String) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Icon(i, null, Modifier.size(23.dp), cul.rosu); T(t, Modifier.weight(1f)) }
             li(Icons.AutoMirrored.Outlined.List, "registrul, cu ${operatiuni(e.registru.operatiuni.size)}"); li(Icons.Outlined.AttachFile, if (doc == 0) "documentele și pozele atașate" else if (doc == 1) "un document atașat" else "${cate(doc, "documente")} și poze atașate")
-            if (d.facturare?.gata == true) li(Icons.Outlined.Description, "facturile făcute aici, clienții și produsele"); li(Icons.Outlined.Settings, "setările, notificările și legătura cu Oblio"); if (cont) { li(Icons.Outlined.AccountCircle, "contul ${d.cont.stare?.email}"); if (d.cont.stare?.admin != true) li(Icons.Outlined.CreditCard, "abonamentul, care se oprește pe loc") } } }
+            if (d.facturare?.gata == true) li(Icons.Outlined.Description, "facturile făcute aici, clienții și produsele") else if (cont && d.facturare == null && !d.cont.previzualizare) li(Icons.Outlined.Description, "facturile făcute aici, dacă ai"); li(Icons.Outlined.Settings, "setările, notificările și legătura cu Oblio"); if (cont) { li(Icons.Outlined.AccountCircle, "contul ${d.cont.stare?.email}"); if (d.cont.stare?.admin != true && (!apple || d.cont.acces)) li(Icons.Outlined.CreditCard, if (apple) "accesul rămas din abonament" else "abonamentul, care se oprește pe loc") } } }
+        if (apple && d.cont.stare?.seOpreste == false) item { Atentie(AppStore.STERGERE, AppStore.STERGERE_TITLU) }
         item { Atentie("Descarcă întâi o copie" + if (d.facturare?.gata == true) " și PDF-urile facturilor. Copia nu are documentele atașate." else ". Copia nu are documentele atașate.", "Actele contabile se păstrează mai mulți ani, chiar dacă nu mai folosești aplicația.", null) }
         item { ButonLat("Descarcă o copie", Icons.Outlined.Download) { l.erori.incearca { Export.trimite(c, Export.copie(c, e, d.azi)) } } }
         item { Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).toggleable(inteles, role = Role.Checkbox) { inteles = it }.heightIn(min = 48.dp).padding(4.dp, 6.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) { Bifa(inteles, rosu = true); T("Am înțeles că nu se mai pot recupera") } }

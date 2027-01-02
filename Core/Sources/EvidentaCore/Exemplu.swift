@@ -1,6 +1,6 @@
 import Foundation
 
-/// O evidență inventată, pentru previzualizarea din administrare. Nu are nicio legătură cu un client.
+/// O evidență inventată, de văzut înainte de intrarea în cont. Nu are nicio legătură cu un client.
 public enum Exemplu {
     public static func evidenta(_ azi: Zi) -> Evidenta {
         var e = Evidenta(nume: "Ana Marin PFA", profil: Profil(forma: .pfa, regim: .real))

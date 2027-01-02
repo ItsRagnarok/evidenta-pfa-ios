@@ -1,12 +1,14 @@
-// Serverul ȚinCont: conturi, copia evidenței fiecărui client și abonamentul Stripe.
+// Serverul ȚinCont: conturi, copia evidenței fiecărui client și abonamentul, prin Stripe sau din App Store.
 // Fiecare cerere vede doar datele contului din token. Evidența stă criptată în bază, cu o cheie diferită pentru fiecare cont.
 
 import { administrare, fotografiaZilei } from "./admin.js";
 import { anaf, anafDes, anafSigilii } from "./anaf.js";
+import { apple, appleReincearca, appleViu } from "./apple.js";
 import { primiteDes, primiteVechi } from "./primite.js";
 import { facturare, TABELE } from "./facturare.js";
 import { cautaFirma } from "./firma.js";
 import { formular } from "./formular.js";
+import { puneExemplul, recenzent } from "./recenzie.js";
 import { EMAILURI, PRETURI, lei, sePoate, trimite, ziua } from "./emailuri.js";
 
 const ORA = 3600, ZI = 86400;
@@ -82,16 +84,23 @@ async function octeti(cerere, maxim) {
 // Contul
 // Cu CARD_INTAI, cele 24 de ore gratuite încep abia după ce omul alege abonamentul și pune cardul.
 const probaNoua = (env, t) => env.CARD_INTAI ? 0 : t + Number(env.PROBA_ORE) * ORA;
+/** Abonamentul din App Store trece primul: pe el noi nu îl putem opri. Doar unul de probă (TestFlight) lasă înainte unul Stripe plătit. */
+const dinApple = (c) => appleViu(c, acum()) && (c.apple_mediu === "Production" || !(c.platit_pana > acum()));
 /** nou: alege abonamentul și pune cardul; proba: gratuit, cu cardul pus; gratuit: proba veche, fără card; activ; picata: plata nu a trecut; incheiat. */
 const stareCont = (c) => {
+  if (dinApple(c)) return c.apple_stare === "trialing" ? "proba" : "activ";
   if (c.platit_pana > acum()) return c.stare === "trialing" ? "proba" : "activ";
   if (c.proba_pana > acum()) return "gratuit";
-  if (["past_due", "unpaid", "incomplete"].includes(c.stare)) return "picata";
+  if (["past_due", "unpaid", "incomplete"].includes(c.stare) || appleReincearca(c, acum())) return "picata";
   return c.proba_pana || c.proba_luata ? "incheiat" : "nou";
 };
+/** De unde e abonamentul de acum: apple, stripe sau null, când nu are. */
+const sursaCont = (c) => dinApple(c) ? "apple" : c.platit_pana > acum() ? "stripe" : appleReincearca(c, acum()) ? "apple" : ["past_due", "unpaid", "incomplete"].includes(c.stare) ? "stripe" : null;
+/** Într-o bază fără coloanele Apple, cine plătește deja rămâne deschis. */
+const platitPana = (c) => Math.max(c.platit_pana, c.apple_pana ?? 0), accesPana = (c) => Math.max(c.proba_pana, platitPana(c));
 /** Administratorul e cel cu adresa din variabila ADMIN, ținută doar în Cloudflare. Contul lui nu plătește. */
 const esteAdmin = (env, c) => !!env.ADMIN && c.email === env.ADMIN.trim().toLowerCase();
-const areAcces = (env, c) => esteAdmin(env, c) || Math.max(c.proba_pana, c.platit_pana) > acum();
+const areAcces = (env, c) => esteAdmin(env, c) || accesPana(c) > acum();
 // Intrarea cu Google
 const dinB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const dinJWT = (s) => JSON.parse(new TextDecoder().decode(dinB64(s)));
@@ -146,7 +155,7 @@ async function sesiuneNoua(env, cont, dispozitiv) {
 
 const FARA_SFARSIT = 4102444800;
 /** id: pagina îl trimite înapoi la fiecare cerere, ca o filă rămasă pe alt cont să nu poată citi sau scrie în acesta. */
-const vedere = (env, c, revizie) => esteAdmin(env, c) ? { id: c.id, email: c.email, admin: true, stare: "activ", plan: "anual", seTaxeaza: 0, accesPana: FARA_SFARSIT, proba: false, abonament: true, seOpreste: false, revizie } : ({ id: c.id, email: c.email, stare: stareCont(c), plan: c.plan ?? null, seTaxeaza: c.taxare ?? 0, accesPana: Math.max(c.proba_pana, c.platit_pana), proba: c.platit_pana <= acum(), abonament: c.platit_pana > acum(), seOpreste: !!c.se_opreste, revizie });
+const vedere = (env, c, revizie) => esteAdmin(env, c) ? { id: c.id, email: c.email, admin: true, stare: "activ", plan: "anual", seTaxeaza: 0, accesPana: FARA_SFARSIT, proba: false, abonament: true, seOpreste: false, sursa: null, revizie } : ((a, viu) => ({ id: c.id, email: c.email, stare: stareCont(c), plan: (a === "apple" ? c.apple_plan : c.plan) ?? null, seTaxeaza: (a === "apple" ? c.apple_taxare : c.taxare) ?? 0, accesPana: accesPana(c), proba: !viu, abonament: viu, seOpreste: !!(a === "apple" ? c.apple_opreste : c.se_opreste), sursa: a, revizie }))(sursaCont(c), platitPana(c) > acum());
 const revizia = async (env, id) => (await env.DB.prepare("SELECT revizie FROM evidente WHERE cont = ?").bind(id).first())?.revizie ?? 0;
 
 async function autentifica(cerere, env) {
@@ -167,7 +176,7 @@ function emailCurat(e) {
 // Emailuri
 /** Un email despre cont pleacă o singură dată pentru aceeași întâmplare. Dacă nu pleacă, restul merge mai departe. */
 async function anunta(env, catre, cheie, m) {
-  if (!sePoate(env)) return;
+  if (!sePoate(env) || recenzent(env, catre)) return;
   const k = `email:${cheie}`, nou = await env.DB.prepare("INSERT INTO limite (cheie, pana, n) VALUES (?, ?, 1) ON CONFLICT (cheie) DO NOTHING").bind(k, acum() + 60 * ZI).run();
   if (!nou.meta.changes) return;
   try { await trimite(env, catre, m); } catch (e) {
@@ -177,17 +186,18 @@ async function anunta(env, catre, cheie, m) {
 }
 
 async function trimiteCod(cerere, env) {
-  const x = await corp(cerere), email = emailCurat(x.email);
+  const x = await corp(cerere), email = emailCurat(x.email), rec = recenzent(env, email);
   await limiteaza(env, `cod-ip:${await deUnde(cerere)}`, 20, ORA);
   // Un străin care cere coduri pentru altcineva își termină limita lui, nu pe a omului. Pe zi, adresa are și un plafon al ei.
-  await limiteaza(env, `cod:${email}:${await deUnde(cerere)}`, 5, ORA); await limiteaza(env, `cod-zi:${email}`, 30, ZI);
+  await limiteaza(env, `cod:${email}:${await deUnde(cerere)}`, rec ? 20 : 5, ORA); await limiteaza(env, `cod-zi:${email}`, 30, ZI);
   // Adresele fără cont au împreună un plafon, ca nimeni să nu trimită mesaje în masă de pe domeniul nostru.
   if (!await env.DB.prepare("SELECT 1 FROM conturi WHERE email = ?").bind(email).first()) try { await limiteaza(env, "coduri-noi", 300, ORA); } catch (e) { console.error("prea multe coduri pentru adrese noi"); throw e; }
   // Fără rest la împărțire: fiecare cod e la fel de probabil.
   let n; do { n = crypto.getRandomValues(new Uint32Array(1))[0]; } while (n >= 4_294_000_000);
-  const cod = String(n % 1_000_000).padStart(6, "0");
+  const cod = rec?.cod ?? String(n % 1_000_000).padStart(6, "0");
   await env.DB.prepare("INSERT INTO coduri (email, amprenta, expira, incercari) VALUES (?1, ?2, ?3, 0) ON CONFLICT (email) DO UPDATE SET amprenta = ?2, expira = ?3, incercari = 0")
     .bind(email, await hmac(env.CHEIE_DATE, `${email}:${cod}`), acum() + 600).run();
+  if (rec) return json({ ok: true }); // conturile de recenzie au codul lor și nu primesc emailuri
   try {
     await trimite(env, email, EMAILURI.cod(email, cod, x.buton === "da"));
   } catch (e) { console.error("email", e?.code ?? e?.message); await env.DB.prepare("DELETE FROM coduri WHERE email = ?").bind(email).run(); throw new Eroare(502, "Nu am putut trimite emailul. Verifică adresa sau încearcă mai târziu."); }
@@ -199,7 +209,7 @@ async function intra(cerere, env) {
   await limiteaza(env, `intra-ip:${await deUnde(cerere)}`, 60, ORA);
   // Codurile greșite se adună și peste coduri noi: 10 pe zi din același loc, 20 pe zi de oriunde. Cine nimerește nu consumă nimic.
   const gresite = [[`gresit:${email}:${await deUnde(cerere)}`, 10], [`gresit:${email}`, 20]];
-  for (const [k, max] of gresite) if (((await env.DB.prepare("SELECT n FROM limite WHERE cheie = ? AND pana > ?").bind(k, acum()).first())?.n ?? 0) >= max) throw new Eroare(429, "Prea multe coduri greșite. Încearcă mâine sau intră cu Google.");
+  for (const [k, max] of gresite) if (((await env.DB.prepare("SELECT n FROM limite WHERE cheie = ? AND pana > ?").bind(k, acum()).first())?.n ?? 0) >= max) throw new Eroare(429, "Prea multe coduri greșite. Încearcă din nou mâine.");
   // Încercarea se numără înainte de verificare, ca mai multe cereri simultane să nu treacă de limită.
   const c = await env.DB.prepare("UPDATE coduri SET incercari = incercari + 1 WHERE email = ? AND expira > ? AND incercari < 5 RETURNING amprenta").bind(email, acum()).first();
   if (!c || !egale(c.amprenta, await hmac(env.CHEIE_DATE, `${email}:${cod}`))) { if (c) for (const [k, max] of gresite) await limiteaza(env, k, max, ZI); throw new Eroare(403, "Codul nu este bun sau a expirat. Cere altul."); }
@@ -208,7 +218,13 @@ async function intra(cerere, env) {
   const t = acum(), id = crypto.randomUUID();
   await env.DB.prepare("INSERT INTO conturi (id, email, creat, proba_pana) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING").bind(id, email, t, probaNoua(env, t)).run();
   const cont = await env.DB.prepare("SELECT * FROM conturi WHERE email = ?").bind(email).first();
+  const rec = recenzent(env, email); if (rec) { await pregatesteRecenzia(env, cont, rec); return sesiuneNoua(env, await env.DB.prepare("SELECT * FROM conturi WHERE id = ?").bind(cont.id).first(), x.dispozitiv); }
   return sesiuneNoua(env, cont, x.dispozitiv);
+}
+/** Conturile celor de la App Store: unul deschis, unul închis, amândouă cu date inventate. Se refac la intrare dacă au fost șterse. Cel deschis ține 30 de zile de la ultima intrare, ca să se închidă singur după ce scoatem codurile. */
+async function pregatesteRecenzia(env, c, rec) {
+  const t = acum(); await env.DB.prepare("UPDATE conturi SET proba_pana = ?, proba_luata = 1 WHERE id = ?").bind(rec.fel === "activ" ? t + 30 * ZI : 1, c.id).run();
+  try { await puneExemplul(env, c, { ...unelteFacturare(env, c), comprima, depozit }); } catch (e) { console.error("recenzie", e?.message); }
 }
 
 // Evidența
@@ -284,14 +300,14 @@ async function documente(cerere, env, c, id) {
   return json({ amprenta });
 }
 // Stripe
-async function stripe(env, metoda, cale, campuri = {}) {
+async function stripe(env, metoda, cale, campuri = {}, odata) {
   if (!env.STRIPE_CHEIE) throw new Eroare(503, "Plata nu este pornită încă.");
   const p = new URLSearchParams(campuri).toString();
   const r = await fetch(`https://api.stripe.com/v1/${cale}${metoda === "GET" && p ? `?${p}` : ""}`, {
-    method: metoda, headers: { Authorization: `Bearer ${env.STRIPE_CHEIE}`, "Stripe-Version": "2025-09-30.clover", "Content-Type": "application/x-www-form-urlencoded" }, body: metoda === "POST" ? p : undefined,
+    method: metoda, headers: { Authorization: `Bearer ${env.STRIPE_CHEIE}`, "Stripe-Version": "2025-09-30.clover", "Content-Type": "application/x-www-form-urlencoded", ...(odata ? { "Idempotency-Key": odata } : {}) }, body: metoda === "POST" ? p : undefined,
   });
   const x = await r.json();
-  if (!r.ok) { console.error("stripe", cale.split("/")[0], r.status, x.error?.code); throw new Eroare(502, "Stripe nu a putut răspunde acum. Încearcă mai târziu."); }
+  if (!r.ok) { console.error("stripe", cale.split("/")[0], r.status, x.error?.code); throw Object.assign(new Eroare(502, "Plata nu a putut fi verificată acum. Încearcă mai târziu."), { stripe: x.error?.code }); }
   return x;
 }
 /** Citește abonamentul din Stripe și îl scrie în cont. Întrebăm mereu Stripe, pentru că anunțurile pot veni în altă ordine. */
@@ -301,7 +317,9 @@ async function actualizeazaAbonament(env, idAbonament) {
   if (!cont) return;
   // Două pagini de plată deschise pot face două abonamente, iar una se poate termina după ștergerea contului. Cel în plus se oprește pe loc, cu banii înapoi.
   if (["active", "trialing", "past_due"].includes(s.status)) {
-    const c = await env.DB.prepare("SELECT abonament, stare FROM conturi WHERE id = ?").bind(cont).first();
+    const c = await env.DB.prepare("SELECT * FROM conturi WHERE id = ?").bind(cont).first();
+    // Pagina Stripe a rămas deschisă, iar între timp omul s-a abonat în App Store: abonamentul acela e plătit, deci cel nou de aici se întoarce.
+    if (c && c.abonament !== s.id && c.apple_mediu === "Production" && appleViu(c, acum()) && s.status !== "past_due") { await anuntaDublu(env, c, s, await inchideInPlus(env, s)); return; }
     if (!c || c.abonament && c.abonament !== s.id && ["active", "trialing"].includes(c.stare) && ["active", "trialing"].includes((await stripe(env, "GET", `subscriptions/${encodeURIComponent(c.abonament)}`)).status)) return inchideInPlus(env, s);
   }
   const rand = s.items?.data?.[0], inceput = rand?.current_period_start ?? s.current_period_start ?? 0, sfarsit = rand?.current_period_end ?? s.current_period_end ?? 0;
@@ -314,11 +332,40 @@ async function actualizeazaAbonament(env, idAbonament) {
     .bind(typeof s.customer === "string" ? s.customer : s.customer.id, s.id, s.status, pana, s.cancel_at_period_end || s.cancel_at ? 1 : 0, cont, plan, sfarsit, s.trial_end ? 1 : 0).run();
   if (scris.meta.changes) await anuntaStarea(env, cont, s, plan ?? "anual", sfarsit, prima);
 }
+/** Întâi banii, apoi închiderea: dacă Stripe cade la mijloc, la reluare abonamentul e încă deschis și terminăm de unde am rămas. */
 async function inchideInPlus(env, s) {
-  console.error("abonament în plus", s.status); await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(s.id)}`);
-  const f = typeof s.latest_invoice === "string" ? s.latest_invoice : s.latest_invoice?.id; if (!f) return;
+  console.error("abonament în plus", s.status); const intors = await intoarceUltima(env, s); await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(s.id)}`); return intors;
+}
+/** Un singur email despre abonamentul cu cardul închis de noi. Cel obișnuit de oprire, pentru aceeași perioadă, nu mai pleacă și el. */
+async function anuntaDublu(env, c, s, intors, pana) {
+  await env.DB.prepare("INSERT INTO limite (cheie, pana, n) VALUES (?, ?, 1) ON CONFLICT (cheie) DO NOTHING").bind(`email:oprit:${s.id}:${sfarsitul(s)}`, acum() + 60 * ZI).run();
+  await anunta(env, c.email, `dublu:${s.id}`, EMAILURI.dublu(intors, pana));
+}
+/** Banii ultimei facturi se întorc, iar una neplătită se anulează. Cheia face ca o reluare să nu întoarcă banii de două ori; după o zi, când Stripe o uită, spune chiar el că sunt deja întorși. */
+async function intoarceUltima(env, s) {
+  let suma = 0; const f = typeof s.latest_invoice === "string" ? s.latest_invoice : s.latest_invoice?.id; if (!f) return suma;
   const i = await stripe(env, "GET", `invoices/${encodeURIComponent(f)}`, { "expand[0]": "payments" }); if (i.status === "open") await stripe(env, "POST", `invoices/${encodeURIComponent(f)}/void`);
-  for (const y of i.payments?.data ?? []) { const q = y.payment?.payment_intent, id = typeof q === "string" ? q : q?.id; if (y.status !== "paid" || !id) continue; await stripe(env, "POST", "refunds", { payment_intent: id }); await tineIncasarea(env, `retur:${id}`, -y.amount_paid); }
+  for (const y of i.payments?.data ?? []) { const q = y.payment?.payment_intent, id = typeof q === "string" ? q : q?.id; if (y.status !== "paid" || !id) continue; try { await stripe(env, "POST", "refunds", { payment_intent: id }, `retur-${id}`); } catch (e) { if (e?.stripe !== "charge_already_refunded") throw e; } await tineIncasarea(env, `retur:${id}`, -y.amount_paid); suma += y.amount_paid; }
+  return suma;
+}
+const sfarsitul = (s) => s.items?.data?.[0]?.current_period_end ?? s.current_period_end ?? 0;
+/**
+ * Omul s-a abonat în App Store, deși avea și abonament Stripe. Pe cel Apple nu îl putem opri noi, deci oprim Stripe:
+ * în primele 14 zile se închide și banii se întorc, mai târziu doar nu se mai reînnoiește. O plată picată nu se mai încearcă.
+ */
+async function opresteStripe(env, c) {
+  if (!c.abonament || !["active", "trialing", "past_due", "unpaid", "incomplete"].includes(c.stare) || c.se_opreste && ["active", "trialing"].includes(c.stare)) return;
+  const s = await stripe(env, "GET", `subscriptions/${encodeURIComponent(c.abonament)}`), viu = ["active", "trialing"].includes(s.status), nou = s.status === "trialing" || (s.start_date ?? s.created) > acum() - 14 * ZI;
+  if (viu && !nou) { await stripe(env, "POST", `subscriptions/${encodeURIComponent(s.id)}`, { cancel_at_period_end: "true" }); await anuntaDublu(env, c, s, 0, sfarsitul(s)); }
+  else if (viu) await anuntaDublu(env, c, s, await inchideInPlus(env, s));
+  else await inchidePicat(env, s);
+  await actualizeazaAbonament(env, c.abonament);
+}
+/** O plată picată nu se mai încearcă: abonamentul se închide și factura se anulează. */
+async function inchidePicat(env, s) {
+  if (s.status !== "canceled") await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(s.id)}`);
+  const f = typeof s.latest_invoice === "string" ? s.latest_invoice : s.latest_invoice?.id;
+  if (f && (await stripe(env, "GET", `invoices/${encodeURIComponent(f)}`)).status === "open") await stripe(env, "POST", `invoices/${encodeURIComponent(f)}/void`);
 }
 /** Spune omului ce s-a schimbat la abonament. */
 async function anuntaStarea(env, cont, s, plan, sfarsit, prima) {
@@ -339,7 +386,8 @@ async function facturaPlatita(env, f) {
   await actualizeazaAbonament(env, id);
   const c = await env.DB.prepare("SELECT email, plan, taxare FROM conturi WHERE id = ? AND abonament = ?").bind(d.metadata.cont, id).first();
   if (!c) return;
-  const s = await stripe(env, "GET", `subscriptions/${encodeURIComponent(id)}`);
+  // O plată întoarsă deja (abonamentul s-a închis) nu mai primește mulțumiri.
+  const s = await stripe(env, "GET", `subscriptions/${encodeURIComponent(id)}`); if (!["active", "trialing"].includes(s.status)) return;
   await anunta(env, c.email, `platita:${f.id}`, EMAILURI.platita(c.plan ?? "anual", f.amount_paid, c.taxare, (s.start_date ?? s.created) > acum() - 14 * ZI));
 }
 /** Din oră în oră: cui i se ia curând prima plată și cui i se reînnoiește abonamentul anual peste o săptămână. */
@@ -362,8 +410,11 @@ async function incaseazaAcum(env, idAbonament) {
   // Dacă banca refuză, Stripe trece abonamentul pe „neplătit”, iar noi citim starea imediat după.
   try { await stripe(env, "POST", `invoices/${f}/finalize`, { auto_advance: "true" }); await stripe(env, "POST", `invoices/${f}/pay`); } catch (e) { if (!(e instanceof Eroare)) throw e; }
 }
+/** Abonamentul din App Store se schimbă doar la Apple. */
+function nuDinApple(c, plus = "") { if (sursaCont(c) === "apple") throw new Eroare(409, `Abonamentul tău este din App Store. Îl schimbi sau îl oprești de pe iPhone: Configurări, numele tău, Abonamente.${plus}`); }
 /** Oprește sau reia plata automată. În cele 24 de ore, oprirea înseamnă că nu se ia niciun ban. */
 async function opreste(env, c, da) {
+  nuDinApple(c);
   if (!c.abonament || c.platit_pana <= acum()) throw new Eroare(404, "Nu ai un abonament activ.");
   await stripe(env, "POST", `subscriptions/${encodeURIComponent(c.abonament)}`, { cancel_at_period_end: String(da) });
   await actualizeazaAbonament(env, c.abonament);
@@ -372,15 +423,15 @@ async function opreste(env, c, da) {
 }
 async function plata(cerere, env, c, baza) {
   if (esteAdmin(env, c)) throw new Eroare(409, "Contul de administrator nu plătește.");
+  if (dinApple(c)) throw new Eroare(409, "Ai deja un abonament activ, din App Store. Îl schimbi sau îl oprești de pe iPhone: Configurări, numele tău, Abonamente.");
+  if (sursaCont(c) === "apple") throw new Eroare(409, "Apple nu a putut lua plata abonamentului din App Store și mai încearcă. Ca să nu plătești de două ori, repară plata sau oprește abonamentul de pe iPhone: Configurări, numele tău, Abonamente.");
   if (c.platit_pana > acum()) throw new Eroare(409, "Ai deja un abonament activ.");
   const plan = (await corp(cerere)).plan === "lunar" ? "lunar" : "anual", stare = stareCont(c), proba = !!env.CARD_INTAI && stare === "nou";
   // Plata picată se înlocuiește cu una nouă: abonamentul vechi se închide, ca Stripe să nu mai ia bani și pentru el.
   if (stare === "picata" && c.abonament) {
     const v = await stripe(env, "GET", `subscriptions/${encodeURIComponent(c.abonament)}`);
     if (["active", "trialing"].includes(v.status)) { await actualizeazaAbonament(env, c.abonament); throw new Eroare(409, "Plata tocmai a trecut. Contul este deschis din nou."); }
-    if (v.status !== "canceled") await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(c.abonament)}`);
-    const f = typeof v.latest_invoice === "string" ? v.latest_invoice : v.latest_invoice?.id;
-    if (f && (await stripe(env, "GET", `invoices/${encodeURIComponent(f)}`)).status === "open") await stripe(env, "POST", `invoices/${encodeURIComponent(f)}/void`);
+    await inchidePicat(env, v);
   }
   const s = await stripe(env, "POST", "checkout/sessions", {
     mode: "subscription", locale: "ro", "line_items[0][price]": plan === "lunar" ? env.PRET_LUNAR : env.PRET_ANUAL, "line_items[0][quantity]": "1",
@@ -399,14 +450,16 @@ async function plata(cerere, env, c, baza) {
   return json({ adresa: s.url });
 }
 async function portal(env, c, baza) {
+  nuDinApple(c);
   if (!c.client_stripe) throw new Eroare(404, "Nu ai un abonament.");
   return json({ adresa: (await stripe(env, "POST", "billing_portal/sessions", { customer: c.client_stripe, return_url: `${baza}/gata`, locale: "ro", ...(env.PORTAL ? { configuration: env.PORTAL } : {}) })).url });
 }
 /** Retragerea din contract în 14 zile de la prima plată: abonamentul se oprește pe loc și banii se întorc. */
 async function retragere(env, c) {
+  nuDinApple(c, " Banii înapoi se cer de la Apple, la reportaproblem.apple.com.");
   if (!c.abonament || c.platit_pana <= acum()) throw new Eroare(404, "Nu ai un abonament activ.");
   const s = await stripe(env, "GET", `subscriptions/${encodeURIComponent(c.abonament)}`);
-  if ((s.start_date ?? s.created) < acum() - 14 * ZI) throw new Eroare(409, "Au trecut cele 14 zile. Poți opri oricând reînnoirea din Gestionează abonamentul.");
+  if ((s.start_date ?? s.created) < acum() - 14 * ZI) throw new Eroare(409, "Au trecut cele 14 zile. Poți opri oricând reînnoirea, din Abonament.");
   const plati = (await stripe(env, "GET", "charges", { customer: c.client_stripe, limit: "10", "created[gte]": String(s.start_date ?? s.created) })).data.filter((p) => p.paid && !p.refunded);
   for (const p of plati) { await stripe(env, "POST", "refunds", { charge: p.id }); await tineIncasarea(env, `retur:${p.id}`, -(p.amount - (p.amount_refunded ?? 0))); }
   if (s.status !== "canceled") await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(c.abonament)}`);
@@ -430,14 +483,19 @@ async function anuntStripe(cerere, env) {
 }
 
 async function stergeCont(env, c) {
+  // Pe cel din App Store nu îl putem opri noi. Aplicația și emailul spun asta, iar contul se șterge oricum.
+  const laApple = ["active", "trialing", "past_due"].includes(c.apple_stare) && !c.apple_opreste;
   // Întâi abonamentul: dacă nu se poate opri, contul rămâne, ca omul să nu plătească pentru ceva șters.
   // Și o plată picată trebuie oprită: Stripe ar mai încerca să ia banii.
   if (c.abonament && !["canceled", "incomplete_expired"].includes(c.stare)) await stripe(env, "DELETE", `subscriptions/${encodeURIComponent(c.abonament)}`);
   await depozit(env).stergeTot(c.id);
   await env.DB.batch([...TABELE, "istoric", "evidente", "documente", "sesiuni"].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE cont = ?`).bind(c.id)).concat(env.DB.prepare("DELETE FROM conturi WHERE id = ?").bind(c.id)));
-  if (sePoate(env)) try { await trimite(env, c.email, EMAILURI.sters(!!c.abonament)); } catch (e) { console.error("email sters", e?.message); }
+  if (sePoate(env) && !recenzent(env, c.email)) try { await trimite(env, c.email, EMAILURI.sters(!!c.abonament, laApple)); } catch (e) { console.error("email sters", e?.message); }
   return json({ ok: true });
 }
+
+const unelteApple = (env) => ({ Eroare, acum, limiteaza, opresteStripe: (c) => opresteStripe(env, c) });
+const unelteFacturare = (env, c) => ({ depozit, esteAdmin, Eroare, corp, octeti, acum, sha, hmac, cripteaza, decripteaza, limiteaza, areAcces, platitor: esteAdmin(env, c) || stareCont(c) === "activ", json });
 
 /** La întoarcerea de la Stripe citim direct abonamentul, fără să așteptăm anunțul lor. */
 async function dupaPlata(env, sesiune) {
@@ -463,12 +521,17 @@ async function raspunde(cerere, env) {
     case "POST /intra": return intra(cerere, env);
     case "POST /google": return intraGoogle(cerere, env);
     case "POST /stripe": return anuntStripe(cerere, env);
+    case "POST /apple/anunturi": await apple(env, unelteApple(env)).anunt((await corp(cerere, 100_000)).signedPayload); return json({ ok: true });
   }
   // Public: formularul gol de la ANAF, fără nimic despre cont.
   if (ruta.startsWith("GET /formular/")) { const r = await formular(u.pathname.slice(10)); if (r) return r; throw new Eroare(404, "Adresa nu există."); }
   const c = await autentifica(cerere, env);
   switch (ruta) {
-    case "GET /cont": return json(vedere(env, c, await revizia(env, c.id)));
+    case "GET /cont": return json(vedere(env, await apple(env, unelteApple(env)).laZi(c), await revizia(env, c.id)));
+    case "POST /apple": {
+      await limiteaza(env, `apple:${c.id}`, 60, ORA); await apple(env, unelteApple(env)).leaga(c, (await corp(cerere, 50_000)).jws);
+      return json(vedere(env, await env.DB.prepare("SELECT * FROM conturi WHERE id = ?").bind(c.id).first(), await revizia(env, c.id)));
+    }
     case "GET /evidenta": return json(await citesteEvidenta(env, c));
     case "PUT /evidenta": return scrieEvidenta(cerere, env, c);
     case "GET /documente": return documente(cerere, env, c, null);
@@ -487,13 +550,13 @@ async function raspunde(cerere, env) {
       await limiteaza(env, `plati:${c.id}`, 60, ORA); const p = (await stripe(env, "GET", "charges", { customer: c.client_stripe, limit: "24" })).data.filter((y) => y.paid);
       // Cardul de pe abonament, nu cel de la ultima plată: omul îl poate schimba între timp.
       let k = p[0]?.payment_method_details?.card; if (c.abonament) try { const s = await stripe(env, "GET", `subscriptions/${encodeURIComponent(c.abonament)}`, { "expand[0]": "default_payment_method", "expand[1]": "customer.invoice_settings.default_payment_method" }); k = s.default_payment_method?.card ?? s.customer?.invoice_settings?.default_payment_method?.card ?? k; } catch { /* rămâne cardul ultimei plăți */ }
-      return json({ plati: p.map((y) => ({ data: ziua(y.created), ce: y.refunded ? "Întoarsă pe card" : y.amount > 10000 ? "Abonament anual" : "Abonament lunar", suma: lei(y.amount).replace(" lei", ""), chitanta: /^https:\/\/[a-z.]*stripe\.com\//.test(y.receipt_url ?? "") ? y.receipt_url : null })), card: k ? `${k.brand === "visa" ? "Visa" : k.brand === "mastercard" ? "Mastercard" : "Card"}, se termină în ${k.last4}` : "" });
+      return json({ plati: p.map((y) => ({ data: ziua(y.created), ce: y.refunded ? "Întoarsă pe card" : y.amount > 10000 ? "Abonament anual" : "Abonament lunar", suma: lei(y.amount).replace(" lei", ""), chitanta: /^https:\/\/[a-z.]*stripe\.com\//.test(y.receipt_url ?? "") ? y.receipt_url : null })), card: k && sursaCont(c) !== "apple" ? `${k.brand === "visa" ? "Visa" : k.brand === "mastercard" ? "Mastercard" : "Card"}, se termină în ${k.last4}` : "" });
     }
     case "POST /iesire-peste-tot": return json({ iesite: (await env.DB.prepare("DELETE FROM sesiuni WHERE cont = ? AND amprenta <> ?").bind(c.id, c.sesiune).run()).meta.changes });
     case "DELETE /cont": return stergeCont(env, c);
   }
-  if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, vedere, stripe, actualizeazaAbonament, stergeCont, anunta, tineIncasarea, corp, acum, Eroare }));
-  if (/^\/(facturare|facturi|primite|spv)(\/|$)/.test(u.pathname)) return facturare(cerere, env, u, c, { depozit, esteAdmin, Eroare, corp, octeti, acum, sha, hmac, cripteaza, decripteaza, limiteaza, areAcces, platitor: esteAdmin(env, c) || stareCont(c) === "activ", json });
+  if (/^\/admin(\/|$)/.test(u.pathname) && esteAdmin(env, c)) return json(await administrare(cerere, env, ruta, u, c, { stareCont, sursaCont, vedere, stripe, actualizeazaAbonament, stergeCont, anunta, tineIncasarea, corp, acum, Eroare }));
+  if (/^\/(facturare|facturi|primite|spv)(\/|$)/.test(u.pathname)) return facturare(cerere, env, u, c, unelteFacturare(env, c));
   const d = /^\/documente\/([1-9]\d{0,8})$/.exec(u.pathname);
   if (d) return documente(cerere, env, c, Number(d[1]));
   throw new Eroare(404, "Adresa nu există.");
@@ -507,16 +570,18 @@ export default {
       return json({ eroare: "Serverul nu a putut răspunde acum. Încearcă mai târziu." }, 500);
     }
   },
-  /** Din cinci în cinci minute: facturile spre ANAF. Din oră în oră: amintirile de plată, codurile și limitele expirate, sesiunile nefolosite de 180 de zile. */
+  /** Din cinci în cinci minute: facturile spre ANAF. Din oră în oră: codurile și limitele expirate, sesiunile nefolosite de 180 de zile, amintirile de plată, apoi câteva abonamente Apple. */
   async scheduled(cand, env) {
     const k = { Eroare, acum, sha, cripteaza, decripteaza, anunta, depozit }; if (cand?.cron === "*/5 * * * *") return anafDes(env, k);
     // Facturile primite au ora lor, ca o factură trimisă care așteaptă răspuns să nu le țină pe loc.
     if (cand?.cron === "2-59/10 * * * *") return primiteDes(env, k, (id) => anaf(env, id, k));
     const t = acum();
     await env.DB.batch([env.DB.prepare("DELETE FROM coduri WHERE expira < ?").bind(t), env.DB.prepare("DELETE FROM limite WHERE pana < ?").bind(t), env.DB.prepare("DELETE FROM sesiuni WHERE folosita < ?").bind(t - 180 * ZI)]);
-    await fotografiaZilei(env, { acum, stareCont });
+    try { await fotografiaZilei(env, { acum, stareCont, sursaCont }); } catch (e) { console.error("panou", e?.message); }
     await amintiri(env);
     try { await primiteVechi(env, k); } catch (e) { console.error("primite", e?.name); }
     try { await anafSigilii(env, k); } catch (e) { console.error("anaf", e?.name); }
+    // La urmă: verificarea semnăturilor Apple cere timp de procesor, iar dacă Cloudflare oprește rularea, restul e deja făcut.
+    try { await apple(env, unelteApple(env)).dinOra(); } catch (e) { console.error("apple", e?.name); }
   },
 };

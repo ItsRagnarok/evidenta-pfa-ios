@@ -154,6 +154,6 @@ class ClientEcran(val id: String, private val schimbata: suspend () -> Unit = {}
             for (x in d.lista("actiuni").filter { !it.text("cheie").startsWith("gratuit") || d["zile"] == null }) rt(x.text("nume"), simbol = SIMBOLURI[x.text("cheie").substringBefore("-")] ?: "edit", fel = "n", sageata = true, rosu = x.text("periculos") == "true") { fa(x) } }
         platile(d); nota("Registrul și documentele lui nu se văd aici.")
     }
-    private fun Fel.platile(d: JsonObject) = cart("Plăți") { val p = d.lista("plati"); if (p.isEmpty()) t("p", "liniste", d.poate("nota") ?: "Nicio plată încă.") else e("dl", "perechi") { for (r in p) div { e("dt") { +r.text("nume"); t("small", null, r.text("detaliu")) }; t("dd", null, r.text("valoare")) } } }
+    private fun Fel.platile(d: JsonObject) = cart("Plăți") { val p = d.lista("plati"); val n = d.poate("nota"); if (p.isEmpty()) t("p", "liniste", n ?: "Nicio plată încă.") else e("dl", "perechi") { for (r in p) div { e("dt") { +r.text("nume"); t("small", null, r.text("detaliu")) }; t("dd", null, r.text("valoare")) } }; if (n != null && p.isNotEmpty()) nota(n) }
     private companion object { val SIMBOLURI = mapOf("gratuit" to "event_available", "opreste" to "pause_circle", "reia" to "refresh", "inchide" to "lock", "banii" to "undo", "deconecteaza" to "logout", "sterge" to "delete_forever") }
 }

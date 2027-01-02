@@ -7,43 +7,23 @@ public struct StareCont: Codable, Equatable, Sendable {
     public var stare: String?, plan: String?, seTaxeaza: Int64?, admin: Bool?
     /// Numărul contului. Adresa se poate repeta, după ce un cont e șters și făcut din nou; numărul nu.
     public var id: String?
+    /// Unde e făcut abonamentul: „apple” sau „stripe”. Lipsește la un server mai vechi sau fără abonament.
+    public var sursa: String?
+    public var dinApple: Bool { sursa == "apple" }
+    /// Are abonament acum, plătit sau în perioada lui gratuită.
+    public var abonat: Bool { abonare == .activ || abonare == .proba }
     public var anual: Bool { plan != "lunar" }
+    /// Data arătată la un abonament activ. La Apple e data plății următoare: accesul poate ține mai mult, din zilele date de noi.
+    public var platitPana: Int64 { if dinApple, let t = seTaxeaza, t > 0 { t } else { accesPana } }
+    /// Apple nu a putut lua plata și mai încearcă. Contul poate fi deschis între timp, din zile gratuite date de noi.
+    public var picataLaApple: Bool { dinApple && (abonare == .picata || abonare == .gratuit) }
+    /// Un abonament care încă poate lua bani.
+    public var poateLuaBani: Bool { [.activ, .proba, .picata, .deVerificat].contains(abonare) || picataLaApple }
     public var abonare: StareAbonament { .din(stare, accesPana: accesPana, abonament: abonament, acum: Int64(Date().timeIntervalSince1970)) }
 }
 
-/// Conturile clienților, pentru administrator. Textele vin gata scrise de la server.
-public struct Administrare: Decodable, Sendable {
-    public struct Cifra: Decodable, Sendable, Identifiable { public let nume: String, valoare: String, detaliu: String?; public var id: String { nume } }
-    public struct Filtru: Decodable, Sendable, Identifiable { public let cheie: String, nume: String, n: Int; public var id: String { cheie } }
-    public struct Client: Decodable, Sendable, Identifiable { public let id: String, email: String, stare: String, stareText: String, detaliu: String }
-    public struct Perioada: Decodable, Sendable, Identifiable { public let cheie: String, nume: String; public var id: String { cheie } }
-    public struct Grafic: Decodable, Sendable, Identifiable {
-        public struct Punct: Decodable, Sendable { public let nume: String, valoare: Double, text: String }
-        public let cheie: String, tip: String, titlu: String, total: String, detaliu: String, gol: String?, puncte: [Punct]
-        public var id: String { cheie }
-    }
-    public let cifre: [Cifra], filtre: [Filtru], conturi: [Client], total: Int
-    public let perioade: [Perioada]?, grafice: [Grafic]?
-    /// Ce s-a mai întâmplat: conturi noi și plăți. `fel`: b nou, v bine, a atenție. Lipsesc la un server mai vechi.
-    public struct Intamplare: Decodable, Sendable { public let id: String?, nume: String, ce: String, fel: String, cand: String }
-    public let intamplari: [Intamplare]?
-}
 /// Un telefon sau un browser conectat la cont.
 public struct Dispozitiv: Decodable, Equatable, Sendable { public let nume: String?, folosita: Int64, acesta: Bool }
-/// Plățile abonamentului și cardul, doar ce arată Stripe: ultimele patru cifre și legătura chitanței.
-public struct PlatiCont: Decodable, Sendable {
-    public struct Plata: Decodable, Sendable { public let data: String, ce: String, suma: String, chitanta: String? }
-    public let plati: [Plata], card: String
-}
-public struct ContClient: Decodable, Sendable {
-    public struct Rand: Decodable, Sendable, Identifiable { public let nume: String, valoare: String, detaliu: String?; public var id: String { nume } }
-    public struct Actiune: Decodable, Sendable, Identifiable { public let cheie: String, nume: String, intrebare: String, periculos: Bool; public var id: String { cheie } }
-    public struct Zile: Decodable, Sendable { public let acum: Int, min: Int, max: Int, text: String }
-    public let id: String, email: String, randuri: [Rand], actiuni: [Actiune], plati: [Rand], nota: String?
-    /// Zilele gratuite care se pot da acum și contul așa cum îl primește clientul. Lipsesc la un server mai vechi.
-    public let zile: Zile?, vedere: StareCont?
-}
-
 /// Serverul a refuzat cererea, cu un mesaj pentru om.
 public struct RefuzServer: LocalizedError, Sendable {
     public let cod: Int, mesaj: String, revizie: Int?
@@ -111,6 +91,8 @@ public struct EroareCont: LocalizedError, Sendable {
         public var refacut: Bool { email == proprietar }
     }
     public private(set) var strain: Strain?
+    /// Serverul a spus că în cont nu e niciun registru. Cât nu știm, nu începem altul peste el.
+    public private(set) var faraRegistru = false
 
     @ObservationIgnored private let trimite: Trimite
     @ObservationIgnored private let pastrare: PastrareCont?
@@ -120,7 +102,7 @@ public struct EroareCont: LocalizedError, Sendable {
     @ObservationIgnored private var revizieConflict = 0
     @ObservationIgnored private var curent: Task<Void, Never>?
     @ObservationIgnored private var idProprietar: String?
-    @ObservationIgnored private var inAsteptare: (token: String, cont: StareCont)?
+    @ObservationIgnored private var inAsteptare: (token: String, cont: StareCont, revizie: Int?)?
     /// Crește la intrare și la ieșire. Un răspuns cerut înainte și venit după se aruncă.
     @ObservationIgnored public private(set) var sesiune = 0
 
@@ -142,10 +124,11 @@ public struct EroareCont: LocalizedError, Sendable {
     /// Doar pe telefon, fără cont: teste și versiuni fără server.
     public static var oprit: Cont { Cont(trimite: nil, pastrare: nil, sha: { _ in "" }) }
 
-    /// Starea unui client, arătată administratorului. Contul acesta nu are cheie și nu vorbește cu serverul.
-    public static func caClientul(_ s: StareCont) -> Cont {
-        let c = Cont(trimite: { _, _, _, _, _, _ in throw EroareCont("Asta e doar o previzualizare, cu date de exemplu. Aici nu se plătește și nu se trimite nimic.") }, pastrare: nil, sha: { _ in "" })
-        c.stare = s; c.sincron = .salvat; c.previzualizare = true; return c
+    /// Aplicația cu date de exemplu, înainte de intrarea în cont. Contul acesta nu are cheie și nu vorbește cu serverul.
+    public static func exemplu(_ s: StareAbonament = .activ) -> Cont {
+        let c = Cont(trimite: { _, _, _, _, _, _ in throw EroareCont("Aici sunt doar date de exemplu. Intră în cont ca să folosești tot.") }, pastrare: nil, sha: { _ in "" })
+        c.stare = StareCont(email: "ana@exemplu.ro", accesPana: s.areAcces ? 4_102_444_800 : 0, proba: false, abonament: false, seOpreste: false, stare: s.rawValue)
+        c.sincron = .salvat; c.previzualizare = true; return c
     }
     public private(set) var previzualizare = false
 
@@ -215,42 +198,20 @@ public struct EroareCont: LocalizedError, Sendable {
     private func puneProprietar(_ c: StareCont) throws {
         try pastrare?.puneProprietar(c.email + (c.id.map { "\n" + $0 } ?? "")); proprietar = c.email; idProprietar = c.id
     }
-    /// Adresa din biletul Google. Serverul verifică biletul.
-    public nonisolated static func email(dinBilet bilet: String) -> String? {
-        struct Date: Decodable { let email: String }
-        let p = bilet.split(separator: ".", omittingEmptySubsequences: false)
-        guard p.count == 3 else { return nil }
-        var t = String(p[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        t += String(repeating: "=", count: (4 - t.count % 4) % 4)
-        return Data(base64Encoded: t).flatMap { try? JSONDecoder().decode(Date.self, from: $0).email }
-    }
-    /// Clientul Google cu care se intră din aplicație; nil cât timp intrarea cu Google nu e pornită pe server.
-    public func clientGoogle() async -> String? {
-        struct Server: Decodable { var googleAplicatie: String? }
-        let s: Server? = try? await cere("GET", "/")
-        return s?.googleAplicatie
-    }
     public func trimiteCod(_ email: String) async throws { let _: Gol = try await cere("POST", "/cod", ["email": email.trimmingCharacters(in: .whitespaces)]) }
     /// Intrarea cu codul primit pe email.
     public func intra(email: String, cod: String, dispozitiv: String, areEvidenta: Bool) async throws {
-        try await intra("/intra", email, ["email": email.trimmingCharacters(in: .whitespaces), "cod": cod, "dispozitiv": dispozitiv], areEvidenta)
-    }
-    public func intra(bilet: String, dispozitiv: String, areEvidenta: Bool) async throws {
-        guard let email = Self.email(dinBilet: bilet) else { throw EroareCont("Google nu a confirmat adresa. Încearcă din nou.") }
-        try await intra("/google", email, ["bilet": bilet, "dispozitiv": dispozitiv], areEvidenta)
-    }
-    private func intra(_ cale: String, _ email: String, _ corp: [String: String], _ areEvidenta: Bool) async throws {
-        let r: Intrare = try await cere("POST", cale, corp)
+        let r: Intrare = try await cere("POST", "/intra", ["email": email.trimmingCharacters(in: .whitespaces), "cod": cod, "dispozitiv": dispozitiv])
         // Verificarea stă aici, nu doar în ecran: registrul altui cont nu are voie să plece în contul acesta.
-        if areEvidenta, eAltul(r.cont, r.revizie) { inAsteptare = (r.token, r.cont); strain = Strain(email: r.cont.email, proprietar: proprietar ?? ""); return }
+        if areEvidenta, eAltul(r.cont, r.revizie) { inAsteptare = (r.token, r.cont, r.revizie); strain = Strain(email: r.cont.email, proprietar: proprietar ?? ""); return }
         // La reintrarea în același cont continuăm de unde am rămas. Un registru fără proprietar, făcut înainte de conturi, devine al acestui cont.
-        try primeste(r.token, r.cont, areEvidenta, deLaCapat: proprietar == nil)
+        try primeste(r.token, r.cont, r.revizie, areEvidenta, deLaCapat: proprietar == nil)
     }
-    private func primeste(_ t: String, _ c: StareCont, _ areEvidenta: Bool, deLaCapat: Bool) throws {
+    private func primeste(_ t: String, _ c: StareCont, _ revizie: Int?, _ areEvidenta: Bool, deLaCapat: Bool) throws {
         try pastrare?.puneToken(t)
         token = t; sesiune += 1
         if deLaCapat || !areEvidenta { meta = Meta(); meta.murdar = areEvidenta; documenteInCont = nil }
-        try puneProprietar(c); stare = c; tineMinte(); schimbari += 1
+        faraRegistru = revizie == 0; try puneProprietar(c); stare = c; tineMinte(); schimbari += 1
     }
     /// Omul a ales. `goleste` șterge registrul de pe telefon; fără el, registrul se pune în contul acesta, doar dacă adresa e aceeași.
     public func continuaIntrarea(goleste: (() throws -> Void)?) throws {
@@ -258,7 +219,7 @@ public struct EroareCont: LocalizedError, Sendable {
         guard goleste != nil || s.refacut else { throw EroareCont("Pe telefon sunt datele contului \(s.proprietar).") }
         try goleste?()
         inAsteptare = nil; strain = nil
-        try primeste(x.token, x.cont, goleste == nil, deLaCapat: true)
+        try primeste(x.token, x.cont, x.revizie, goleste == nil, deLaCapat: true)
     }
     public func renuntaLaIntrare() async {
         guard let x = inAsteptare else { return }
@@ -289,7 +250,7 @@ public struct EroareCont: LocalizedError, Sendable {
         do {
             let c: Vedere = try await cere("GET", "/cont")
             if eAltul(c.stare, nil) { deconecteaza(); return }
-            stare = c.stare; tineMinte()
+            faraRegistru = c.revizie == 0; stare = c.stare; tineMinte()
             if idProprietar == nil, c.stare.id != nil { try? puneProprietar(c.stare) }
             guard try await evidenta(d, c.revizie) else { sincron = .conflict; return }
             try await documente(d)
@@ -330,7 +291,7 @@ public struct EroareCont: LocalizedError, Sendable {
                 // Răspunsul se poate pierde după ce serverul a scris, iar între timp omul mai adaugă ceva: nu e o a doua variantă.
                 meta.trimisa = sha(d0); tineMinte()
                 let r: Scrisa = try await cere("PUT", "/evidenta", DeScris(baza: meta.baza, date: String(decoding: d0, as: UTF8.self)))
-                meta.baza = r.revizie; meta.trimisa = nil; meta.comuna = e.ultimulNumar
+                meta.baza = r.revizie; meta.trimisa = nil; meta.comuna = e.ultimulNumar; faraRegistru = false
             } catch let x as RefuzServer where x.cod == 409 && incercari > 0 { return try await evidenta(d, x.revizie ?? -1, incercari: incercari - 1) }
             // Dacă s-a schimbat între timp, mai pleacă o dată.
             meta.murdar = schimbari != acum && !Self.laFel(d.evidenta, e)
@@ -433,54 +394,33 @@ public struct EroareCont: LocalizedError, Sendable {
     /// Datele activității, de la ANAF.
     public func cautaFirma(_ cui: String) async throws -> FirmaGasita { try await cere("POST", "/firma", ["cui": cui]) }
 
-    // MARK: Administrarea, doar pentru adresa de administrator; serverul verifică la fiecare cerere
-    private func parametri(_ p: [(String, String)]) -> String {
-        var permise = CharacterSet.alphanumerics; permise.insert(charactersIn: "-._~")
-        return p.map { "\($0)=\($1.trimmingCharacters(in: .whitespaces).addingPercentEncoding(withAllowedCharacters: permise) ?? "")" }.joined(separator: "&")
-    }
-    public func administrare(cauta: String, stare: String, de: Int, perioada: String = "30", exemplu: Bool = false) async throws -> Administrare {
-        try await cere("GET", "/admin?" + parametri([("cauta", cauta), ("stare", stare), ("de", String(de)), ("perioada", perioada)] + (exemplu ? [("exemplu", "1")] : [])))
-    }
-    public func client(_ id: String) async throws -> ContClient { try await cere("GET", "/admin/cont?" + parametri([("id", id)])) }
-    public func administreaza(_ id: String, _ actiune: String) async throws -> String {
-        struct Mesaj: Decodable { let mesaj: String }
-        let m: Mesaj = try await cere("POST", "/admin/actiune", ["id": id, "cheie": actiune]); return m.mesaj
-    }
-
     // MARK: Abonamentul și ieșirea
-    private struct Adresa: Decodable { let adresa: String }
     private struct Gol: Decodable {}
-    private func pagina(_ cale: String, _ corp: [String: String] = [:]) async throws -> URL {
-        let r: Adresa = try await cere("POST", cale, corp)
-        guard let u = URL(string: r.adresa), u.scheme == "https" || Self.deProba(u) else { throw EroareCont("Serverul a trimis un răspuns neașteptat. Încearcă mai târziu.") }
-        return u
+    /// Cât contul era închis, registrul a rămas doar pe telefon; când se deschide, pleacă în cont.
+    private func primesteStarea(_ c: Vedere) { let inchis = !acces; faraRegistru = c.revizie == 0; stare = c.stare; tineMinte(); if inchis, acces, nesalvat { schimbari += 1 } }
+    public func improspateaza() async throws { let c: Vedere = try await cere("GET", "/cont"); primesteStarea(c) }
+    /// O cumpărare semnată de Apple. Accesul îl dă doar serverul, după ce o verifică.
+    public func trimiteApple(_ jws: String) async throws { let c: Vedere = try await cere("POST", "/apple", ["jws": jws]); primesteStarea(c) }
+    /// După ce omul a schimbat ceva la Apple. GET /cont spune ce știe serverul, iar aceeași cumpărare trimisă din nou îl pune să întrebe Apple chiar acum.
+    public func recitesteApple(_ jws: String?) async throws {
+        if let jws { do { try await trimiteApple(jws); return } catch is RefuzServer {} }
+        try await improspateaza()
     }
-    private static func deProba(_ u: URL) -> Bool {
-        #if DEBUG
-        return u.host() == "localhost"
-        #else
-        return false
-        #endif
-    }
-    /// Oprește sau reia plata automată.
-    public func opreste(_ da: Bool) async throws { let c: Vedere = try await cere("POST", da ? "/opreste" : "/reia"); stare = c.stare; tineMinte() }
-    public func adresaPlata(anual: Bool) async throws -> URL { try await pagina("/plata", ["plan": anual ? "anual" : "lunar"]) }
-    public func adresaPortal() async throws -> URL { try await pagina("/portal") }
+    /// Oprește reînnoirea unui abonament făcut în afara App Store.
+    public func opresteReinnoirea() async throws { let c: Vedere = try await cere("POST", "/opreste"); primesteStarea(c) }
     public func retrage() async throws { let _: Gol = try await cere("POST", "/retragere"); try await improspateaza() }
-    public func improspateaza() async throws { let c: Vedere = try await cere("GET", "/cont"); stare = c.stare; tineMinte() }
-    public func plati() async throws -> PlatiCont { try await cere("GET", "/plati") }
     public func dispozitive() async throws -> [Dispozitiv] { struct Lista: Decodable { let dispozitive: [Dispozitiv] }; let l: Lista = try await cere("GET", "/dispozitive"); return l.dispozitive }
     /// Scoate din cont toate celelalte telefoane și browsere. Întoarce câte erau.
     public func iesiDePeCelelalte() async throws -> Int { struct Iesite: Decodable { let iesite: Int }; let r: Iesite = try await cere("POST", "/iesire-peste-tot"); return r.iesite }
     /// Înainte de ieșire, tot ce e nou trebuie să ajungă în cont. Întoarce `false` când pe telefon rămân schimbări care nu pot ajunge acolo,
     /// fiindcă pe cont nu e abonament: atunci se iese doar dacă omul spune că le pierde.
     public func pregatesteIesirea(_ d: any RegistruLocal) async throws -> Bool {
-        if previzualizare { throw EroareCont("Asta e doar o previzualizare. Apasă Ieși, sus.") }
         await sincronizeaza(d)
         // Telefonul a fost scos din cont între timp: nu știm ce mai e acolo, deci registrul rămâne pe telefon.
         guard conectat else { throw EroareCont("Telefonul fusese deja scos din cont, deci nu s-a șters nimic de pe el. Intră din nou, ca ultimele schimbări să ajungă în cont.") }
         if nesalvat, acces { throw EroareCont("Pe telefon ai schimbări care nu au ajuns în cont. Verifică internetul și încearcă din nou.") }
-        return !nesalvat
+        // Un registru abia pornit, gol și care nu a ajuns niciodată în cont, nu e o pierdere.
+        return !nesalvat || meta.baza == 0 && d.evidenta?.registru.operatiuni.isEmpty != false
     }
     /// Întâi se golește telefonul, apoi se uită al cui era: dacă ștergerea pică, registrul rămâne al contului lui.
     public func iesi(_ goleste: () throws -> Void = {}) async throws {
@@ -505,6 +445,6 @@ public struct EroareCont: LocalizedError, Sendable {
     public func uita() throws {
         sesiune += 1
         try pastrare?.puneToken(nil); try pastrare?.puneMeta(nil); try pastrare?.puneProprietar(nil)
-        token = nil; stare = nil; meta = Meta(); conflict = nil; proprietar = nil; idProprietar = nil; documenteInCont = nil; sincron = .seSalveaza
+        token = nil; stare = nil; meta = Meta(); conflict = nil; proprietar = nil; idProprietar = nil; documenteInCont = nil; faraRegistru = false; sincron = .seSalveaza
     }
 }

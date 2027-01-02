@@ -12,7 +12,9 @@ const luniInapoi = (azi, n) => { const a = Number(azi.slice(0, 4)), l = Number(a
 const PERIOADE = { 7: "7 zile", 30: "30 de zile", 365: "12 luni" };
 const om = (n) => n === 1 ? "client" : n % 100 > 0 && n % 100 < 20 || n === 0 ? "clienți" : "de clienți";
 
-/** conturi: {creat, acum, plan, se_opreste, taxare, cuCard, a_platit, folosit}; plati: {la, suma}; zile: {zi, abonati, activi}. */
+/** Prețul din App Store vine de la Apple, cu abonamentul. La Stripe e cel din aplicație. */
+const pret = (c) => c.suma || (c.plan === "lunar" ? 2999 : 24999);
+/** conturi: {creat, acum, plan, suma, se_opreste, taxare, cuCard, a_platit, folosit}; plati: {la, suma}; zile: {zi, abonati, activi}. */
 export function panou({ conturi, plati, zile }, t, perioada, stari) {
   const p = PERIOADE[perioada] ? Number(perioada) : 30, azi = cheieZi(t), peLuni = p === 365;
   const chei = peLuni ? luniInapoi(azi, 12) : zileInapoi(azi, p), nume = peLuni ? numeLuna : numeZi, grupa = (la) => { const z = cheieZi(la); return peLuni ? z.slice(0, 7) : z; };
@@ -33,9 +35,9 @@ export function panou({ conturi, plati, zile }, t, perioada, stari) {
   return {
     perioade: Object.entries(PERIOADE).map(([cheie, nume]) => ({ cheie, nume })), perioada: String(p),
     cifre: [
-      { nume: "Venit pe lună", valoare: lei(lunar * 2999 + Math.round(anual * 24999 / 12)), detaliu: `${lunar} pe lună, ${anual} pe an. Înainte de comisioane și taxe.` },
+      { nume: "Venit pe lună", valoare: lei(Math.round(platesc.reduce((s, c) => s + (c.plan === "lunar" ? pret(c) : pret(c) / 12), 0))), detaliu: `${lunar} pe lună, ${anual} pe an. Înainte de comisioane și taxe.` },
       { nume: "Abonați", valoare: numar(abonati.length), detaliu: `din ${n} ${om(n)}` },
-      { nume: "De încasat în 7 zile", valoare: lei(urmeaza.reduce((s, c) => s + (c.plan === "lunar" ? 2999 : 24999), 0)), detaliu: urmeaza.length === 1 ? "o plată" : `${urmeaza.length} plăți` },
+      { nume: "De încasat în 7 zile", valoare: lei(urmeaza.reduce((s, c) => s + pret(c), 0)), detaliu: urmeaza.length === 1 ? "o plată" : `${urmeaza.length} plăți` },
       { nume: "Plăți picate", valoare: numar(picate), detaliu: picate ? "Contul lor e închis" : "Totul e în regulă" },
     ],
     grafice: [

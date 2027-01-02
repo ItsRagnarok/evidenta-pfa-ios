@@ -80,8 +80,18 @@ globalThis.fetch = async (a, o) => {
   return inapoi(a, o);
 };
 const mf = new Miniflare({ modules: true, script: "export default { fetch() { return new Response() } }", compatibilityDate: "2026-06-01", d1Databases: ["DB"] });
-const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, GOOGLE_APLICATIE: "1", ADMIN: "sef@gmail.com", ANAF_CLIENT: "client-proba", ANAF_SECRET: "secret-proba", ANAF_PORNIT: "1", CARD_INTAI: "1", EMAIL_PORNIT: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a" };
+const env = { DB: (await mf.getBindings()).DB, EMAIL: { send: async (m) => { email = m; } }, CHEIE_DATE: Buffer.alloc(32, 7).toString("base64"), EXPEDITOR: "cont@exemplu.ro", PROBA_ORE: "24", GOOGLE_CLIENT: CLIENT, GOOGLE_APLICATIE: "1", ADMIN: "sef@gmail.com", ANAF_CLIENT: "client-proba", ANAF_SECRET: "secret-proba", ANAF_PORNIT: "1", CARD_INTAI: "1", EMAIL_PORNIT: "1", STRIPE_CHEIE: "sk", STRIPE_ANUNTURI: "whsec", PRET_LUNAR: "price_l", PRET_ANUAL: "price_a",
+  // Conturile de recenzie ale App Store, cu coduri de probă. Cheile Apple lipsesc, deci o cumpărare trimisă de telefon rămâne neconfirmată.
+  RECENZIE: JSON.stringify([{ email: "recenzie.activ@exemplu.ro", cod: "246810", fel: "activ" }, { email: "recenzie.expirat@exemplu.ro", cod: "135790", fel: "expirat" }]) };
 for (const s of readFileSync(new URL("../../Server/schema.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").filter((x) => x.trim())) await env.DB.prepare(s).run();
+/** Abonamentul din App Store al unui cont, singurul lui, așa cum l-ar scrie serverul după ce întreabă Apple: /test/apple?email=…&stare=active&plan=lunar&zile=30&opreste=0. */
+async function dinApple(q) {
+  const stare = q.get("stare"), plan = q.get("plan") ?? "anual", zile = Number(q.get("zile") ?? 30), viu = ["active", "trialing"].includes(stare), pana = acum() + zile * 86400;
+  if (!viu && !["past_due", "canceled"].includes(stare) || !["lunar", "anual"].includes(plan) || !(zile >= 0)) return 400;
+  const r = await env.DB.prepare("UPDATE conturi SET apple_tx = COALESCE(apple_tx, ?1), apple_mediu = 'Production', apple_stare = ?2, apple_plan = ?3, apple_pana = ?4, apple_taxare = ?5, apple_opreste = ?6, apple_suma = ?7, apple_semnat = ?8, proba_pana = 0, proba_luata = 1, platit_pana = 0, stare = IIF(abonament IS NULL, stare, 'canceled') WHERE email = ?9")
+    .bind(String(Date.now()), stare, plan, viu ? pana : 0, pana, Number(q.get("opreste") === "1"), plan === "anual" ? 24999 : 2999, Date.now(), (q.get("email") ?? "").toLowerCase()).run();
+  return r.meta.changes ? 200 : 404;
+}
 const TIP = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2" };
 const ASSETS = { fetch: async (c) => {
   let p = decodeURIComponent(new URL(c.url).pathname); if (p === "/app") return Response.redirect(new URL("/app/", c.url), 308);
@@ -100,6 +110,8 @@ createServer(async (q, r) => {
     else if (u.pathname === "/test/email") a = Response.json(email);
     else if (u.pathname === "/test/trec24") { await trec24(); a = new Response("ok"); }
     else if (u.pathname === "/test/fara-card") { await env.DB.prepare("UPDATE conturi SET proba_pana = ?").bind(acum() + 86400).run(); a = new Response("ok"); }
+    else if (u.pathname === "/test/apple") { const cod = await dinApple(u.searchParams); a = new Response(cod === 200 ? "ok" : "nu", { status: cod }); }
+    else if (u.pathname === "/test/limite") { await env.DB.prepare("DELETE FROM limite").run(); a = new Response("ok"); }
     else if (u.pathname === "/test/vizite") a = new Response(String(vizite));
     else if (u.pathname === "/test/stripe") { vizite++; const s = u.searchParams.get("s"), y = sesiuni.get(s); a = new Response(`<!doctype html><meta charset="utf-8"><h1>Stripe de probă</h1><p id="ce">${y["line_items[0][price]"]} ${y["subscription_data[trial_period_days]"] ?? "fara"} ${y["custom_text[submit][message]"]}</p><a href="/test/card?s=${s}">Card bun</a> <a href="/test/card?refuza=1&s=${s}">Card fără bani</a> <a href="/gata?anulat=1">Înapoi</a>`, { headers: { "Content-Type": "text/html" } }); }
     // Pentru testele de pe telefon, unde pagina de plată se deschide în alt program: plătește ultima cerere.

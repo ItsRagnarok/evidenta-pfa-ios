@@ -168,7 +168,6 @@ struct SubiectView: View {
     let subiect: Subiect
     @Environment(\.drum) private var drum
     @Environment(\.depozit) private var depozit
-    @Environment(\.abonament) private var abonament
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -193,8 +192,8 @@ struct SubiectView: View {
     /// Butonul de jos duce unde se face lucrul explicat.
     private var actiune: ActiuneSubiect.Actiune? {
         switch subiect.id {
-        case "efactura": .init(titlu: "Vezi facturile netrimise", simbol: "doc.text") { abonament.cuAcces { drum.facturi(.emise, .netrimise) } }
-        case "factura": .init(titlu: "Vezi facturile", simbol: "doc.text") { abonament.cuAcces { drum.facturi(.emise) } }
+        case "efactura": .init(titlu: "Vezi facturile netrimise", simbol: "doc.text") { drum.facturi(.emise, .netrimise) }
+        case "factura": .init(titlu: "Vezi facturile", simbol: "doc.text") { drum.facturi(.emise) }
         case "lunar": .init(titlu: "Deschide registrul", simbol: "list.bullet") { drum.mergi(.registru) }
         case "cheltuieli", "mixt", "echipament", "numerar": .init(titlu: "Adaugă o plată", simbol: "plus") { drum.apoi { drum.foaie = .adauga(plata: true, foto: false) } }
         default: nil
@@ -225,7 +224,6 @@ struct PasiView: View {
 struct DeFacut: View {
     let evidenta: Evidenta
     @Environment(\.depozit) private var depozit
-    @Environment(\.abonament) private var abonament
     @Environment(\.drum) private var drum
     @State private var operatiune: IdOperatiune?
     @State private var verifica = false
@@ -264,10 +262,10 @@ struct DeFacut: View {
         let n = depozit.netrimise.count, urgent = f.termen.numar - azi.numar <= 2
         let cand = f.termen < azi ? "Termenul a trecut pe \(f.termen.zi) \(f.termen.numeLuna)" : "Până pe \(f.termen.zi) \(f.termen.numeLuna)"
         if n == 1 { NavigationLink { FacturaDeschisa(id: f.id) } label: { desen("Trimite \(f.document) în SPV", cand, "paperplane", urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-efactura") }
-        else { Button { abonament.cuAcces { drum.facturi(.emise, .netrimise) } } label: { desen("Trimite \(numarat(n, "o factură", "facturi")) în SPV", cand, "paperplane", urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-efactura") }
+        else { Button { drum.facturi(.emise, .netrimise) } label: { desen("Trimite \(numarat(n, "o factură", "facturi")) în SPV", cand, "paperplane", urgent) }.buttonStyle(.plain).accessibilityIdentifier("defacut-efactura") }
     }
     private func faraFactura(_ o: Operatiune, _ n: Int) -> some View {
-        Button { if n == 1 { operatiune = IdOperatiune(id: o.id) } else { abonament.cuAcces { drum.facturi(.plati) } } } label: {
+        Button { if n == 1 { operatiune = IdOperatiune(id: o.id) } else { drum.facturi(.plati) } } label: {
             desen(n == 1 ? "O plată fără factură" : "Plăți fără factură: \(n)", n == 1 ? "\(o.explicatie), \(o.suma.text) lei" : evidenta.regim(an: o.data.an) == .norma ? "Pune facturile, ca să poți dovedi plățile" : "Fără factură nu sunt cheltuieli", "doc.badge.plus", false)
         }.buttonStyle(.plain).accessibilityIdentifier("defacut-cheltuieli")
     }

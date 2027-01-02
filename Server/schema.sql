@@ -1,9 +1,13 @@
 CREATE TABLE IF NOT EXISTS conturi (
   id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, creat INTEGER NOT NULL, proba_pana INTEGER NOT NULL,
   client_stripe TEXT, abonament TEXT, stare TEXT, platit_pana INTEGER NOT NULL DEFAULT 0, se_opreste INTEGER NOT NULL DEFAULT 0, google TEXT,
-  plan TEXT, taxare INTEGER NOT NULL DEFAULT 0, proba_luata INTEGER NOT NULL DEFAULT 0, a_platit INTEGER NOT NULL DEFAULT 0
+  plan TEXT, taxare INTEGER NOT NULL DEFAULT 0, proba_luata INTEGER NOT NULL DEFAULT 0, a_platit INTEGER NOT NULL DEFAULT 0,
+  -- Abonamentul din App Store, separat de cel Stripe. Într-o bază făcută înainte, coloanele se adaugă din migrari/apple.sql.
+  apple_tx TEXT, apple_mediu TEXT, apple_stare TEXT, apple_plan TEXT, apple_pana INTEGER NOT NULL DEFAULT 0, apple_taxare INTEGER NOT NULL DEFAULT 0,
+  apple_opreste INTEGER NOT NULL DEFAULT 0, apple_suma INTEGER NOT NULL DEFAULT 0, apple_semnat INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS conturi_google ON conturi(google);
+CREATE UNIQUE INDEX IF NOT EXISTS conturi_apple ON conturi(apple_tx);
 CREATE TABLE IF NOT EXISTS coduri (email TEXT PRIMARY KEY, amprenta TEXT NOT NULL, expira INTEGER NOT NULL, incercari INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sesiuni (amprenta TEXT PRIMARY KEY, cont TEXT NOT NULL REFERENCES conturi(id) ON DELETE CASCADE, dispozitiv TEXT NOT NULL, creata INTEGER NOT NULL, folosita INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS sesiuni_cont ON sesiuni(cont);

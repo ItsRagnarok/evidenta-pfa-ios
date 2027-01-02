@@ -1,3 +1,4 @@
+#if SPV
 import SwiftUI
 import QuickLook
 import EvidentaCore
@@ -6,12 +7,10 @@ import EvidentaCore
 struct PrimitaView: View {
     let id: String
     @Environment(\.depozit) private var depozit
-    @Environment(\.abonament) private var abonament
     @Environment(\.drum) private var drum
     @State private var l = Lucru()
     @State private var f: FacturaPrimita?
     @State private var plata: Trecere?
-    @State private var oferta = false
     @State private var pdf: URL?
     @State private var original: DeTrimis?
     @State private var categorie = Categorie.servicii
@@ -41,7 +40,6 @@ struct PrimitaView: View {
         .quickLookPreview($pdf)
         .task { l.fa { try await ia() } }
         .sheet(item: $plata, onDismiss: { drum.inchisa(); l.fa { try await ia() } }) { t in AdaugaView(factura: t.factura, pdf: t.pdf, modifica: t.veche, categorie: t.categorie) }
-        .background { Color.clear.sheet(isPresented: $oferta) { OfertaView() } }
         .background { Color.clear.sheet(item: $original) { FoaieTrimitere(adresa: $0.adresa).presentationDetents([.medium, .large]) } }
     }
     private func capul(_ x: FacturaPrimita, _ trecuta: Bool) -> some View {
@@ -98,7 +96,6 @@ struct PrimitaView: View {
     }
     private func pune(_ s: String) { l.fa { f = try await depozit.cont.api("POST", "/primite/\(id)", corp: Stare(stare: s)) } }
     private func trece(_ x: FacturaPrimita, _ o: Operatiune?) {
-        guard abonament.acces else { oferta = true; return }
         l.fa {
             let b = try await depozit.cont.fisier("GET", "/primite/\(id)/pdf")
             // Într-o lună închisă registrul nu se mai schimbă; factura se poate atașa oricum.
@@ -111,3 +108,4 @@ private struct BaraPrimita: ViewModifier {
     let arata: Bool, merge: Bool, trece: () -> Void
     func body(content: Content) -> some View { if arata { content.baraJos { ButonPlin("Trece la cheltuieli", "checkmark", merge: merge, trece) } } else { content } }
 }
+#endif

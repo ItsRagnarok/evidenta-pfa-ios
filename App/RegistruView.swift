@@ -9,7 +9,6 @@ struct IdOperatiune: Identifiable { let id: Int }
 struct RegistruView: View {
     private enum Fel: Hashable { case toate, incasari, plati }
     @Environment(\.depozit) private var depozit
-    @Environment(\.abonament) private var abonament
     @Environment(\.drum) private var drum
     @State private var luna = 0          // an * 12 + luna - 1; 0 = luna curentă
     @State private var fel = Fel.toate
@@ -132,9 +131,9 @@ struct RegistruView: View {
     private func actiuni(_ e: Evidenta) -> some View {
         let gol = e.registru.cronologic(an: an, luna: l).isEmpty
         return Menu("Acțiuni", systemImage: "ellipsis") {
-            Button("Importă extrasul bancar", systemImage: "building.columns") { drum.cuAcces(abonament, .extras) }
-            Button("Importă din Oblio", systemImage: "square.and.arrow.down") { drum.cuAcces(abonament, .oblio) }
-            Button("Facturi și plăți", systemImage: "arrow.left.arrow.right") { abonament.cuAcces { drum.facturi(.plati) } }
+            Button("Importă extrasul bancar", systemImage: "building.columns") { drum.deschide(.extras) }
+            Button("Importă din Oblio", systemImage: "square.and.arrow.down") { drum.deschide(.oblio) }
+            Button("Facturi și plăți", systemImage: "arrow.left.arrow.right") { drum.facturi(.plati) }
             Button("Verifică registrul", systemImage: "checklist") { verifica = true }
             if !gol {
                 LinkExport("Registrul lunii (PDF)", e, .registruPDF(an: an, luna: l))

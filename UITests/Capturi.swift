@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import StoreKitTest
 
 @MainActor
 final class Capturi: XCTestCase {
@@ -465,15 +466,56 @@ final class Capturi: XCTestCase {
         XCTAssertTrue(v.label.contains("build"))
     }
 
-    /// Fără abonament: registrul merge, iar funcțiile Pro arată oferta.
-    func testFaraAbonament() {
-        let a = porneste("-demo", "-abonament"); fila(a, "Registru")
-        a.buttons["Acțiuni"].tap(); apare(a.buttons["Importă extrasul bancar"], 5); a.buttons["Importă extrasul bancar"].tap()
-        apare(a.staticTexts["ȚinCont Pro"], 15)
-        apare(a.buttons["Încearcă din nou"], 60); captura("Oferta")
-        XCTAssertFalse(buton(a, "Alege fișierul").exists)
-        a.buttons["Închide"].tap(); XCTAssertTrue(a.staticTexts["ȚinCont Pro"].waitForNonExistence(timeout: 5))
-        fila(a, "Facturi"); apare(el(a, "Facturile sunt în ȚinCont Pro"), 5)
+    /// Ce trebuie să se poată face pe orice ecran fără abonament: copia, ieșirea și ștergerea, plus condițiile și legăturile cerute de Apple.
+    private func ecranDeAbonament(_ a: XCUIApplication, linie: UInt = #line) {
+        apare(a.staticTexts["pentru-cine"].firstMatch, 30, "pentru cine e", linie: linie); XCTAssertTrue(a.staticTexts["pentru-cine"].label.contains("Nu pentru SRL"), line: linie); XCTAssertFalse(a.tabBars.buttons["Acasă"].exists, line: linie)
+        // Prețurile vin doar din App Store. Fără el, ecranul spune asta și se poate încerca din nou.
+        XCTAssertTrue(a.buttons["cumpara"].waitForExistence(timeout: 60) || a.buttons["Încearcă din nou"].exists, "nici ofertă, nici mesaj", line: linie)
+        for n in ["Restaurează abonamentul", "Ieși din cont", "Șterge contul"] { vad(a, a.buttons[n].firstMatch, linie: linie) }
+        for n in ["Exportă o copie a datelor", "Termeni", "Confidențialitate", "Licența Apple"] { XCTAssertTrue(el(a, n).exists, n, line: linie) }
+    }
+    /// Șterge contul de unde e omul și cere să ajungă la intrare.
+    private func stergeContul(_ a: XCUIApplication, _ buton: String = "Șterge contul", linie: UInt = #line) {
+        apasa(a, a.buttons[buton].firstMatch, linie: linie); let t = a.switches["Am înțeles că nu se mai pot recupera"].firstMatch; apare(t, 10, "ștergerea", linie: linie); la(a, t)
+        t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); a.buttons["Șterge tot"].firstMatch.tap(); apare(a.textFields["Emailul tău"], 60, "intrarea", linie: linie)
+    }
+    func testEcranAbonament() {
+        var a = porneste("-nou"); apare(el(a, "Un singur abonament, cu tot inclus."), 60); captura("Abonament-nou"); ecranDeAbonament(a); captura("Abonament-nou-jos"); stergeContul(a); captura("Intrare-dupa-stergere")
+        a = porneste("-inchis"); apare(el(a, "Contul este închis"), 60); XCTAssertTrue(el(a, "Datele tale sunt toate aici.").exists); captura("ContInchis"); ecranDeAbonament(a); captura("ContInchis-jos")
+        apasa(a, a.buttons["Ieși din cont"].firstMatch); apare(a.textFields["Emailul tău"], 30)
+    }
+
+    /// Fără cont: aplicația se vede cu date inventate, iar la ieșire nu rămâne nimic din ele.
+    func testDateDeExemplu() {
+        let a = porneste("-server", "http://localhost:9", "-curat"); apasa(a, a.buttons["Vezi cu date de exemplu"].firstMatch); let b = el(a, "Date de exemplu. Nimic nu se salvează."); apare(b, 10); apare(el(a, "îți rămân după taxe"), 10); captura("Exemplu-acasa")
+        adauga(a, "Încasare"); scrie(a, "Suma, lei", "123,45"); scrie(a, "document", "F9"); scrie(a, "explicatie", "Client Test"); a.buttons["salveaza"].tap(); fila(a, "Registru"); seVede(a, buton(a, "Client Test")); XCTAssertTrue(b.exists)
+        fila(a, "Facturi"); apare(el(a, "Fă facturile direct de aici"), 15); captura("Exemplu-facturi"); setari(a); XCTAssertFalse(a.buttons["Abonament"].exists); XCTAssertFalse(a.buttons["sterge-tot"].exists); a.buttons["Închide"].firstMatch.tap()
+        a.buttons["iesi-exemplu"].firstMatch.tap(); apare(a.textFields["Emailul tău"], 10); XCTAssertFalse(a.tabBars.buttons["Acasă"].exists)
+        apasa(a, a.buttons["Vezi cu date de exemplu"].firstMatch); fila(a, "Registru"); apare(el(a, "Studio Nord SRL"), 10); XCTAssertFalse(buton(a, "Client Test").exists, "s-a păstrat ceva din exemplu")
+    }
+
+    /// Ajutorul, contactul și paginile legale se găsesc în setări, lângă ce nu suntem.
+    func testAjutorSiContact() {
+        let a = porneste("-demo"); setari(a)
+        for n in ["Ajutor", "Scrie-ne", "Confidențialitate", "Termeni"] { vad(a, a.descendants(matching: .any)[n].firstMatch) }; captura("Setari-ajutor")
+        let v = a.staticTexts["versiune"].firstMatch; for _ in 0..<6 where !v.exists { a.swipeUp() }; XCTAssertTrue(v.label.contains("nici aprobat de ANAF"), v.label); XCTAssertFalse(el(a, "Deschide în browser").exists)
+    }
+
+    /// Aplicația de iPhone se poate instala și pe iPad. Proba merge pe amândouă: intrarea, exemplul, foaia de adăugare, documentul trimis și abonamentul.
+    func testPeIPad() {
+        var a = porneste("-server", "http://localhost:9", "-curat"); let e = a.textFields["Emailul tău"]; apare(e, 60); e.prinde(); e.typeText("ana@exemplu.ro"); XCTAssertTrue(a.buttons["Continuă cu emailul"].firstMatch.isEnabled); captura("iPad-intrare")
+        a = porneste("-demo"); apare(el(a, "Urmează"), 60); captura("iPad-acasa"); fila(a, "Adaugă"); apare(el(a, "Fotografiază un bon")); captura("iPad-adauga"); a.buttons["ce-Plată"].firstMatch.tap(); apare(a.textFields["Suma, lei"], 10); captura("iPad-plata"); a.buttons["Renunță"].firstMatch.tap()
+        for f in ["Registru", "Facturi", "Taxe"] { fila(a, f); sleep(1); captura("iPad-\(f.lowercased())") }
+        fila(a, "Registru"); a.buttons["Acțiuni"].tap(); let x = buton(a, "Exportă registrul"); if x.waitForExistence(timeout: 5) { captura("iPad-actiuni") }
+        a = porneste("-inchis"); apare(el(a, "Contul este închis"), 60); ecranDeAbonament(a); captura("iPad-abonament")
+    }
+
+    /// Pozele pentru App Store, doar cu date inventate. Numele lor le citește AppStore/capturi.py.
+    func testMagazin() {
+        var a = porneste("-demo"); apare(el(a, "Urmează"), 60); sleep(1); captura("magazin-1-acasa")
+        fila(a, "Registru"); apare(buton(a, "+6.500,00"), 5); sleep(1); captura("magazin-2-registru"); buton(a, "Petrol Vest SRL").tap(); apare(el(a, "Se scade"), 5); sleep(1); captura("magazin-6-cheltuiala"); a.buttons["Închide"].firstMatch.tap()
+        fila(a, "Taxe"); apare(el(a, "44.670,00 lei"), 5); sleep(1); captura("magazin-4-taxe"); apasa(a, a.buttons["Termene"].firstMatch); apare(a.navigationBars["Termene"], 5); sleep(1); captura("magazin-5-termene")
+        a = porneste("-demo", "-factura-pdf"); adauga(a, "Plată"); apare(a.staticTexts["curs"], 40); sleep(1); captura("magazin-3-bon")
     }
 
     /// Registrul și meniul lui trebuie să răspundă repede. XCTest așteaptă până la 2 minute o aplicație blocată,
@@ -666,18 +708,31 @@ final class Capturi: XCTestCase {
         guard let s = ProcessInfo.processInfo.environment["SERVER_PROBA"], !s.isEmpty else { throw XCTSkip("fără server de probă") }
         return s
     }
-    private func cere(_ server: String, _ metoda: String, _ cale: String, _ corp: [String: String]? = nil, _ token: String? = nil) async throws -> [String: Any] {
-        var r = URLRequest(url: URL(string: server + cale)!); r.httpMethod = metoda; r.timeoutInterval = 60; if let corp { r.httpBody = try JSONEncoder().encode(corp) }; if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+    private func cere(_ server: String, _ metoda: String, _ cale: String, _ corp: [String: Any]? = nil, _ token: String? = nil) async throws -> [String: Any] {
+        var r = URLRequest(url: URL(string: server + cale)!); r.httpMethod = metoda; r.timeoutInterval = 60; if let corp { r.httpBody = try JSONSerialization.data(withJSONObject: corp) }; if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         return try JSONSerialization.jsonObject(with: await URLSession.shared.data(for: r).0) as? [String: Any] ?? [:]
     }
-    private func bilet(_ server: String, _ e: String) async throws -> String { String(decoding: try await URLSession.shared.data(from: URL(string: "\(server)/test/bilet?email=\(e)")!).0, as: UTF8.self) }
-    private func intra(_ server: String, _ e: String) async throws -> String { let r = try await cere(server, "POST", "/api/google", ["bilet": bilet(server, e)]); return try XCTUnwrap(r["token"] as? String) }
-    /// Clientul primește zile gratuite de la administrator, ca să nu treacă prin plată. Întoarce cheia lui.
-    private func clientGratuit(_ server: String, _ e: String) async throws -> String {
-        let alLui = try await intra(server, e), sef = try await intra(server, "sef@gmail.com")
-        let gasiti = try await cere(server, "GET", "/api/admin?cauta=\(e)", nil, sef)["conturi"] as? [[String: Any]], id = try XCTUnwrap(gasiti?.first?["id"] as? String)
-        _ = try await cere(server, "POST", "/api/admin/actiune", ["id": id, "cheie": "gratuit-7"], sef); return alLui
+    /// Ce se întâmplă în afara aplicației, făcut de serverul de probă. Mac-ul din cloud e uneori foarte încărcat, deci cererea se repetă.
+    private func laServer(_ server: String, _ cale: String, linie: UInt = #line) async throws {
+        for _ in 0..<5 { if let (_, h) = try? await URLSession.shared.data(from: URL(string: server + cale)!), (h as? HTTPURLResponse)?.statusCode == 200 { return }; sleep(2) }
+        XCTFail("serverul de probă nu răspunde la \(cale)", line: linie); throw CancellationError()
     }
+    /// Abonamentul din App Store al contului, așa cum l-ar afla serverul de la Apple.
+    private func apple(_ server: String, _ email: String, _ stare: String, plan: String = "lunar", zile: Int = 30, oprit: Bool = false) async throws { try await laServer(server, "/test/apple?email=\(email)&stare=\(stare)&plan=\(plan)&zile=\(zile)&opreste=\(oprit ? 1 : 0)") }
+    private func intra(_ server: String, _ e: String) async throws -> String {
+        try await laServer(server, "/test/limite"); _ = try await cere(server, "POST", "/api/cod", ["email": e])
+        let r = try await cere(server, "POST", "/api/intra", ["email": e, "cod": codul(server, e), "dispozitiv": "Proba"]); return try XCTUnwrap(r["token"] as? String)
+    }
+    /// Un client care are acces de la început, ca să nu treacă prin abonament. Întoarce cheia lui.
+    private func clientGratuit(_ server: String, _ e: String) async throws -> String { let t = try await intra(server, e); try await laServer(server, "/test/fara-card"); return t }
+    /// Intrarea din aplicație, cu codul primit pe email.
+    private func intraInAplicatie(_ a: XCUIApplication, _ server: String, _ email: String, linie: UInt = #line) async throws {
+        try await laServer(server, "/test/limite"); let e = a.textFields["Emailul tău"]; apare(e, 60, "intrarea", linie: linie); la(a, e); e.prinde()
+        if let v = e.value as? String, !v.isEmpty, v != e.placeholderValue { e.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: v.count)) }
+        e.typeText(email); apasa(a, a.buttons["Continuă cu emailul"].firstMatch, linie: linie); let c = a.textFields["Codul din email"]; apare(c, 60, "codul", linie: linie); let bun = try await codul(server, email); c.prinde(); c.typeText(bun)
+    }
+    /// Aplicația iese și revine, deci întreabă serverul din nou.
+    private func revine(_ a: XCUIApplication) { XCUIDevice.shared.press(.home); sleep(2); a.activate() }
     private struct Mesaj: Decodable { let to: String, subject: String, text: String }
     private func codul(_ server: String, _ email: String) async throws -> String {
         let m = try JSONDecoder().decode(Mesaj.self, from: try await URLSession.shared.data(from: URL(string: server + "/test/email")!).0)
@@ -701,68 +756,41 @@ final class Capturi: XCTestCase {
         let c = a.textFields["Codul din email"]; apare(c, 30); XCTAssertTrue(el(a, email).exists); captura("Verifica")
         let bun = try await codul(server, email)
         c.prinde(); c.typeText(bun == "111111" ? "222222" : "111111"); apare(a.alerts["Nu ai intrat în cont"], 60); a.alerts.buttons["OK"].tap()
-        c.prinde(); c.typeText(bun); apare(el(a, "Azi plătești 0 lei."), 30)
+        c.prinde(); c.typeText(bun)
+        // Contul nou începe cu activitatea, nu cu plata, și se poate șterge chiar de aici.
+        apare(a.textFields["cui"], 60); XCTAssertFalse(a.buttons["cumpara"].exists); captura("PasCUI-gol"); stergeContul(a)
     }
 
     /// Registrul unui cont nu ajunge în altul: nici în contul altei adrese, nici în cel refăcut pe aceeași adresă.
     func testAltCont() async throws {
         let server = try serverul(), unic = UUID().uuidString.prefix(8).lowercased(), ana = "alt.\(unic)@gmail.com", ion = "ion.\(unic)@gmail.com"
         let cheie = try await clientGratuit(server, ana)
-        let a = porneste("-server", server, "-bilet-proba", ana, "-curat"), g = a.buttons["Continuă cu Google"]; apare(g, 60); g.tap(); dupaCUI(a, capturi: true)
+        let a = porneste("-server", server, "-curat"), titlu = "Un singur abonament, cu tot inclus."; try await intraInAplicatie(a, server, ana); dupaCUI(a, capturi: true)
         adauga(a, "Încasare"); scrie(a, "Suma, lei", "1500,50"); scrie(a, "document", "F1"); scrie(a, "explicatie", "Clientul Anei"); a.buttons["salveaza"].tap()
         setari(a); let stare = el(a, "Toate datele sunt salvate în cont"); for _ in 0..<8 where !stare.waitForExistence(timeout: 4) { a.swipeUp() }; XCTAssertTrue(stare.exists)
         // Telefonul e scos din cont de pe alt dispozitiv. Registrul rămâne pe el, dar se intră cu altă adresă.
-        _ = try await cere(server, "POST", "/api/iesire-peste-tot", [:], cheie); XCUIDevice.shared.press(.home); sleep(2); a.activate(); apare(g, 60)
-        let e = a.textFields["Emailul tău"]; la(a, e); e.prinde(); e.typeText(ion); a.buttons["Continuă cu emailul"].firstMatch.tap(); let c = a.textFields["Codul din email"]; apare(c, 30); let bun = try await codul(server, ion); c.prinde(); c.typeText(bun)
+        _ = try await cere(server, "POST", "/api/iesire-peste-tot", [:], cheie); revine(a); try await intraInAplicatie(a, server, ion)
         apare(el(a, "Intri în contul acesta?"), 60); XCTAssertTrue(el(a, ion).exists); XCTAssertTrue(el(a, ana).exists); XCTAssertFalse(a.buttons["Pune registrul în contul acesta"].exists); captura("LinkStrain")
         let alLuiIon = try await intra(server, ion), laIon = try await cere(server, "GET", "/api/evidenta", nil, alLuiIon); XCTAssertTrue(laIon["date"] is NSNull, "registrul Anei a ajuns la Ion")
-        apasa(a, a.buttons["Nu, intru cu altă adresă"].firstMatch); apare(g, 30); g.tap(); fila(a, "Registru"); apare(buton(a, "Clientul Anei"), 10)
+        apasa(a, a.buttons["Nu, intru cu altă adresă"].firstMatch); try await intraInAplicatie(a, server, ana); fila(a, "Registru"); apare(buton(a, "Clientul Anei"), 10)
         // Contul e șters și făcut din nou, cu aceeași adresă: omul alege ce se întâmplă cu registrul vechi.
-        _ = try await cere(server, "DELETE", "/api/cont", nil, cheie); let nou = try await clientGratuit(server, ana); XCUIDevice.shared.press(.home); sleep(2); a.activate(); apare(g, 60); g.tap()
+        _ = try await cere(server, "DELETE", "/api/cont", nil, cheie); let nou = try await clientGratuit(server, ana); revine(a); try await intraInAplicatie(a, server, ana)
         apare(el(a, "Contul acesta e nou"), 60); captura("LinkStrain-refacut")
         // Pe telefon e ultima copie: se spune pe față și se poate salva întâi.
         apare(buton(a, "Exportă întâi o copie"), 5); apasa(a, a.buttons["Șterge de pe telefon și intră"].firstMatch); apare(el(a, "pe telefon e ultima copie"), 5); captura("LinkStrain-ultima-copie"); a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap(); XCTAssertTrue(el(a, "pe telefon e ultima copie").waitForNonExistence(timeout: 5)); let inainte = try await cere(server, "GET", "/api/evidenta", nil, nou); XCTAssertTrue(inainte["date"] is NSNull, "registrul vechi a urcat singur")
         apasa(a, a.buttons["Pune registrul în contul acesta"].firstMatch); fila(a, "Registru"); apare(buton(a, "Clientul Anei"), 10)
         var ajuns = false; for _ in 0..<10 where !ajuns { sleep(2); let d = try await cere(server, "GET", "/api/evidenta", nil, nou); ajuns = (d["date"] as? String)?.contains("Clientul Anei") == true }; XCTAssertTrue(ajuns, "registrul ales nu a ajuns în cont")
         // Încă o dată refăcut, dar fără abonament: registrul nu are cum să urce, deci ieșirea întreabă înainte să îl șteargă.
-        _ = try await cere(server, "DELETE", "/api/cont", nil, nou); XCUIDevice.shared.press(.home); sleep(2); a.activate(); apare(g, 60); g.tap(); apare(el(a, "Contul acesta e nou"), 60); apasa(a, a.buttons["Pune registrul în contul acesta"].firstMatch)
-        apare(el(a, "Azi plătești 0 lei."), 60); apasa(a, a.buttons["Ieși din cont"].firstMatch); apare(el(a, "Pe telefon ai schimbări care nu au ajuns în cont"), 60); XCTAssertTrue(buton(a, "Exportă întâi o copie").exists); captura("IesireCuPierdere")
-        a.buttons["Rămân"].firstMatch.tap(); XCTAssertTrue(a.buttons["Rămân"].waitForNonExistence(timeout: 5)); XCTAssertTrue(el(a, "Azi plătești 0 lei.").exists)
-        apasa(a, a.buttons["Ieși din cont"].firstMatch); apare(a.buttons["Ieși și șterge"].firstMatch, 60); a.buttons["Ieși și șterge"].firstMatch.tap(); apare(g, 60); XCTAssertFalse(a.staticTexts["Contul acesta e nou"].exists)
-    }
-
-    /// Administratorul vede conturile clienților și poate lucra cu ele, fără card și fără evidența lui.
-    func testAdministrare() async throws {
-        let server = try serverul(), client = "adm.\(UUID().uuidString.prefix(8).lowercased())@gmail.com"; _ = try await intra(server, client)
-        let a = porneste("-server", server, "-bilet-proba", "sef@gmail.com", "-curat"), g = a.buttons["Continuă cu Google"]; apare(g, 60); g.tap()
-        apare(a.navigationBars["Administrare"], 30); XCTAssertTrue(el(a, "Venit pe lună").waitForExistence(timeout: 60) || a.buttons["Panou"].exists); captura("AdminPanou"); a.buttons["12 luni"].tap(); sleep(2); a.swipeUp(); sleep(1); captura("AdminPanou-jos"); a.swipeDown(); a.swipeDown()
-        a.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Clienți, '")).firstMatch.tap()
-        let c = buton(a, client); apare(c, 60); captura("AdminClienti"); c.tap()
-        func actiune(_ n: String) {
-            // Lista încarcă rândurile de jos abia când se derulează până la ele.
-            let b = a.buttons[n]; for _ in 0..<6 where !(b.exists && b.isHittable) { a.swipeUp(); sleep(1) }; b.tap()
-            let da = a.alerts.buttons[n]; apare(da); captura("AdminClient-intrebare"); da.tap(); XCTAssertTrue(a.alerts.buttons["Renunță"].waitForNonExistence(timeout: 10))
-        }
-        // Ce vede clientul acum (fără card), apoi trei zile gratuite și din nou.
-        let ca = a.buttons["Vezi ca el"], iesi = a.buttons["iesi-previzualizare"], gata = a.alerts.firstMatch
-        apare(el(a, "Stare"), 60); captura("AdminClient"); for _ in 0..<4 where !(ca.exists && ca.isHittable) { a.swipeUp(); sleep(1) }; ca.tap(); apare(iesi, 60); apare(a.buttons["Începe gratuit"]); captura("AdminClient-ca-el"); iesi.tap(); XCTAssertTrue(iesi.waitForNonExistence(timeout: 10))
-        let salveaza = a.buttons["Salvează zilele"]; for _ in 0..<4 where !(salveaza.exists && salveaza.isHittable) { a.swipeDown(); sleep(1) }
-        a.buttons["3 zile"].tap(); captura("AdminClient-zile"); salveaza.tap(); apare(gata, 60); XCTAssertTrue(gata.label.hasPrefix("Acces gratuit până pe"), gata.label); gata.buttons["OK"].tap()
-        for _ in 0..<4 where !(ca.exists && ca.isHittable) { a.swipeUp(); sleep(1) }; ca.tap(); apare(iesi, 60); apare(a.tabBars.buttons["Acasă"], 60)
-        // În primele zile din ianuarie exemplul nu are încă nimic, deci se vede prima zi.
-        XCTAssertTrue(el(a, "după taxe").waitForExistence(timeout: 10) || el(a, "Bine ai venit").exists); captura("AdminClient-ca-el-gratuit"); iesi.tap(); XCTAssertTrue(iesi.waitForNonExistence(timeout: 10))
-        actiune("Șterge contul"); apare(gata, 60); XCTAssertEqual(gata.label, "Contul este șters."); gata.buttons["OK"].tap()
-        apare(a.navigationBars["Administrare"], 60); XCTAssertTrue(c.waitForNonExistence(timeout: 60))
-        // Fără niciun client, panoul se poate vedea cu date de exemplu.
-        for _ in 0..<3 { a.swipeDown() }; a.buttons["Panou"].tap(); let x = a.buttons["Vezi cu date de exemplu"]
-        if x.waitForExistence(timeout: 5) { x.tap(); apare(a.buttons["Arată datele mele"], 60); sleep(2); captura("AdminPanou-exemplu"); a.swipeUp(); sleep(1); captura("AdminPanou-exemplu-jos"); for _ in 0..<3 { a.swipeDown() }; a.buttons["Arată datele mele"].tap(); apare(x, 60) }
-        let e = a.buttons["Fac și evidența mea"]; for _ in 0..<8 where !(e.exists && e.isHittable) { a.swipeUp() }; e.tap(); apare(a.textFields["cui"])
+        _ = try await cere(server, "DELETE", "/api/cont", nil, nou); revine(a); try await intraInAplicatie(a, server, ana); apare(el(a, "Contul acesta e nou"), 60); apasa(a, a.buttons["Pune registrul în contul acesta"].firstMatch)
+        apare(el(a, titlu), 60); apasa(a, a.buttons["Ieși din cont"].firstMatch); apare(el(a, "Pe telefon ai schimbări care nu au ajuns în cont"), 60); XCTAssertTrue(buton(a, "Exportă întâi o copie").exists); captura("IesireCuPierdere")
+        a.buttons["Rămân"].firstMatch.tap(); XCTAssertTrue(a.buttons["Rămân"].waitForNonExistence(timeout: 5)); XCTAssertTrue(el(a, titlu).exists)
+        apasa(a, a.buttons["Ieși din cont"].firstMatch); apare(a.buttons["Ieși și șterge"].firstMatch, 60); a.buttons["Ieși și șterge"].firstMatch.tap(); apare(a.textFields["Emailul tău"], 60); XCTAssertFalse(a.staticTexts["Contul acesta e nou"].exists)
     }
 
     /// Facturarea, de la setări la storno, cu serverul adevărat pornit lângă simulator.
     func testFacturare() async throws {
         let server = try serverul(), client = "fact.\(UUID().uuidString.prefix(8).lowercased())@gmail.com", alLui = try await clientGratuit(server, client)
-        let a = porneste("-server", server, "-bilet-proba", client, "-curat", "-extras-demo")
+        let a = porneste("-server", server, "-curat", "-extras-demo")
         struct Oprit: Error {}
         /// Într-un test async, o verificare picată nu oprește singură testul.
         func cer(_ b: Bool, _ m: String = "") throws { if !b { XCTFail(m); captura("oprit"); throw Oprit() } }
@@ -776,13 +804,18 @@ final class Capturi: XCTestCase {
         /// Emite și confirmă în foaia care întreabă; factura se deschide singură.
         func emite(_ numar: String) throws { try apas("emite"); try astept("Emiți factura \(numar)?"); captura("Confirma"); try apas("confirma-emiterea"); try cer(a.navigationBars["Factură \(numar)"].waitForExistence(timeout: 60), "nu s-a deschis \(numar)") }
 
-        let g = a.buttons["Continuă cu Google"]; try cer(g.waitForExistence(timeout: 30)); g.tap(); dupaCUI(a)
+        try await intraInAplicatie(a, server, client); dupaCUI(a)
         fila(a, "Facturi"); try astept("Fă facturile direct de aici", 60); captura("Facturi-inceput")
         try apas("Pornește facturarea"); try astept("Numele de pe factură"); let oras = a.textFields["Localitatea"]; try cer(oras.waitForExistence(timeout: 30)); la(a, oras); try cer(oras.value as? String == "Oradea", "localitatea"); pune("Pornește de la numărul", "14")
         let st = a.switches["Țin și stocul"].firstMatch; la(a, st); st.switches.firstMatch.exists ? st.switches.firstMatch.tap() : st.tap(); try apas("Gata, pot factura"); try astept("Nicio factură încă", 60)
         // Ce se pune o dată: modelul, SPV, seriile, clienții
         try apas("Setările facturilor"); try astept("Pentru facturi"); captura("Facturare"); try apas("Cum arată factura"); try apas("Modern"); sleep(4); captura("Model"); try apas("Salvează"); try cer(a.navigationBars["Pentru facturi"].waitForExistence(timeout: 60)); try astept("Modern")
-        try apas("SPV, e-Factura"); try astept("O faci o dată, de pe calculator"); captura("SPV"); inapoi(); try apas("Datele tale și seriile"); try astept("Numele de pe factură"); la(a, el(a, "Urmează TC 0014")); try astept("Urmează TC 0014"); captura("SetariFacturi"); try apas("Renunță"); try cer(a.navigationBars["Pentru facturi"].waitForExistence(timeout: 30)); inapoi()
+        #if SPV
+        try apas("SPV, e-Factura"); try astept("O faci o dată, de pe calculator"); captura("SPV"); inapoi()
+        #else
+        try cer(!el(a, "SPV, e-Factura").exists, "legătura cu SPV nu e în aplicația din App Store"); _ = alLui
+        #endif
+        try apas("Datele tale și seriile"); try astept("Numele de pe factură"); la(a, el(a, "Urmează TC 0014")); try astept("Urmează TC 0014"); captura("SetariFacturi"); try apas("Renunță"); try cer(a.navigationBars["Pentru facturi"].waitForExistence(timeout: 30)); inapoi()
         // Factura după CUI, văzută înainte cum o primește clientul
         try apas("Factură nouă"); try clientul()
         // Un rând început nu se pierde fără întrebare.
@@ -796,15 +829,21 @@ final class Capturi: XCTestCase {
         // Numerar, cu chitanță; apoi în registru
         try apas("Trece încasarea"); try astept("A plătit?"); try apas("Numerar"); try astept("TCC 0001"); captura("Incaseaza"); try apas("trece"); try cer(a.navigationBars["A plătit?"].waitForNonExistence(timeout: 30), "foaia nu s-a închis"); let ch = el(a, "Chitanța TCC 0001"); _ = ch.waitForExistence(timeout: 30); la(a, ch); try cer(ch.exists, "chitanța"); captura("Factura-incasata"); a.navigationBars.buttons["Gata"].tap()
         try cer(a.buttons["doc-TC 0014"].firstMatch.waitForExistence(timeout: 60) || el(a, "TC 0014").exists); try cer(buton(a, "TC 0014").label.contains("Încasată"), "eticheta din listă"); captura("Facturi")
+        #if SPV
         // Contul se leagă la ANAF-ul de probă, cum ar face omul din browser. De aici, facturile pleacă singure și vin cele de la furnizori.
         let legare = try await cere(server, "POST", "/api/spv/leaga", nil, alLui), adresa = try XCTUnwrap(legare["adresa"] as? String), stare = URLComponents(string: adresa)?.queryItems?.first { $0.name == "state" }?.value ?? ""
         _ = try await cere(server, "POST", "/api/spv/gata", ["cod": "x", "stare": stare], alLui)
+        #endif
         // Încă una, stornată
         try apas("Factură nouă"); try cer(a.buttons["client-EXEMPLU SRL"].waitForExistence(timeout: 60)); a.buttons["client-EXEMPLU SRL"].tap(); try apas("Adaugă un rând"); try apas("produs-Creare site"); try apas("Gata"); try emite("TC 0015"); try apas("Stornează factura"); try da("Stornează"); try cer(a.navigationBars["Storno TC 0016"].waitForExistence(timeout: 60)); captura("Factura-storno"); a.navigationBars.buttons["Gata"].tap()
-        // Una de la furnizor, trecută la cheltuieli cu datele și PDF-ul ei
         func parte(_ n: String) throws { let b = a.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", n)).firstMatch; try cer(b.waitForExistence(timeout: 30), n); for _ in 0..<6 where !b.isHittable { a.swipeDown(velocity: .slow) }; b.tap() }
+        #if SPV
+        // Una de la furnizor, trecută la cheltuieli cu datele și PDF-ul ei
         try parte("Primite"); sleep(1); try apas("Caută acum în SPV"); try astept("Curent Nord SA", 60); captura("Primite"); try parte("Plăți"); try astept("De plătit"); captura("FacturiPlati"); try parte("Primite"); let pr = a.buttons["primita-CN 88"].firstMatch; try cer(pr.waitForExistence(timeout: 60)); la(a, pr); pr.tap(); try astept("184,37 lei"); captura("Primita"); try apas("Trece la cheltuieli")
         let nr = a.textFields["document"]; try cer(nr.waitForExistence(timeout: 60)); try cer(nr.value as? String == "CN 88", "numărul facturii"); try astept("Document atașat"); captura("Adauga-din-factura"); try apas("salveaza"); try astept("Trece încă o plată", 60); inapoi()
+        #else
+        try cer(!a.buttons["Primite"].exists, "facturile primite nu sunt în aplicația din App Store")
+        #endif
         // Clienții și produsele
         try parte("Emise"); try apas("Setările facturilor"); try apas("Clienți"); try astept("EXEMPLU SRL", 60); captura("Clienti"); buton(a, "EXEMPLU SRL").tap(); try astept("Facturat"); captura("Client"); inapoi(); _ = a.navigationBars["Clienți"].waitForExistence(timeout: 10); inapoi(); try apas("Produse și servicii"); try astept("Creare site", 60); captura("Produse"); buton(a, "Creare site").tap(); try cer(a.navigationBars["Creare site"].waitForExistence(timeout: 30)); captura("Produs"); inapoi(); _ = buton(a, "Creare site").waitForExistence(timeout: 10); inapoi(); inapoi()
         // Banii intrați din extras fără factură: factura se face din ei, rămâne plătită, iar încasarea îi ia numărul
@@ -818,74 +857,86 @@ final class Capturi: XCTestCase {
             if vad() { return true }
             a.buttons["Luna precedentă"].tap(); sleep(1); let b = vad(); let inainte = a.buttons["Luna următoare"]; for _ in 0..<3 where !inainte.isHittable { a.swipeDown() }; inainte.tap(); sleep(1); return b
         }
-        try cer(inRegistru("CN 88"), "cheltuiala din factura primită"); try cer(inRegistru("TC 0014"), "încasarea facturii"); try cer(inRegistru("TC 0017"), "încasarea din bancă nu a luat numărul facturii"); try cer(!inRegistru("TC 0015"), "factura stornată e în registru")
+        #if SPV
+        try cer(inRegistru("CN 88"), "cheltuiala din factura primită")
+        #endif
+        try cer(inRegistru("TC 0014"), "încasarea facturii"); try cer(inRegistru("TC 0017"), "încasarea din bancă nu a luat numărul facturii"); try cer(!inRegistru("TC 0015"), "factura stornată e în registru")
     }
 
-    /// Contul, cu serverul adevărat pornit lângă simulator: intrare, salvare, telefon golit, datele revin, ștergerea contului.
-    func testCont() throws {
-        let server = try serverul(), email = "iphone.\(UUID().uuidString.prefix(8).lowercased())@gmail.com"
-        func deschide() -> XCUIApplication {
-            let a = porneste("-server", server, "-bilet-proba", email, "-curat")
-            apare(a.buttons["Continuă cu Google"], 60); return a
+    /// Cumpărarea, cu abonamentele de probă din Xcode. Serverul de probă nu e legat la Apple, deci nu confirmă: contul trebuie să rămână închis și omul să nu fie pus să plătească din nou.
+    func testCumparare() async throws {
+        let server = try serverul(), email = "cumpar.\(UUID().uuidString.prefix(8).lowercased())@exemplu.ro"
+        let magazin = try SKTestSession(configurationFileNamed: "Abonamente"); magazin.resetToDefaultState(); magazin.disableDialogs = true; magazin.clearTransactions(); defer { magazin.clearTransactions() }
+        let a = porneste("-server", server, "-curat"); try await intraInAplicatie(a, server, email); dupaCUI(a); apare(el(a, "Un singur abonament, cu tot inclus."), 60)
+        let b = a.buttons["cumpara"].firstMatch; guard b.waitForExistence(timeout: 60) else { captura("Cumparare-fara-magazin"); ecranDeAbonament(a); throw XCTSkip("App Store de probă nu a dat abonamentele aplicației") }
+        // Suma întreagă e pe fiecare plan; condițiile spun cât e gratuit și cât se plătește după.
+        let an = a.buttons["plan-ro.evidentapfa.pro.anual"].firstMatch, luna = a.buttons["plan-ro.evidentapfa.pro.lunar"].firstMatch, c = a.staticTexts["conditii"].firstMatch
+        vad(a, an); XCTAssertTrue(an.label.contains("249,99"), an.label); XCTAssertTrue(luna.label.contains("29,99"), luna.label); XCTAssertTrue(c.label.hasPrefix("Gratuit 3 zile, apoi"), c.label); captura("Cumparare")
+        apasa(a, luna); XCTAssertTrue(c.label.contains("29,99"), c.label); XCTAssertTrue(c.label.contains("pe lună. Se reînnoiește singur."), c.label)
+        apasa(a, b); let m = a.staticTexts["mesaj-plata"].firstMatch, q = a.alerts["Nu a mers"]; for _ in 0..<60 where !m.exists && !q.exists { sleep(1) }; captura("Cumparare-neconfirmata"); XCTAssertTrue(m.exists || q.exists, "nu spune nimic după plată"); if q.exists { q.buttons["OK"].tap() }
+        XCTAssertFalse(a.tabBars.buttons["Acasă"].exists, "s-a deschis fără confirmarea serverului")
+        // Apple îi spune serverului pe altă cale; la revenire contul e deschis, cu activitatea pusă înainte de plată.
+        try await apple(server, email, "trialing", zile: 3); revine(a); apare(a.tabBars.buttons["Acasă"], 60); setari(a); XCTAssertTrue(buton(a, "Marin Ana PFA").exists || el(a, "Marin Ana PFA").exists); captura("Cumparare-deschis")
+    }
+
+    /// Contul se poate șterge și de pe ecranul abonamentului, și când e închis, fără nicio plată.
+    func testStergereFaraAbonament() async throws {
+        let server = try serverul(), email = "sterg.\(UUID().uuidString.prefix(8).lowercased())@exemplu.ro"
+        var a = porneste("-server", server, "-curat"); try await intraInAplicatie(a, server, email); dupaCUI(a); apare(el(a, "Un singur abonament, cu tot inclus."), 60); ecranDeAbonament(a); stergeContul(a)
+        try await intraInAplicatie(a, server, email); dupaCUI(a); apare(el(a, "Un singur abonament, cu tot inclus."), 60); try await apple(server, email, "canceled", zile: 0); revine(a); apare(el(a, "Contul este închis"), 60); captura("ContInchis-cu-cont"); ecranDeAbonament(a); stergeContul(a)
+        // Cu facturi emise: pe contul închis se văd și se salvează, iar ștergerea spune că se pierd.
+        try await intraInAplicatie(a, server, email); dupaCUI(a); apare(el(a, "Un singur abonament, cu tot inclus."), 60); let cheie = try await clientGratuit(server, email)
+        _ = try await cere(server, "PUT", "/api/facturare", ["emitent": ["denumire": "Ana Marin PFA", "cui": "12345674", "regCom": "F2024000001057", "adresa": "Str. Exemplu 1", "oras": "Oradea", "judet": "BH"], "model": "modern", "mentiuni": "", "scadentaZile": 14], cheie); _ = try await cere(server, "PUT", "/api/facturare/serie", ["serie": "AM", "tip": "factura", "urmator": 7, "cifre": 4, "implicita": true], cheie)
+        let f = try await cere(server, "POST", "/api/facturi", ["tip": "factura", "client": ["nume": "Casa Lină SRL", "adresa": "Str. Exemplu 2", "oras": "Oradea", "judet": "BH"], "linii": [["nume": "Pagină de prezentare", "um": "buc", "cant": 1000, "pret": 750_000]], "cheie": UUID().uuidString.lowercased()], cheie); XCTAssertNotNil(f["id"], "\(f)")
+        try await apple(server, email, "canceled", zile: 0); a.terminate(); a = porneste("-server", server); apare(el(a, "Contul este închis"), 60); apasa(a, a.buttons["Facturile emise"].firstMatch); let d = a.buttons["salveaza-AM 0007"].firstMatch; apare(d, 30); captura("ContInchis-facturi"); a.buttons["Închide"].firstMatch.tap()
+        apasa(a, a.buttons["Șterge contul"].firstMatch); apare(el(a, "facturile făcute aici, clienții și produsele. Salvează întâi PDF-urile."), 15); vad(a, a.buttons["facturi-de-salvat"].firstMatch); captura("Sterge-cu-facturi")
+    }
+
+    /// Factura, pentru pozele din App Store: cont și client inventate, făcute direct pe server.
+    func testMagazinFactura() async throws {
+        let server = try serverul(), email = "magazin.\(UUID().uuidString.prefix(8).lowercased())@exemplu.ro", cheie = try await clientGratuit(server, email)
+        _ = try await cere(server, "PUT", "/api/facturare", ["emitent": ["denumire": "Ana Marin PFA", "cui": "12345674", "regCom": "F2024000001057", "adresa": "Str. Exemplu 1", "oras": "Oradea", "judet": "BH"], "model": "modern", "mentiuni": "", "scadentaZile": 14], cheie)
+        _ = try await cere(server, "PUT", "/api/facturare/serie", ["serie": "AM", "tip": "factura", "urmator": 41, "cifre": 4, "implicita": true], cheie)
+        let z = DateFormatter(); z.calendar = Calendar(identifier: .gregorian); z.timeZone = TimeZone(identifier: "Europe/Bucharest"); z.dateFormat = "yyyy-MM-dd"; let azi = z.string(from: Date()), scadenta = z.string(from: Date().addingTimeInterval(14 * 86_400))
+        for (i, x) in [("Casa Lină SRL", "Pagină de prezentare", 750_000), ("Atelier Brad SRL", "Consultanță tehnică", 540_000), ("Studio Nord SRL", "Aplicație de programări", 980_000)].enumerated() {
+            let f = try await cere(server, "POST", "/api/facturi", ["tip": "factura", "emisa": azi, "scadenta": scadenta, "client": ["nume": x.0, "adresa": "Str. Exemplu \(i + 2)", "oras": "Oradea", "judet": "BH"], "linii": [["nume": x.1, "um": "buc", "cant": 1000, "pret": x.2]], "cheie": UUID().uuidString.lowercased()], cheie); XCTAssertNotNil(f["id"], "\(f)")
         }
-        var a = deschide(); captura("Intrare-google"); a.buttons["Continuă cu Google"].tap()
-        // Întâi cardul: fără el nu se trece mai departe. Pagina de plată se deschide peste aplicație, iar serverul de probă plătește în locul omului.
-        // Mac-ul din cloud e uneori foarte încărcat, deci cererea se repetă până răspunde serverul de probă.
-        func cere(_ cale: String) {
-            final class Raspuns: @unchecked Sendable { var bun = false }
-            let raspuns = Raspuns()
-            for _ in 0..<6 where !raspuns.bun {
-                let e = XCTestExpectation(description: cale); var r = URLRequest(url: URL(string: server + cale)!); r.timeoutInterval = 25
-                let t = URLSession.shared.dataTask(with: r) { _, h, _ in raspuns.bun = (h as? HTTPURLResponse)?.statusCode == 200; e.fulfill() }
-                t.resume(); _ = XCTWaiter.wait(for: [e], timeout: 30)
-            }
-            XCTAssertTrue(raspuns.bun, "serverul de probă nu răspunde la \(cale)")
-        }
-        /// De câte ori a cerut aplicația pagina de plată. Serverul știe sigur, ecranul acoperit nu.
-        func vizite() -> Int { (try? String(contentsOf: URL(string: server + "/test/vizite")!, encoding: .utf8)).flatMap { Int($0) } ?? -1 }
-        func plateste(_ a: XCUIApplication, _ buton: String, refuza: Bool = false) {
-            let b = a.buttons[buton]; apare(b, 60); for _ in 0..<3 where !b.isHittable { a.swipeUp() }; let inainte = vizite(); b.tap()
-            // Pagina acoperă ecranul fără să se plece din aplicație, iar după plată se închide singură.
-            for _ in 0..<40 where vizite() == inainte { sleep(1) }
-            XCTAssertGreaterThan(vizite(), inainte, "pagina de plată nu s-a deschis"); sleep(4); captura("Card-plata")
-            XCTAssertEqual(a.state, .runningForeground); XCTAssertNotEqual(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").state, .runningForeground, "a plecat în Safari")
-            cere("/test/ultim" + (refuza ? "?refuza=1" : ""))
-        }
-        apare(el(a, "Azi plătești 0 lei."), 60); XCTAssertFalse(a.textFields["cui"].exists); captura("Card"); a.buttons["plan-luna"].tap(); XCTAssertTrue(el(a, "29,99 lei").exists)
-        plateste(a, "Începe gratuit", refuza: true)
+        let a = porneste("-server", server, "-curat"); try await intraInAplicatie(a, server, email); dupaCUI(a); fila(a, "Facturi"); let d = a.buttons["doc-AM 0043"].firstMatch; apare(d, 60); sleep(1); captura("magazin-7-facturi"); d.tap(); apare(el(a, "9.800,00"), 60); sleep(1); captura("magazin-8-factura")
+    }
+
+    /// Contul, cu serverul adevărat pornit lângă simulator: intrare, activitatea, abonamentul Apple, telefon golit, datele revin, ștergerea contului.
+    func testCont() async throws {
+        let server = try serverul(), email = "iphone.\(UUID().uuidString.prefix(8).lowercased())@exemplu.ro", titlu = "Un singur abonament, cu tot inclus."
+        var a = porneste("-server", server, "-curat"); try await intraInAplicatie(a, server, email)
+        // Cui nu i se potrivește află înainte de orice preț.
+        let u = a.textFields["cui"]; apare(u, 60); XCTAssertFalse(a.buttons["cumpara"].exists); for _ in 0..<5 { u.tap(); if a.keyboards.firstMatch.waitForExistence(timeout: 5) { break } }; u.typeText("10000008"); a.buttons["Caută"].tap()
+        apare(el(a, "nu pentru SRL"), 60); XCTAssertFalse(a.buttons["Da, e activitatea mea"].isEnabled); XCTAssertFalse(a.buttons["Completez singur"].exists); captura("PasCUI-srl"); a.buttons["Alt CUI"].tap(); u.prinde(); u.typeText("12345674"); a.buttons["Caută"].tap()
         // CUI-ul aduce singur datele; apoi completarea de mână, cum fac cei fără CUI la îndemână.
-        let u = a.textFields["cui"]; apare(u, 60); for _ in 0..<5 { u.tap(); if a.keyboards.firstMatch.waitForExistence(timeout: 5) { break } }; u.typeText("10000008"); a.buttons["Caută"].tap()
-        apare(el(a, "nu pentru SRL"), 60); XCTAssertTrue(buton(a, "Oprește abonamentul").exists); captura("PasCUI-srl"); a.buttons["Alt CUI"].tap(); u.prinde(); u.typeText("12345674"); a.buttons["Caută"].tap()
         apare(el(a, "Marin Ana PFA"), 60); captura("PasCUI-gasit"); a.buttons["Completez singur"].tap()
         let n = a.textFields["nume"]; apare(n, 60); XCTAssertEqual(n.value as? String, "Marin Ana PFA"); n.prinde(); n.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "Cabinet Test"); a.buttons["Continuă"].tap()
         apasa(a, buton(a, "Cabinet individual")); a.buttons["Continuă"].tap(); apare(el(a, "doar în sistem real"), 5); a.buttons["Începe"].tap()
-        apare(a.buttons["anunt-abonament"]); captura("AcasaGoala-cu-cont")
+        // Activitatea rămâne pe telefon și după repornire, până se deschide contul.
+        apare(el(a, titlu), 60); a.terminate(); a = porneste("-server", server); apare(el(a, titlu), 60); XCTAssertFalse(a.textFields["cui"].exists); XCTAssertFalse(a.tabBars.buttons["Acasă"].exists)
+        try await apple(server, email, "trialing", zile: 3); revine(a); apare(a.tabBars.buttons["Acasă"], 60); apare(a.buttons["anunt-abonament"], 30); captura("AcasaGoala-cu-cont")
         adauga(a, "Încasare"); scrie(a, "Suma, lei", "1500,50"); scrie(a, "document", "F1"); scrie(a, "explicatie", "Client din cont"); a.buttons["salveaza"].tap()
-        // Setările: contul e salvat, abonamentul se vede, iar telefonul acesta e singurul conectat.
+        // Setările: contul e salvat, abonamentul se vede, iar telefonul acesta e conectat.
         setari(a); captura("Setari-cu-cont"); func inapoi() { a.navigationBars.buttons.firstMatch.tap(); apare(a.navigationBars["Setări"], 10) }
         a.buttons["Dispozitive"].firstMatch.tap(); apare(el(a, "Telefonul acesta"), 30); XCTAssertTrue(el(a, "aici").exists); captura("Dispozitive"); inapoi()
-        a.buttons["Abonament"].firstMatch.tap(); let plata = a.buttons["Oprește, nu vreau să plătesc"]; for _ in 0..<4 where !plata.waitForExistence(timeout: 5) { a.swipeUp() }; XCTAssertTrue(el(a, "După aceea se plătesc 29,99 lei").exists || el(a, "gratuit până").exists); XCTAssertTrue(plata.exists)
-        XCTAssertFalse(plata.waitForNonExistence(timeout: 3), "ecranul de abonament s-a închis singur"); captura("Abonament")
-        // Pe o pagină scurtă, tragerea în jos ar închide foaia: se derulează doar dacă partea de sus nu se vede.
-        let sus = el(a, "După aceea se plătesc 29,99 lei"); if !sus.exists { a.swipeDown(velocity: .slow) }; XCTAssertTrue(sus.waitForExistence(timeout: 5)); inapoi()
+        a.buttons["Abonament"].firstMatch.tap(); let laApple = a.buttons["abonamente-apple"].firstMatch; apare(laApple, 30); XCTAssertTrue(el(a, "gratuit până").exists); XCTAssertFalse(laApple.waitForNonExistence(timeout: 3), "ecranul de abonament s-a închis singur"); captura("Abonament"); inapoi()
         let salvat = el(a, "Toate datele sunt salvate în cont"); for _ in 0..<8 where !salvat.waitForExistence(timeout: 4) { a.swipeUp() }; XCTAssertTrue(salvat.exists)
         // Ieșirea golește telefonul; la intrare, datele revin din cont.
-        apasa(a, a.buttons["Ieși din cont"].firstMatch)
-        apare(a.buttons["Ieși"], 5); captura("Setari-iesire"); a.buttons["Ieși"].tap(); apare(a.buttons["Continuă cu Google"], 60)
-        a.buttons["Continuă cu Google"].tap(); fila(a, "Registru"); apare(buton(a, "Client din cont"))
+        apasa(a, a.buttons["Ieși din cont"].firstMatch); apare(a.buttons["Ieși"], 5); captura("Setari-iesire"); a.buttons["Ieși"].tap(); try await intraInAplicatie(a, server, email); fila(a, "Registru"); apare(buton(a, "Client din cont"), 30)
 
-        // Trec cele 24 de ore și cardul e refuzat: contul se închide, iar după plată se redeschide cu tot ce avea.
-        cere("/test/trec24"); XCUIDevice.shared.press(.home); sleep(1); a.activate()
-        apare(el(a, "Plata de 29,99 lei nu a trecut"), 60); XCTAssertFalse(a.tabBars.buttons["Registru"].exists); XCTAssertFalse(el(a, "Client din cont").exists); captura("ContInchis")
-        plateste(a, "Plătește 29,99 lei pe lună"); fila(a, "Registru"); apare(buton(a, "Client din cont"))
+        // Plata nu trece: contul se închide, iar după ce Apple o ia se redeschide cu tot ce avea.
+        try await apple(server, email, "past_due", zile: 0); revine(a); apare(el(a, "Plata nu a trecut"), 60); XCTAssertTrue(a.buttons["Repară plata la Apple"].exists); XCTAssertFalse(a.tabBars.buttons["Registru"].exists); XCTAssertFalse(el(a, "Client din cont").exists); captura("ContInchis-plata-picata")
+        try await apple(server, email, "active"); apasa(a, a.buttons["Verifică din nou"].firstMatch); fila(a, "Registru"); apare(buton(a, "Client din cont"), 30)
         fila(a, "Acasă"); setari(a); a.buttons["Abonament"].firstMatch.tap(); apare(el(a, "Abonament lunar, activ"), 30); captura("Abonament-activ"); inapoi(); a.buttons["Închide"].firstMatch.tap()
 
         // Telefon golit, ca după o reinstalare: după intrare, totul revine din cont.
-        a.terminate(); a = deschide(); a.buttons["Continuă cu Google"].tap()
-        fila(a, "Registru"); apare(buton(a, "Client din cont")); captura("Registru-revenit")
-        fila(a, "Acasă"); setari(a); apasa(a, a.buttons["sterge-tot"].firstMatch); let t = a.switches["Am înțeles că nu se mai pot recupera"]; apare(t, 5); la(a, t); XCTAssertTrue(el(a, email).exists); captura("StergeCont-cu-cont")
-        t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); a.buttons["Șterge tot"].tap()
-        apare(a.buttons["Continuă cu Google"], 30)
+        a.terminate(); a = porneste("-server", server, "-curat"); try await intraInAplicatie(a, server, email); fila(a, "Registru"); apare(buton(a, "Client din cont"), 30); captura("Registru-revenit")
+        // Abonamentul Apple nu îl putem opri noi, deci ștergerea o spune înainte.
+        fila(a, "Acasă"); setari(a); apasa(a, a.buttons["sterge-tot"].firstMatch); apare(el(a, "Abonamentul de la Apple nu se oprește singur."), 10); XCTAssertTrue(a.buttons["opreste-apple"].exists); XCTAssertTrue(el(a, email).exists); captura("StergeCont-cu-cont")
+        let t = a.switches["Am înțeles că nu se mai pot recupera"]; la(a, t); t.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); a.buttons["Șterge tot"].tap(); apare(a.textFields["Emailul tău"], 30)
     }
 }
 

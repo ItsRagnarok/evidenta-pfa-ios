@@ -19,7 +19,12 @@ class Refuz(val cod: Int, m: String, /** Ce a mai spus serverul, pe lângă mesa
 val Throwable.nesigur get() = this is FaraRaspuns || this is Refuz && cod >= 500
 val Throwable.mesaj get() = if (this is EroareCuMesaj || this is Refuz || this is EroareRegistru || this is EroareExtras) message!! else "Ceva nu a mers. Încearcă din nou."
 
-data class StareCont(val email: String, val accesPana: Long, val abonament: Boolean, val seOpreste: Boolean, val stare: String?, val anual: Boolean, val seTaxeaza: Long, val admin: Boolean = false, val id: String? = null)
+data class StareCont(val email: String, val accesPana: Long, val abonament: Boolean, val seOpreste: Boolean, val stare: String?, val anual: Boolean, val seTaxeaza: Long, val admin: Boolean = false, val id: String? = null, /** De unde e abonamentul: „apple”, „stripe” sau null. */ val sursa: String? = null) {
+    /** Abonamentul e la Apple: butoanele de card, de oprire și chitanțele nu au ce căuta. */
+    val apple get() = AppStore.tine(sursa, stare)
+    /** Data arătată la un abonament activ. */
+    val platitPana get() = AppStore.pana(apple, seTaxeaza, accesPana)
+}
 fun acum() = (kotlin.js.Date.now() / 1000).toLong()
 
 /** Vorbește cu serverul prin adresa site-ului. Cheia contului stă într-un cookie pe care pagina nu îl poate citi. */
@@ -115,7 +120,7 @@ object S {
 
     fun iesit() { Cautare.uita(); Citiri.uita(); amprente = emptyMap(); salvata = null; dinPrimita = null; bon = null; felNou = null; pentruClient = null; tipNou = null; pentruIncasare = null; cont = null; evidenta = null; revizie = 0; documente = emptySet(); uitaOblio(); proprii = null; netrimiseAici = emptyList(); facturare = null; dialog = null; mesaj = null; an = azi.an; deseneaza() }
 
-    fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true, c["id"]?.jsonPrimitive?.contentOrNull); if (!previzualizare) anuntaFilele() }
+    fun pune(c: JsonObject) { cont = StareCont(c.text("email"), c.text("accesPana").toLong(), c.text("abonament") == "true", c.text("seOpreste") == "true", c["stare"]?.jsonPrimitive?.contentOrNull, c["plan"]?.jsonPrimitive?.contentOrNull != "lunar", c["seTaxeaza"]?.jsonPrimitive?.longOrNull ?: 0, c["admin"]?.jsonPrimitive?.booleanOrNull == true, c["id"]?.jsonPrimitive?.contentOrNull, c["sursa"]?.jsonPrimitive?.contentOrNull).let { if (it.apple && it.seTaxeaza == 0L) it.copy(seTaxeaza = it.accesPana) else it }; if (!previzualizare) anuntaFilele() }
     /** Ia contul și, dacă s-a schimbat pe alt dispozitiv, evidența nouă. */
     suspend fun improspateaza() {
         if (previzualizare) return

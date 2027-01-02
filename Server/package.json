@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/server.test.js test/facturare.test.js test/anaf.test.js test/primite.test.js test/formular.test.js"
+    "test": "node --test test/server.test.js test/facturare.test.js test/anaf.test.js test/primite.test.js test/formular.test.js test/apple.test.js"
   },
   "devDependencies": {
     "miniflare": "^4.20260730.0"

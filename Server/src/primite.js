@@ -98,7 +98,7 @@ export function primite(env, id, k, a) {
 export async function primiteDes(env, k, legatura) {
   if (!env.ANAF_CLIENT || !env.ANAF_SECRET) return; const t = k.acum(), admin = (env.ADMIN ?? "-").trim().toLowerCase();
   // Cele rămase la jumătate (primite_pana mai vechi decât primite_la) se reiau la următoarea tură, nu peste șase ore.
-  const r = await env.DB.prepare("SELECT a.cont FROM anaf a JOIN conturi c ON c.id = a.cont WHERE a.stare = 'bun' AND a.primite_la < CASE WHEN a.primite_pana < a.primite_la THEN ?1 ELSE ?2 END AND (?3 IS NULL OR c.email = ?3) AND (c.email = ?4 OR MAX(c.platit_pana, c.proba_pana) > ?5) ORDER BY a.primite_la LIMIT 1").bind(t - 500, t - 6 * 3600, env.ANAF_PORNIT ? null : admin, admin, t - 30 * ZI).first(); if (!r) return;
+  const r = await env.DB.prepare("SELECT a.cont FROM anaf a JOIN conturi c ON c.id = a.cont WHERE a.stare = 'bun' AND a.primite_la < CASE WHEN a.primite_pana < a.primite_la THEN ?1 ELSE ?2 END AND (?3 IS NULL OR c.email = ?3) AND (c.email = ?4 OR MAX(c.platit_pana, c.proba_pana, c.apple_pana) > ?5) ORDER BY a.primite_la LIMIT 1").bind(t - 500, t - 6 * 3600, env.ANAF_PORNIT ? null : admin, admin, t - 30 * ZI).first(); if (!r) return;
   // Semnul se pune întâi: dacă ANAF nu răspunde, ceilalți nu așteaptă după contul acesta.
   await env.DB.prepare("UPDATE anaf SET primite_la = ? WHERE cont = ?").bind(t, r.cont).run(); try { await primite(env, r.cont, k, legatura(r.cont)).adu(); } catch (e) { console.error("primite", e?.cod ?? e?.name); }
 }

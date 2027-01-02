@@ -85,12 +85,12 @@ class MeniuSetariEcran : Ecran() {
     override val titlu = "Setări"; override val inapoi = "acasa"
     override fun Fel.continut() {
         val e = S.evidenta!!; val s = S.cont!!; val a = S.abonare; val p = e.persoana
-        e("a", "eu3", "href" to if (s.admin) "#/admin" else "#/abonament") { t("span", "bulina", e.nume.trim().take(1).uppercase()); div { t("b", null, e.nume); t("small", null, s.email) }; et(if (s.admin) "Administrator" else if (a == StareAbonament.proba) "24h gratuit" else if (a == StareAbonament.activ) (if (s.anual) "Anual" else "Lunar") else "Gratuit", "p3") }
+        e("a", "eu3", "href" to if (s.admin) "#/admin" else "#/abonament") { t("span", "bulina", e.nume.trim().take(1).uppercase()); div { t("b", null, e.nume); t("small", null, s.email) }; et(if (s.admin) "Administrator" else if (a == StareAbonament.proba) (if (s.apple) "Gratuit" else "24h gratuit") else if (a == StareAbonament.activ) (if (s.anual) "Anual" else "Lunar") else "Gratuit", "p3") }
         cart {
             if (s.admin) rt("Administrare", "Conturile, abonamentele și plățile clienților", href = "admin", simbol = "shield", sageata = true)
             rt("Activitatea", "${e.profil.forma.nume}, ${if (e.regim(S.azi.an) == Regim.real) "sistem real" else "normă de venit"}", href = "activitate", simbol = "business", sageata = true)
             rt("Situația ta și salarii", listOfNotNull(if (e.angajari.isNotEmpty() || e.salarii(S.an) > Bani.zero) "Angajat" else null, if (p.pensionar) "Pensionar" else null, if (p.elevSauStudent) "Elev sau student" else null).joinToString(", ").ifEmpty { "Contează la CAS și CASS" }, href = "situatie", simbol = "work", sageata = true)
-            if (!s.admin) rt("Abonament", if (a == StareAbonament.activ) "Activ până pe ${ziua(s.accesPana)}" else if (a == StareAbonament.proba) "Gratuit până ${candva(s.seTaxeaza)}" else "Perioada gratuită, ${ramas(s.accesPana)}", href = "abonament", simbol = "credit_card", sageata = true)
+            if (!s.admin) rt("Abonament", if (a == StareAbonament.activ) (if (s.apple) "Din App Store, activ" else "Activ") + " până pe ${ziua(s.platitPana)}" else if (a == StareAbonament.proba) "Gratuit până ${candva(s.seTaxeaza)}" else "Perioada gratuită, ${ramas(s.accesPana)}", href = "abonament", simbol = "credit_card", sageata = true)
         }
         cart { rt("Dispozitive", "Unde ești conectat", href = "dispozitive", simbol = "phone_android", sageata = true); rt("Descarcă pentru Android", "Același cont, aceleași date", href = "/descarca", simbol = "download", sageata = true) }
         cart("Tema") { segmente(Tema.ACUM, listOf("" to "Automată", "luminoasa" to "Luminoasă", "intunecata" to "Întunecată"), "Tema") { Tema.alege(it) } }

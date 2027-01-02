@@ -153,7 +153,6 @@ struct ClientFacturaView: View {
     var facturi: [DocumentFactura] = []
     @Environment(\.depozit) private var depozit
     @Environment(\.drum) private var drum
-    @Environment(\.abonament) private var abonament
     @Environment(\.dismiss) private var inapoi
     @State private var l = Lucru()
     @State private var sterge = false
@@ -162,7 +161,7 @@ struct ClientFacturaView: View {
         Form {
             if !facturi.isEmpty { bani }
             Group {
-                if !nou { Section { Button { drum.facturaNoua(depozit, abonament, PornireFactura(client: client)) } label: { Rand("Factură nouă pentru el", "Cu datele de aici", simbol: "doc.badge.plus", sageata: true) }.buttonStyle(.plain) } }
+                if !nou { Section { Button { drum.facturaNoua(depozit, PornireFactura(client: client)) } label: { Rand("Factură nouă pentru el", "Cu datele de aici", simbol: "doc.badge.plus", sageata: true) }.buttonStyle(.plain) } }
                 Section {
                     Pereche {
                         CampRand("CUI", $client.cui, .asciiCapable)

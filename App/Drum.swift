@@ -21,12 +21,12 @@ struct PornireFactura {
     var dinBanca: Operatiune?
 }
 enum Foaie: Identifiable {
-    case plus, adauga(plata: Bool, foto: Bool), document(Data), extras, oblio, cautare, setari, facturaOblio
+    case plus, adauga(plata: Bool, foto: Bool), document(Data), extras, oblio, cautare, setari, facturaOblio, abonament
     case factura(PornireFactura)
     /// Fișa unei operațiuni din registru.
     case operatiune(Int)
     var id: String {
-        switch self { case .plus: "plus"; case .adauga: "adauga"; case .document: "document"; case .extras: "extras"; case .oblio: "oblio"; case .cautare: "cautare"; case .setari: "setari"; case .facturaOblio: "factura-oblio"; case .factura: "factura"; case .operatiune: "operatiune" }
+        switch self { case .plus: "plus"; case .adauga: "adauga"; case .document: "document"; case .extras: "extras"; case .oblio: "oblio"; case .cautare: "cautare"; case .setari: "setari"; case .facturaOblio: "factura-oblio"; case .abonament: "abonament"; case .factura: "factura"; case .operatiune: "operatiune" }
     }
 }
 
@@ -60,15 +60,15 @@ enum Foaie: Identifiable {
     /// Fișa operațiunii, peste luna ei din registru. Se cheamă după ce nu mai e nicio foaie deschisă.
     func fisa(_ id: Int, _ z: Zi) { registru(z.an, z.luna, arata: id); foaie = .operatiune(id) }
     /// Factura nouă se face aici, în Oblio sau, dacă nu e pornit nimic, începe cu alegerea.
-    func facturaNoua(_ d: Depozit, _ a: Abonament, _ p: PornireFactura = .init()) {
+    func facturaNoua(_ d: Depozit, _ p: PornireFactura = .init()) {
         apoi {
-            guard a.acces else { a.arataOferta = true; return }
             if d.facturare?.gata == true { self.foaie = .factura(p) }
             else if d.facturare != nil || !d.cont.pornit, (try? d.contOblio()) != nil { self.foaie = .facturaOblio }
             else { self.facturi(.emise) }
         }
     }
-    func cuAcces(_ a: Abonament, _ f: Foaie) { apoi { a.cuAcces { self.foaie = f } } }
+    /// Deschide o foaie, și peste alta.
+    func deschide(_ f: Foaie) { apoi { self.foaie = f } }
 }
 
 /// Fișierele făcute pentru a fi văzute sau trimise. Stau într-un singur loc, protejate, și se șterg la pornire și la ieșirea din cont.

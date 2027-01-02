@@ -1,0 +1,78 @@
+{
+  "identifier": "7C1F0A2E",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "ro",
+    "_storefront": "ROU",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "21700000",
+      "localizations": [],
+      "name": "ȚinCont",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "249.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6739000001",
+          "introductoryOffer": {
+            "internalID": "A1B2C301",
+            "numberOfPeriods": 1,
+            "paymentMode": "free",
+            "subscriptionPeriod": "P3D"
+          },
+          "localizations": [
+            {
+              "description": "Tot ce are ȚinCont, pentru un an",
+              "displayName": "Un an",
+              "locale": "ro"
+            }
+          ],
+          "productID": "ro.evidentapfa.pro.anual",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Anual",
+          "subscriptionGroupID": "21700000",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "29.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6739000002",
+          "introductoryOffer": {
+            "internalID": "A1B2C302",
+            "numberOfPeriods": 1,
+            "paymentMode": "free",
+            "subscriptionPeriod": "P3D"
+          },
+          "localizations": [
+            {
+              "description": "Tot ce are ȚinCont, pentru o lună",
+              "displayName": "O lună",
+              "locale": "ro"
+            }
+          ],
+          "productID": "ro.evidentapfa.pro.lunar",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Lunar",
+          "subscriptionGroupID": "21700000",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

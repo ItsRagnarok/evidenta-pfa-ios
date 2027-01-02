@@ -5,7 +5,6 @@ import EvidentaCore
 struct Cautare: View {
     @Environment(\.depozit) private var depozit
     @Environment(\.drum) private var drum
-    @Environment(\.abonament) private var abonament
     @Environment(\.dismiss) private var inchide
     @State private var text = ""
     @State private var cauta = true
@@ -50,7 +49,7 @@ struct Cautare: View {
             if !k.isEmpty { Section("Clienți") { ForEach(k, id: \.id) { x in NavigationLink { ClientFacturaView(client: x) } label: { Rand(x.nume, x.detaliu, simbol: "person.crop.circle") } } } }
             if !r.isEmpty { Section("Registru") { ForEach(r) { x in Button { operatiune = IdOperatiune(id: x.id) } label: { Rand(x.explicatie, "\(x.data.text), \(x.document)", simbol: x.fel.esteIncasare ? "arrow.down.to.line" : "banknote", nuanta: x.fel.esteIncasare ? .pal : .neutru, suma: x.sumaCuSemn, culoareSuma: x.plus ? .accent : .scris) }.buttonStyle(.plain) } } }
             if let x = k.first {
-                Section("Ce poți face") { Button { drum.facturaNoua(depozit, abonament, PornireFactura(client: x)) } label: { Rand("Factură nouă pentru \(x.nume)", "Cu datele lui deja puse", simbol: "doc.badge.plus", nuanta: .urgent, sageata: true) }.buttonStyle(.plain) }
+                Section("Ce poți face") { Button { drum.facturaNoua(depozit, PornireFactura(client: x)) } label: { Rand("Factură nouă pentru \(x.nume)", "Cu datele lui deja puse", simbol: "doc.badge.plus", nuanta: .urgent, sageata: true) }.buttonStyle(.plain) }
             }
             if !s.isEmpty { Section("Cum fac?") { ForEach(s) { x in NavigationLink { SubiectView(subiect: x) } label: { Rand(x.titlu, simbol: x.simbol) } } } }
         }.listRowBackground(Color.card)
@@ -94,11 +93,11 @@ struct Cautare: View {
     }
     private func mergi(_ x: Loc) {
         switch x {
-        case .facturaNoua: drum.facturaNoua(depozit, abonament)
+        case .facturaNoua: drum.facturaNoua(depozit)
         case .incasare: drum.apoi { drum.foaie = .adauga(plata: false, foto: false) }
         case .plata: drum.apoi { drum.foaie = .adauga(plata: true, foto: false) }
-        case .extras: drum.cuAcces(abonament, .extras)
-        case .oblio: drum.cuAcces(abonament, .oblio)
+        case .extras: drum.deschide(.extras)
+        case .oblio: drum.deschide(.oblio)
         case .plati: drum.facturi(.plati)
         case .taxe: drum.mergi(.taxe)
         case .registru: drum.registruAzi()

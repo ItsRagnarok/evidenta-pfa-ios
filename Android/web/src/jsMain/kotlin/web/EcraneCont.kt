@@ -102,7 +102,8 @@ fun Fel.pornire() = div("alb") {
     val prag = ReguliFiscale.pentru(S.an)?.salarii(6) ?: Bani.lei(24_300)
     div("foaie") {
         fun Fel.oprire() { if (S.cont!!.seOpreste) t("p", null, "Abonamentul este oprit. Nu se ia niciun ban.")
-            else { t("p", null, "Dacă nu ai altă activitate, oprește abonamentul acum și nu plătești nimic."); e("button", "text2", "type" to "button") { +"Oprește abonamentul"; apasa { S.fa { S.pune(Server.cere("POST", "/opreste")) } } } } }
+            else if (S.cont!!.apple) t("p", null, "Dacă nu ai altă activitate, oprește abonamentul acum și nu plătești nimic. ${AppStore.cum(false)}: ${AppStore.UNDE}.")
+            else { t("p", null, "Dacă nu ai altă activitate, oprește abonamentul acum și nu plătești nimic."); e("button", "text2", "type" to "button") { +"Oprește abonamentul"; apasa { S.fa { S.pune(cerePlata("/opreste")) } } } } }
         fun Fel.regimuri() { optiune("Sistem real", "Plătești în funcție de ce încasezi și ce cheltuiești. Ții registrele complete.", regim == Regim.real) { regim = Regim.real }
             if (!forma.poateNorma) t("p", null, "Profesiile liberale sunt impozitate doar în sistem real.") else optiune("Normă de venit", "Plătești la o sumă fixă pe an, stabilită pe județ și activitate.", regim == Regim.norma) { regim = Regim.norma }
             if (regim == Regim.norma) campBani("Norma ta pe ${S.an}, în lei", norma) { norma = it } }
@@ -169,7 +170,9 @@ fun Fel.pornire() = div("alb") {
 suspend fun iesi() { try { Server.brut("POST", "/iesire") } catch (e: Refuz) { if (e.cod != 401) throw e }; js("globalThis.google && google.accounts && google.accounts.id && google.accounts.id.disableAutoSelect()"); anuntaIesirea(); reincarca(null); awaitCancellation() }
 
 private val SUS = listOf(Categorie.materiale to "shopping_cart", Categorie.servicii to "work", Categorie.chirie to "business", Categorie.auto to "directions_car", Categorie.retragere to "account_circle")
-private suspend fun mergi(cale: String, vararg c: Pair<String, String>) { window.location.href = Server.cere("POST", cale, corp(*c)).text("adresa") }
+/** 409: abonamentul s-a schimbat între timp, de exemplu a fost luat de pe iPhone. Ecranul se pune la zi, iar omul citește de ce. */
+private suspend fun cerePlata(cale: String, c: JsonObject = corp()) = try { Server.cere("POST", cale, c) } catch (e: Refuz) { if (e.cod == 409) try { S.improspateaza() } catch (_: Exception) { }; throw e }
+private suspend fun mergi(cale: String, vararg c: Pair<String, String>) { window.location.href = cerePlata(cale, corp(*c)).text("adresa") }
 private var anual = true
 private fun Fel.planuri() = div("planuri", "role" to "radiogroup", "aria-label" to "Abonament") {
     for ((t, d, a) in listOf(Triple("Un an", Abonare.AN_DETALIU, true), Triple("O lună", "Fără obligații", false))) e("button", null, "type" to "button", "role" to "radio", "aria-checked" to "${anual == a}") { div("text") { t("b", null, t); t("span", null, d) }; t("b", "suma", Abonare.pret(a)); apasa { anual = a } }
@@ -195,9 +198,9 @@ fun Fel.cardIntai() = div("alb deschis") {
 /** Contul închis: datele rămân, se pot descărca, iar plata îl redeschide. Pe calculator motivul e în stânga, pe telefon sus. */
 fun Fel.contInchis() { val s = S.cont!!; val st = S.abonare
     div("inchis2") { e("section") {
-        div { simbol("lock"); div { t("h1", null, "Contul este închis"); t("p", null, Abonare.motiv(st, s.anual)); t("p", null, "Datele tale sunt păstrate în siguranță.") } }
+        div { simbol("lock"); div { t("h1", null, "Contul este închis"); t("p", null, Abonare.motiv(st, s.anual, s.apple)); t("p", null, "Datele tale sunt păstrate în siguranță.") } }
         div {
-            if (st == StareAbonament.deVerificat) bt("Verifică din nou", "refresh", "p lat") { S.fa { verificaPlata() } }
+            if (st == StareAbonament.deVerificat || s.apple) { if (st == StareAbonament.picata) t("p", null, AppStore.PICATA); bt("Verifică din nou", "refresh", "p lat") { S.fa { verificaPlata() } } }
             else { for (a in listOf(s.anual, !s.anual)) bt("Plătește ${Abonare.pret(a)} ${if (a) "pe an" else "pe lună"}", null, if (a == s.anual) "p lat" else "s lat") { S.fa { mergi("/plata", "plan" to if (a) "anual" else "lunar") } }; bt("Am plătit, verifică din nou", "refresh", "g") { S.fa { verificaPlata() } } }
             e("hr"); S.evidenta?.let { e -> bt("Descarcă o copie a datelor", "download", "g") { Export.copie(e) }; bt("Șterge contul", "delete_forever", "g", "sterge") }; bt("Ieși din cont", "logout", "g") { S.fa { iesi() } }; t("small", null, s.email)
         }
@@ -208,11 +211,12 @@ class AbonamentEcran : Ecran() {
 
     // ---- pe calculator
     private var plati: List<JsonObject>? = null; private var card = ""; private var cerute = false; private var picate: String? = null
-    private fun opreste(s: StareCont) = confirma("Oprești abonamentul?", "Nu se ia niciun ban. Folosești aplicația până ${candva(s.seTaxeaza)}, iar datele rămân în cont.", "Oprește") { S.fa { S.pune(Server.cere("POST", "/opreste", corp())); S.spune("Abonamentul e oprit") } }
-    private fun reia() = S.fa { S.pune(Server.cere("POST", "/reia", corp())); S.spune("Abonamentul continuă") }
-    private fun retrage() = confirma("Te retragi din contract?", "Abonamentul se oprește acum, contul se închide și primești banii înapoi pe cardul cu care ai plătit. Se poate în primele 14 zile. Datele rămân în cont și le poți descărca.", "Retrage-mă") { S.fa { Server.cere("POST", "/retragere", corp()); S.improspateaza() } }
+    private fun opreste(s: StareCont) = confirma("Oprești abonamentul?", "Nu se ia niciun ban. Folosești aplicația până ${candva(s.seTaxeaza)}, iar datele rămân în cont.", "Oprește") { S.fa { S.pune(cerePlata("/opreste")); S.spune("Abonamentul e oprit") } }
+    private fun reia() = S.fa { S.pune(cerePlata("/reia")); S.spune("Abonamentul continuă") }
+    private fun retrage() = confirma("Te retragi din contract?", "Abonamentul se oprește acum, contul se închide și primești banii înapoi pe cardul cu care ai plătit. Se poate în primele 14 zile. Datele rămân în cont și le poți descărca.", "Retrage-mă") { S.fa { cerePlata("/retragere"); S.improspateaza() } }
     override fun Fel.continutPc() {
         val s = S.cont ?: return; val st = S.abonare; val are = st == StareAbonament.activ || st == StareAbonament.proba
+        if (s.apple) { laApple(s, are); return }
         cerePlatile(are)
         if (!are) { div("ca-pe-telefon") { fara(s) }; return }
         capAbonament(s)
@@ -221,6 +225,15 @@ class AbonamentEcran : Ecran() {
                 div("butoane2 plin2") { bt("Cardul și facturile", "credit_card") { S.fa { mergi("/portal") } }; if (st == StareAbonament.proba) { if (s.seOpreste) bt("Continuă cu abonamentul", "refresh", "p") { reia() } else bt("Oprește, nu vreau să plătesc", "pause_circle", "r") { opreste(s) } } else { if (!s.seOpreste) bt("Oprește reînnoirea", "pause_circle", "r") { S.fa { mergi("/portal") } } else bt("Repornește reînnoirea", "refresh", "p") { S.fa { mergi("/portal") } }; bt("Retrage-te din contract", "undo", "g") { retrage() } } } }
             nota(if (st == StareAbonament.proba) "Dacă oprești acum, nu se ia niciun ban. Folosești aplicația până la sfârșitul celor 24 de ore, iar datele rămân în cont." else "În primele 14 zile te poți retrage și primești toți banii înapoi.")
         })
+    }
+    /** Abonamentul de pe iPhone: se vede până când ține și de unde se oprește. */
+    private fun Fel.laApple(s: StareCont, are: Boolean) {
+        // Zile date de noi peste o plată picată la Apple: cât Apple încearcă din nou, aici nu se mai plătește o dată.
+        if (!are) { cart("Plata din App Store nu a trecut") { div("atent") { simbol("warning"); t("span", null, AppStore.PICATA) } }; nota("Ai acces gratuit, ${ramas(s.accesPana)}."); return }
+        val proba = S.abonare == StareAbonament.proba
+        e("section", "bloc abon") { div { t("span", null, AppStore.titlu(proba, s.seOpreste)); t("h2", null, if (proba) "gratuit până ${candva(s.seTaxeaza)}" else "până pe ${ziua(s.platitPana)}") }; div { t("span", null, AppStore.urmeaza(proba, s.seOpreste, s.anual)) } }
+        if (pc) cart(AppStore.cum(s.seOpreste)) { t("p", "liniste", "${AppStore.UNDE}.") } else cart { rt(AppStore.cum(s.seOpreste), AppStore.UNDE, simbol = "phone_android") }
+        nota(AppStore.BANI)
     }
     private fun Fel.capAbonament(s: StareCont) { val st = S.abonare
         e("section", "bloc abon") { div { t("span", null, if (st == StareAbonament.proba) (if (s.seOpreste) "Abonament oprit" else "Cele 24 de ore gratuite") else "Abonament ${if (s.anual) "anual" else "lunar"}" + if (s.seOpreste) ", oprit" else ", activ"); t("h2", null, if (st == StareAbonament.proba) "gratuit până ${candva(s.seTaxeaza)}" else "până pe ${ziua(s.accesPana)}") }; div { t("b", "sumamare m34", Abonare.pret(s.anual)); t("span", null, "pe ${if (s.anual) "an" else "lună"}" + if (s.seOpreste) ", nu se mai reînnoiește" else if (st == StareAbonament.proba) ", după perioada gratuită" else ", se reînnoiește singur") } }
@@ -240,7 +253,7 @@ class AbonamentEcran : Ecran() {
 
     // ---- pe telefon
     override fun Fel.continut() {
-        val s = S.cont ?: return; val st = S.abonare; val are = st == StareAbonament.activ || st == StareAbonament.proba; cerePlatile(are); if (!are) { fara(s); return }
+        val s = S.cont ?: return; val st = S.abonare; val are = st == StareAbonament.activ || st == StareAbonament.proba; if (s.apple) { laApple(s, are); return }; cerePlatile(are); if (!are) { fara(s); return }
         capAbonament(s)
         if (st == StareAbonament.proba && s.seOpreste) bt("Continuă cu abonamentul", "refresh", "p") { reia() }
         cart { rt(card.ifEmpty { "Cardul și facturile" }, "Se schimbă pe pagina Stripe", simbol = "credit_card", sageata = true) { S.fa { mergi("/portal") } } }
@@ -417,11 +430,14 @@ class SetariEcran(private val parte: String? = null) : Ecran() {
 class StergeEcran : Ecran() {
     override val titlu = "Șterge contul"
     override val inapoi get() = if (S.acces) "setari" else "acasa"
-    private var inteles = false
+    private var inteles = false; private var cerute = false
     override fun Fel.continutPc() {
-        val e = S.evidenta!!; val n = e.registru.operatiuni.size
+        // Pe un cont închis nu știm încă dacă are facturi făcute aici. Fără răspuns, spunem oricum.
+        if (!cerute) { cerute = true; if (S.facturare == null && !S.previzualizare) S.lucru.launch { try { S.iaFacturare(); deseneaza() } catch (e: Throwable) { } } }
+        val e = S.evidenta!!; val s = S.cont!!; val n = e.registru.operatiuni.size
         e("section", "cart stergere") { t("p", "mare2", "Se șterg definitiv, de peste tot:")
-            e("ul") { t("li", null, "registrul, cu ${if (n == 1) "o operațiune" else if (n % 100 in 1..19 || n == 0) "$n operațiuni" else "$n de operațiuni"}"); t("li", null, "documentele și pozele atașate" + S.documente.size.let { if (it > 0) ", $it la număr" else "" }); if (S.facturare?.gata == true) t("li", null, "facturile făcute aici, clienții și produsele"); t("li", null, "contul ${S.cont!!.email} și abonamentul, care se oprește pe loc") }
+            e("ul") { t("li", null, "registrul, cu ${if (n == 1) "o operațiune" else if (n % 100 in 1..19 || n == 0) "$n operațiuni" else "$n de operațiuni"}"); t("li", null, "documentele și pozele atașate" + S.documente.size.let { if (it > 0) ", $it la număr" else "" }); if (S.facturare?.gata == true) t("li", null, "facturile făcute aici, clienții și produsele") else if (S.facturare == null && !S.previzualizare) t("li", null, "facturile făcute aici, dacă ai"); t("li", null, "contul ${s.email}" + if (!s.apple) " și abonamentul, care se oprește pe loc" else if (S.acces) " și accesul rămas din abonament" else "") }
+            if (s.apple && !s.seOpreste) div("atent") { simbol("warning"); div { t("b", null, AppStore.STERGERE_TITLU); t("p", null, AppStore.STERGERE) } }
             div("atent") { simbol("warning"); t("span", null, "Actele contabile trebuie păstrate mai mulți ani, chiar dacă nu mai folosești aplicația. Descarcă întâi o copie și PDF-urile facturilor.") }; div { bt("Descarcă o copie", "download") { Export.copie(e) } }
             e("label", "bifa") { e("input", null, "type" to "checkbox") { nod.bifat = inteles; la("change") { inteles = (it.target as HTMLInputElement).checked } }; t("span", null, "Am înțeles că nu se mai pot recupera") }
             if (pc) div("butoane2") { bt("Șterge tot", "delete_forever", "x", activ = inteles) { stergeTot() }; bt("Renunță", href = "setari") }; t("small", null, "Facturile din contul tău Oblio nu sunt atinse.")

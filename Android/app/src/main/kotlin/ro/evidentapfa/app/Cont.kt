@@ -14,13 +14,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import ro.evidentapfa.core.AppStore
 import ro.evidentapfa.core.CumFac
 import ro.evidentapfa.core.Evidenta
 import ro.evidentapfa.core.StareAbonament
 import java.io.File
 import java.security.MessageDigest
 
-data class StareCont(val email: String, val accesPana: Long, val proba: Boolean, val abonament: Boolean, val seOpreste: Boolean, val stare: String? = null, val anual: Boolean = true, val seTaxeaza: Long = 0, val admin: Boolean = false, /** Numărul contului pe server. Un cont șters și refăcut cu același email are altul. */ val id: String? = null)
+data class StareCont(val email: String, val accesPana: Long, val proba: Boolean, val abonament: Boolean, val seOpreste: Boolean, val stare: String? = null, val anual: Boolean = true, val seTaxeaza: Long = 0, val admin: Boolean = false, /** Numărul contului pe server. Un cont șters și refăcut cu același email are altul. */ val id: String? = null, /** De unde e abonamentul: „apple”, „stripe” sau null. Lipsește la un server mai vechi. */ val sursa: String? = null) {
+    /** Abonamentul e la Apple: butoanele de card, de oprire și chitanțele nu au ce căuta. */
+    val apple get() = AppStore.tine(sursa, stare)
+    /** Data arătată la un abonament activ. */
+    val platitPana get() = AppStore.pana(apple, seTaxeaza, accesPana)
+}
 
 /**
  * Contul utilizatorului și copia evidenței din el. Telefonul lucrează mereu pe copia lui, și fără internet;
@@ -87,11 +93,11 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
         } catch (_: Exception) { token = null; stare = null }   // se cere din nou intrarea; evidența de pe telefon rămâne
     }
     companion object { fun caClientul(j: JSONObject) = Cont(null, "previzualizare", null).also { it.previzualizare = true; it.stare = it.citesteStare(j); it.sincron = Sincron.salvat } }
-    private fun citesteStare(j: JSONObject) = StareCont(j.getString("email"), j.getLong("accesPana"), j.getBoolean("proba"), j.getBoolean("abonament"), j.getBoolean("seOpreste"), if (j.isNull("stare")) null else j.optString("stare"), j.optString("plan") != "lunar", j.optLong("seTaxeaza"), j.optBoolean("admin"), if (j.isNull("id")) null else j.optString("id"))
+    private fun citesteStare(j: JSONObject) = StareCont(j.getString("email"), j.getLong("accesPana"), j.getBoolean("proba"), j.getBoolean("abonament"), j.getBoolean("seOpreste"), if (j.isNull("stare")) null else j.optString("stare"), j.optString("plan") != "lunar", j.optLong("seTaxeaza"), j.optBoolean("admin"), if (j.isNull("id")) null else j.optString("id"), if (j.isNull("sursa")) null else j.optString("sursa")).let { if (it.apple && it.seTaxeaza == 0L) it.copy(seTaxeaza = it.accesPana) else it }
     private fun tineMinte() {
         val s = stare ?: return
         meta?.writeBytes(JSONObject().put("baza", baza).put("ultimaComuna", ultimaComuna).put("trimisa", trimisa ?: JSONObject.NULL).put("murdar", murdar).put("deTrimis", JSONArray(documenteDeTrimis)).put("stiute", JSONObject(documenteStiute.mapKeys { "${it.key}" }))
-            .put("stare", JSONObject().put("email", s.email).put("accesPana", s.accesPana).put("proba", s.proba).put("abonament", s.abonament).put("seOpreste", s.seOpreste).put("stare", s.stare ?: JSONObject.NULL).put("plan", if (s.anual) "anual" else "lunar").put("admin", s.admin).put("seTaxeaza", s.seTaxeaza).put("id", s.id ?: JSONObject.NULL)).toString().encodeToByteArray())
+            .put("stare", JSONObject().put("email", s.email).put("accesPana", s.accesPana).put("proba", s.proba).put("abonament", s.abonament).put("seOpreste", s.seOpreste).put("stare", s.stare ?: JSONObject.NULL).put("plan", if (s.anual) "anual" else "lunar").put("admin", s.admin).put("seTaxeaza", s.seTaxeaza).put("id", s.id ?: JSONObject.NULL).put("sursa", s.sursa ?: JSONObject.NULL)).toString().encodeToByteArray())
     }
 
     class Refuz(val cod: Int, m: String, val date: JSONObject) : EroareCuMesaj(m)
@@ -290,11 +296,13 @@ class Cont(context: Context?, private val server: String = BuildConfig.SERVER, p
 
     /** Pe telefon e ceva ce nu a ajuns în cont. Rămâne adevărat și după ce sesiunea expiră. */
     val nesalvat get() = pornit && (murdar || documenteDeTrimis.isNotEmpty())
-    suspend fun adresaPlata(anual: Boolean): String = cere("POST", "/plata", JSONObject().put("plan", if (anual) "anual" else "lunar")).getString("adresa")
-    suspend fun adresaPortal(): String = cere("POST", "/portal", JSONObject()).getString("adresa")
+    /** 409: abonamentul s-a schimbat între timp, de exemplu a fost luat de pe iPhone. Ecranul se pune la zi, iar omul citește de ce. */
+    private suspend fun cerePlata(cale: String, corp: JSONObject = JSONObject()) = try { cere("POST", cale, corp) } catch (e: Refuz) { if (e.cod == 409) try { improspateaza() } catch (_: java.io.IOException) { }; throw e }
+    suspend fun adresaPlata(anual: Boolean): String = cerePlata("/plata", JSONObject().put("plan", if (anual) "anual" else "lunar")).getString("adresa")
+    suspend fun adresaPortal(): String = cerePlata("/portal").getString("adresa")
     /** Oprește sau reia plata automată. */
-    suspend fun opreste(da: Boolean) { stare = citesteStare(cere("POST", if (da) "/opreste" else "/reia", JSONObject())); tineMinte() }
-    suspend fun retrage() { cere("POST", "/retragere", JSONObject()); improspateaza() }
+    suspend fun opreste(da: Boolean) { stare = citesteStare(cerePlata(if (da) "/opreste" else "/reia")); tineMinte() }
+    suspend fun retrage() { cerePlata("/retragere"); improspateaza() }
     suspend fun improspateaza() { stare = citesteStare(cere("GET", "/cont")); tineMinte() }
     /** Dispozitivele conectate la cont și plățile lui, așa cum le știe serverul. */
     suspend fun dispozitive() = cere("GET", "/dispozitive").getJSONArray("dispozitive").let { a -> List(a.length()) { a.getJSONObject(it) } }

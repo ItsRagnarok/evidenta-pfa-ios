@@ -5,6 +5,8 @@ on:
     paths: [App/**, Core/**, UITests/**, project.yml, .github/workflows/app.yml]
   pull_request:
   workflow_dispatch:
+  # La trimiterea în App Store probele merg doar pe macos-26.
+  workflow_call: { inputs: { os: { type: string, default: "" } } }
 permissions:
   contents: read
 jobs:
@@ -13,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15]
+        os: ${{ fromJSON(inputs.os || '["macos-26", "macos-15"]') }}
         # Probele cu serverul și celelalte merg în același timp, pe Mac-uri diferite.
         parte: [cont, restul]
     runs-on: ${{ matrix.os }}
@@ -58,10 +60,10 @@ jobs:
           echo "TEST_RUNNER_SERVER_PROBA=http://localhost:8790" >> "$GITHUB_ENV"
       - name: Probele cu contul
         if: ${{ matrix.parte == 'cont' }}
-        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath RC.xcresult -only-testing:EvidentaPFAUITests/Capturi/testContCuEmail -only-testing:EvidentaPFAUITests/Capturi/testAdministrare -only-testing:EvidentaPFAUITests/Capturi/testCont -only-testing:EvidentaPFAUITests/Capturi/testFacturare -only-testing:EvidentaPFAUITests/Capturi/testAltCont | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
+        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath RC.xcresult $(bash Site/test/probe-iphone.sh cont) | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
       - name: Celelalte probe
         if: ${{ matrix.parte == 'restul' }}
-        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath R.xcresult -skip-testing:EvidentaPFAUITests/Capturi/testContCuEmail -skip-testing:EvidentaPFAUITests/Capturi/testAdministrare -skip-testing:EvidentaPFAUITests/Capturi/testCont -skip-testing:EvidentaPFAUITests/Capturi/testFacturare -skip-testing:EvidentaPFAUITests/Capturi/testAltCont | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
+        run: xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -resultBundlePath R.xcresult $(bash Site/test/probe-iphone.sh restul) | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
       # Dacă aplicația rămâne ocupată, se vede și în ce funcție. Dacă stă liberă, a așteptat degeaba proba, nu aplicația.
       - name: Registrul nu se blochează
         if: ${{ !cancelled() && matrix.parte == 'restul' && steps.build.outcome == 'success' }}
@@ -69,9 +71,16 @@ jobs:
           mkdir -p capturi/blocaj; bash Site/test/blocaj.sh capturi/blocaj & P=$!
           set +e; xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$SIM" -derivedDataPath DD -only-testing:EvidentaPFAUITests/Capturi/testRegistrulRaspunde -test-iterations 8 | tee r.log | grep -E 'error|Test |\*\*'; C=${PIPESTATUS[0]}
           kill $P; bash Site/test/blocaj.sh verdict capturi/blocaj r.log $C
+      # Apple verifică și pe iPad, unde aplicația merge în fereastra de iPhone.
+      - name: Pe iPad
+        if: ${{ !cancelled() && matrix.parte == 'restul' && steps.build.outcome == 'success' }}
+        run: |
+          xcrun simctl shutdown "$SIM" || true
+          ID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPad"))][-1].udid'); xcrun simctl boot "$ID" || true
+          xcodebuild test-without-building -scheme EvidentaPFA -destination "id=$ID" -derivedDataPath DD -resultBundlePath RI.xcresult -only-testing:EvidentaPFAUITests/Capturi/testPeIPad | grep -E 'error|Test |\*\*'; exit ${PIPESTATUS[0]}
       - name: Capturi
         if: ${{ !cancelled() }}
-        run: for r in RC R; do test -d $r.xcresult && xcrun xcresulttool export attachments --path $r.xcresult --output-path capturi/$r || true; done
+        run: for r in RC R RI; do test -d $r.xcresult && xcrun xcresulttool export attachments --path $r.xcresult --output-path capturi/$r || true; done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: "capturi-${{ matrix.os }}-${{ matrix.parte }}", path: capturi, retention-days: 14 }

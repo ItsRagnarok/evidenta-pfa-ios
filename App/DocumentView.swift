@@ -10,7 +10,6 @@ struct DocumentView: View {
     var mesaj: String?
     var eroare: String?
     @Environment(\.depozit) private var depozit
-    @Environment(\.abonament) private var abonament
     @State private var l = Lucru()
     @State private var f: DocumentFactura?
     @State private var x: DetaliiFactura?
@@ -59,11 +58,13 @@ struct DocumentView: View {
         guard let a = try? JSONDecoder().decode(DocumentFactura.self, from: d), let b = try? JSONDecoder().decode(DetaliiFactura.self, from: d) else { l.eroare = "Serverul a trimis un răspuns neașteptat. Încearcă mai târziu."; return }
         f = a; x = b
     }
+    #if SPV
     /// Dacă serverul refuză, starea s-a putut schimba, deci se ia din nou înainte să apară motivul.
     private func trimiteAnaf() async throws {
         do { pune(try await depozit.cont.fisier("POST", "/facturi/\(id)/anaf")) }
         catch let e { try? await depozit.iaFacturare(); if let d = try? await depozit.cont.fisier("GET", "/facturi/\(id)") { pune(d) }; throw e }
     }
+    #endif
     private var inLucru: Bool { f?.anaf == "trimite" || f?.anaf == "prelucrare" }
     /// Cât ANAF verifică factura, ecranul se împrospătează singur, de câteva ori.
     private func vegheaza() async {
@@ -94,8 +95,10 @@ struct DocumentView: View {
                 if f.spv != nil || f.stareAnaf != nil { Pas(nr: 3, titlu: f.anaf == "ok" ? "Validată de ANAF" : f.stareAnaf ?? "Trimisă în SPV", detaliu: spv(f, x), gata: f.spv == true) }
                 if f.tip == "factura", f.stare != "stornata" { Pas(nr: f.spv == nil ? 3 : 4, titlu: "Încasată", detaliu: incasata(f), gata: f.stare == "platita") }
             }.padding(.vertical, 6)
+            #if SPV
             if f.sePoateTrimite, depozit.facturare?.anaf?.legat == true, x.lipsaXml == nil { ButonPlin(f.anaf == nil ? "Trimite în SPV" : "Trimite din nou în SPV", "paperplane", fel: .portocaliu, merge: l.merge) { l.fa { try await trimiteAnaf(); try await depozit.reiaProprii() } }.padding(.vertical, 4) }
             else if f.spv == false, let a = depozit.facturare?.anaf, a.disponibil, !a.legat { NavigationLink { SPVView() } label: { Rand("Conectează SPV și pleacă singură", simbol: "checkmark.shield") } }
+            #endif
             if inLucru { Button("Verifică acum", systemImage: "arrow.clockwise") { l.fa { pune(try await depozit.cont.fisier("GET", "/facturi/\(id)")); try await depozit.reiaProprii() } }.disabled(l.merge) }
             if let a = f.spv, f.sePoateBifa { Toggle(f.anafManual == true ? "E la ANAF, am verificat în SPV" : "Am încărcat-o la ANAF", isOn: Binding(get: { a }, set: { v in l.fa { pune(try await depozit.cont.fisier("POST", "/facturi/\(id)/spv", corp: ["da": v])); try await depozit.reiaProprii() } })).tint(Color.cobalt).disabled(l.merge) }
         }
@@ -159,7 +162,6 @@ struct DocumentView: View {
     }
     private func apasaJos() {
         guard let f else { return }
-        guard abonament.acces else { abonament.arataOferta = true; return }
         if f.tip == "proforma" { factura = true }
         else if let r = inRegistru { l.fa { if let m = await depozit.marcheaza([IncasareOblio(serie: f.serie, numar: f.numar, data: r.data, suma: r.suma, mod: r.mod, document: f.document)]) { throw EroareCont(m) }; try await ia() } }
         else { incaseaza = true }

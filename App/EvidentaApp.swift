@@ -8,7 +8,7 @@ struct EvidentaApp: App {
     /// Tema aleasă pe telefonul acesta; gol urmează telefonul.
     @AppStorage("tema") private var tema = ""
     var body: some Scene {
-        WindowGroup { Radacina().environment(\.depozit, depozit).environment(\.abonament, abonament).onAppear { abonament.cont = depozit.cont }.task { await abonament.porneste() }.background { Aspect(stil: Self.aspectTest ?? (tema == "intunecata" ? .dark : tema == "luminoasa" ? .light : .unspecified)).frame(width: 0, height: 0).accessibilityHidden(true) } }
+        WindowGroup { Radacina().environment(\.depozit, depozit).environment(\.abonament, abonament).background { Aspect(stil: Self.aspectTest ?? (tema == "intunecata" ? .dark : tema == "luminoasa" ? .light : .unspecified)).frame(width: 0, height: 0).accessibilityHidden(true) } }
     }
 }
 
@@ -40,7 +40,6 @@ struct Radacina: View {
     @Environment(\.scenePhase) private var faza
     @State private var paznic: Paznic?
     @State private var eroareDocument: String?
-    @State private var incepe = false
 
     var body: some View {
         Group {
@@ -49,18 +48,14 @@ struct Radacina: View {
                     description: Text("Fișierul a rămas neatins pe telefon. Nu șterge aplicația. \(e)"))
             } else if !depozit.cont.conectat {
                 Intrare()
-            } else if let s = depozit.cont.stare, s.abonare == .nou {
-                // Întâi cardul, apoi 24 de ore gratuite. Dacă plata nu trece, contul stă închis până se plătește.
-                CardIntai()
-            } else if !depozit.cont.acces, !abonament.activ {
-                ContInchis()
+            } else if depozit.evidenta == nil, depozit.cont.acces || depozit.cont.faraRegistru || depozit.cont.stare?.abonare == .nou {
+                // Întâi activitatea, apoi abonamentul: cui nu i se potrivește află înainte să plătească.
+                Pornire()
+            } else if !depozit.cont.acces {
+                FaraAcces()
             } else if let ev = depozit.evidenta {
                 // Înainte de prima deblocare nu desenăm nimic; după aceea ecranul rămâne viu sub blocare.
                 if ev.blocare && paznic?.aFostDeblocat != true { Color.cobalt.ignoresSafeArea() } else { Principal() }
-            } else if depozit.cont.stare?.admin == true, !incepe {
-                NavigationStack { AdminView(incepe: { incepe = true }) }
-            } else {
-                Pornire()
             }
         }
         .modifier(AlegeVarianta())
@@ -71,11 +66,10 @@ struct Radacina: View {
             guard depozit.cont.schimbari > 0, (try? await Task.sleep(for: .seconds(1.5))) != nil else { return }
             await depozit.cont.sincronizeaza(depozit); depozit.citesteInFundal()
         }
+        .task(id: "\(depozit.cont.stare?.id ?? "") \(abonament.areTreaba(depozit.cont))") { await abonament.asculta(depozit.cont) }
         // Aplicația poate sta deschisă peste miezul nopții.
         .task { while (try? await Task.sleep(for: .seconds(30))) != nil { depozit.actualizeazaZiua() } }
         .onOpenURL { u in
-            // Butonul „Înapoi în aplicație” de pe pagina de după plată.
-            if u.scheme == "tincont" { Fereastra.inchide(); Task { try? await depozit.cont.improspateaza() }; return }
             // Fișierul primit este o copie în Inbox; după citire nu mai avem nevoie de ea.
             defer { if u.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: u) } }
             do { depozit.primit = try Atasament.dinFisier(u) } catch { eroareDocument = error.localizedDescription }
@@ -92,7 +86,7 @@ struct Radacina: View {
         .onChange(of: paznic?.blocat) { _, b in if b == false { verifica() } }
     }
 
-    private func verifica() { Task { await depozit.cont.sincronizeaza(depozit); depozit.curataCopiile(); depozit.citesteInFundal(); if abonament.acces { await depozit.verificaOblio() } } }
+    private func verifica() { Task { await depozit.cont.sincronizeaza(depozit); depozit.curataCopiile(); depozit.citesteInFundal(); await abonament.verifica(depozit.cont); if depozit.cont.acces { await depozit.verificaOblio() } } }
     /// iOS mai lasă câteva secunde ca ultima schimbare să ajungă în cont.
     private func terminaInFundal() {
         let t = UIApplication.shared.beginBackgroundTask()
@@ -115,7 +109,6 @@ struct Radacina: View {
 
 struct Principal: View {
     @Environment(\.depozit) private var depozit
-    @Environment(\.abonament) private var abonament
     @State private var drum = Drum()
     var body: some View {
         // „Registru” apăsat când ești deja acolo duce înapoi la luna de azi.
@@ -130,10 +123,9 @@ struct Principal: View {
         .onChange(of: drum.fila) { veche, noua in
             guard noua == .adauga else { return }
             drum.fila = veche
-            if depozit.cont.acces { drum.foaie = .plus } else { abonament.arataOferta = true }
+            drum.foaie = depozit.cont.acces ? .plus : .abonament
         }
         .sheet(item: $drum.foaie, onDismiss: { drum.inchisa(); preia() }) { FoaieView(foaie: $0) }
-        .sheet(isPresented: Bindable(abonament).arataOferta) { if abonament.dinCont { AbonamentFoaie() } else { OfertaView() } }
         .alert("Registrul e curat", isPresented: Binding(get: { depozit.copiiSterse != nil }, set: { if !$0 { depozit.copiiSterse = nil } })) { Button("Am înțeles") {} } message: { Text(depozit.copiiSterse ?? "") }
         .onAppear(perform: preia)
         .onChange(of: depozit.primit) { preia() }
@@ -162,6 +154,7 @@ private struct FoaieView: View {
         case .setari: SetariView()
         case .factura(let p): NavigationStack { DocumentNouView(pornire: p) }
         case .operatiune(let id): OperatiuneView(id: id)
+        case .abonament: AbonamentFoaie()
         }
     }
 }
