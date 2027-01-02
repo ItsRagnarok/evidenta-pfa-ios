@@ -26,7 +26,8 @@ final class Capturi: XCTestCase {
         for _ in 0..<12 {
             let t = a.keyboards.firstMatch, acum = e.exists ? e.frame.minY : .infinity
             // Barele de jos plutesc peste listă: un rând de sub ele pare că se poate apăsa, dar atingerea o ia bara.
-            let liber = t.exists ? e.exists && e.frame.maxY < t.frame.minY - 60 : e.exists && e.frame.midY < a.frame.height * 0.8
+            let bara = a.buttons["salveaza"].firstMatch, jos = t.exists ? min(t.frame.minY - 60, bara.exists ? bara.frame.minY - 12 : .infinity) : 0
+            let liber = t.exists ? e.exists && e.frame.maxY < jos : e.exists && e.frame.midY < a.frame.height * 0.8
             // Cât ecranul încă se mișcă, atingerea ar nimeri rândul vecin.
             if e.exists, e.isHittable, liber || abs(acum - inainte) < 2 { usleep(250_000); if !e.exists || abs(e.frame.minY - acum) < 1 { return }; continue }
             inainte = acum
@@ -34,6 +35,8 @@ final class Capturi: XCTestCase {
             usleep(300_000)
         }
     }
+    /// Înapoi spre capul listei, până iese rândul de sub titlul de sus: acolo pare că se poate apăsa, dar atingerea o ia bara.
+    private func coboara(_ a: XCUIApplication, _ e: XCUIElement, _ ori: Int) { for _ in 0..<ori where !(e.exists && e.isHittable && e.frame.minY > 130) { a.swipeDown(velocity: .slow) } }
     private func apasa(_ a: XCUIApplication, _ e: XCUIElement, linie: UInt = #line) {
         // Listele își fac rândurile abia când ajung pe ecran: întâi se derulează, apoi se cere să existe.
         _ = e.waitForExistence(timeout: 3); la(a, e); apare(e, 5, linie: linie); e.tap()
@@ -268,11 +271,11 @@ final class Capturi: XCTestCase {
         func casuta(_ n: String, _ v: String, linie: UInt = #line) { let c = a.buttons["copiaza-\(n)"].firstMatch; vad(a, c, linie: linie); XCTAssertTrue(c.label.contains(v), c.label, line: linie) }
         // Până alegi, sumele care depind de alegere nu se pot copia.
         casuta("Data document", "21/12/2026"); XCTAssertTrue(el(a, "Alege după ce îți răspunde ANAF").exists); vad(a, el(a, "alege mai sus")); XCTAssertFalse(a.buttons["copiaza-Valoare în valută"].exists); captura("D301-de-ales")
-        let fara = a.buttons["Fără TVA-ul ei"].firstMatch; for _ in 0..<4 where !(fara.exists && fara.isHittable) { a.swipeDown(velocity: .slow) }; apare(fara, 5); fara.tap(); XCTAssertTrue(el(a, "Alege după ce îți răspunde ANAF").waitForNonExistence(timeout: 5))
+        let fara = a.buttons["Fără TVA-ul ei"].firstMatch; coboara(a, fara, 4); apare(fara, 5); fara.tap(); XCTAssertTrue(el(a, "Alege după ce îți răspunde ANAF").waitForNonExistence(timeout: 5))
         casuta("Valoare în valută", "5,00")
         // Cursul e cel dinaintea zilei facturii, nu cel din ziua ei.
         casuta("Curs valutar", "5,3000"); casuta("TVA datorat", "5,67"); captura("D301-fara-tva")
-        for _ in 0..<8 where !(suma.exists && suma.isHittable) { a.swipeDown(velocity: .slow) }
+        coboara(a, suma, 8)
         apare(suma, 5); XCTAssertTrue(suma.label.contains("71,19 lei"), suma.label); XCTAssertFalse(suma.label.contains("între"), suma.label)
         apasa(a, a.buttons["tva"].firstMatch); apasa(a, a.buttons["Copiază întrebarea pentru ANAF"].firstMatch); apare(el(a, "Copiat"), 5); captura("D301-mesaje")
         // Alegerea se vede și în listă, și în D390.
@@ -597,7 +600,7 @@ final class Capturi: XCTestCase {
     }
     /// Numărul ordinului de plată nu desface legătura: factura se marchează, iar în registru intră cu numărul ei.
     func testIncasareCuAltNumar() {
-        let a = porneste("-demo", "-oblio-auto"); apare(a.buttons["dator-53"].firstMatch, 60); adauga(a, "Încasare"); scrie(a, "Suma, lei", "3000"); let p = a.buttons["factura-potrivita"].firstMatch; apasa(a, p); let t = a.textFields["document"]; XCTAssertEqual(t.value as? String, "MD 0053"); a.swipeUp(velocity: .slow); la(a, t); t.prinde()   // câmpul e sub butonul de salvare; t.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7) + "OP 12")
+        let a = porneste("-demo", "-oblio-auto"); apare(a.buttons["dator-53"].firstMatch, 60); adauga(a, "Încasare"); scrie(a, "Suma, lei", "3000"); let p = a.buttons["factura-potrivita"].firstMatch; apasa(a, p); let t = a.textFields["document"]; XCTAssertEqual(t.value as? String, "MD 0053"); la(a, t); t.prinde(); t.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7) + "OP 12")
         XCTAssertTrue(p.label.contains("iar în registru intră cu numărul ei"), p.label); captura("Incasare-alt-numar"); a.buttons["salveaza"].tap(); apare(buton(a, "MD 0053"), 15); fila(a, "Acasă"); apare(el(a, "Toate facturile sunt plătite."), 10); XCTAssertFalse(a.buttons["dator-53"].exists)
     }
 
